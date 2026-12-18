@@ -7,7 +7,7 @@ function E.Table(v) return type(v)=="table" and not (issecrettable and issecrett
 function E.Price(id)
     local data = ns.data
     if not E.Number(id) or not data or data.version~=1 then return end
-    local p=data.current[id]
+    local p=data.current and data.current[id]
     if E.Number(p) and p>0 then return p end
 end
 function E.Money(v)
@@ -31,7 +31,7 @@ local medians={}
 local function Median7(id)
     if medians[id]~=nil then return medians[id] or nil end
     local data=ns.data
-    local series=data and data.daily[id]
+    local series=data and data.daily and data.daily[id]
     if not series then medians[id]=false;return end
     local vals={}
     local first=math.floor(data.updated/86400)*86400-6*86400
@@ -49,16 +49,48 @@ local function Median7(id)
     return v
 end
 
+local function TooltipItemID(tooltip,data)
+    if E.Table(data) and E.Number(data.id) and data.id>0 then return data.id end
+    if tooltip.GetItem then
+        local _,link=tooltip:GetItem()
+        if plain(link) and type(link)=="string" then
+            return tonumber(link:match("item:(%d+)"))
+        end
+    end
+end
+
 local function AddPrices(tooltip,data)
-    if not E.Enabled("tooltip") or InCombatLockdown() or tooltip~=GameTooltip then return end
-    if not E.Table(data) or not E.Number(data.id) then return end
-    local price=E.Price(data.id)
-    if not price then return end
-    tooltip:AddDoubleLine("AH latest / unit",E.Money(price),0.85,0.75,0.42,1,1,1)
-    local median=Median7(data.id)
+    if not E.Enabled("tooltip") or InCombatLockdown() or
+        (tooltip~=GameTooltip and tooltip~=ItemRefTooltip) then return end
+    if tooltip.IsForbidden and tooltip:IsForbidden() then return end
+    local id=TooltipItemID(tooltip,data)
+    if not id then return end
+    if not ns.data or ns.data.version~=1 then
+        tooltip:AddLine("AH: no downloaded prices — sync companion and /reload",0.9,0.5,0.2,true)
+        return
+    end
+    local price=E.Price(id)
+    local median=Median7(id)
+    tooltip:AddDoubleLine("AH latest / unit",price and E.Money(price) or "Not listed",0.85,0.75,0.42,1,1,1)
     if median then tooltip:AddDoubleLine("7d median of daily lows",E.Money(median),0.65,0.65,0.65,1,1,1) end
-    if ns.data and time()-ns.data.updated>7200 then
+    if time()-ns.data.updated>7200 then
         tooltip:AddLine("AH snapshot older than 2 hours",0.9,0.5,0.2)
+    end
+end
+
+local function InstallTooltips()
+    if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum.TooltipDataType then
+        TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item,AddPrices)
+        E.tooltipHook="postcall"
+    else
+        local hooked=false
+        for _,tooltip in ipairs({GameTooltip,ItemRefTooltip}) do
+            if tooltip.HasScript and tooltip:HasScript("OnTooltipSetItem") then
+                tooltip:HookScript("OnTooltipSetItem",function(self) AddPrices(self) end)
+                hooked=true
+            end
+        end
+        E.tooltipHook=hooked and "legacy" or "unavailable"
     end
 end
 
@@ -68,9 +100,7 @@ events:SetScript("OnEvent",function(self)
     self:UnregisterAllEvents()
     if type(NativeUIPriceEconomyDB)~="table" then NativeUIPriceEconomyDB={} end
     if type(NativeUIPriceEconomyDB.options)~="table" then NativeUIPriceEconomyDB.options={} end
-    if TooltipDataProcessor and Enum.TooltipDataType then
-        TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item,AddPrices)
-    end
+    InstallTooltips()
 end)
 
 function E.Panel(name,title,width,height)
