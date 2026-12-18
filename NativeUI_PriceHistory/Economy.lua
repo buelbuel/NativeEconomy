@@ -5,10 +5,10 @@ local function plain(v) return not (issecretvalue and issecretvalue(v)) end
 function E.Number(v) return plain(v) and type(v)=="number" and v>=0 end
 function E.Table(v) return type(v)=="table" and not (issecrettable and issecrettable(v)) end
 function E.Price(id)
-    local data = ns.data
-    if not E.Number(id) or not data or data.version~=1 then return end
-    local p=data.current and data.current[id]
-    if E.Number(p) and p>0 then return p end
+    if not E.Number(id) then return end
+    local prices,at,source=E.Latest()
+    local p=prices and prices[id]
+    if E.Number(p) and p>0 then return p,at,source end
 end
 function E.Money(v)
     if not E.Number(v) then return "—" end
@@ -33,16 +33,9 @@ end
 local medians={}
 local function Median7(id)
     if medians[id]~=nil then return medians[id] or nil end
-    local data=ns.data
-    local series=data and data.daily and data.daily[id]
-    if not series then medians[id]=false;return end
     local vals={}
-    local first=math.floor(data.updated/86400)*86400-6*86400
-    local i=0
-    for value in series:gmatch("[^,]+") do
-        i=i+1
-        local n=tonumber(value)
-        if n and n>0 and data.days[i] and data.days[i]>=first then vals[#vals+1]=n end
+    for _,sample in ipairs(E.History(id,false,7)) do
+        if sample[2] then vals[#vals+1]=sample[2] end
     end
     if #vals==0 then medians[id]=false;return end
     table.sort(vals)
@@ -51,7 +44,6 @@ local function Median7(id)
     medians[id]=v
     return v
 end
-
 E.Median7=Median7
 
 local function TooltipItemID(tooltip,data)
@@ -107,8 +99,8 @@ local function AddPrices(tooltip,data)
     if tooltip.IsForbidden and tooltip:IsForbidden() then return end
     local id=TooltipItemID(tooltip,data)
     if not id then return end
-    if not ns.data or ns.data.version~=1 then
-        tooltip:AddLine("AH: no downloaded prices — sync companion and /reload",0.9,0.5,0.2,true)
+    if not E.HasPrices() then
+        tooltip:AddLine("AH: no prices — scan from Economy",0.9,0.5,0.2,true)
         return
     end
     local price=E.Price(id)
@@ -119,9 +111,11 @@ local function AddPrices(tooltip,data)
         tooltip:AddDoubleLine("AH latest / x"..count,price and E.Money(price*count) or "Not listed",0.85,0.75,0.42,1,1,1)
     end
     if median then tooltip:AddDoubleLine("7d median of daily lows",E.Money(median),0.65,0.65,0.65,1,1,1) end
-    if time()-ns.data.updated>7200 then
+    local _,at,source=E.Latest()
+    if at and time()-at>7200 then
         tooltip:AddLine("AH snapshot older than 2 hours",0.9,0.5,0.2)
     end
+    if source and at then tooltip:AddLine(source.." · "..math.max(0,math.floor((time()-at)/60)).."m old",0.55,0.55,0.55) end
 end
 
 local function InstallTooltips()
@@ -227,10 +221,15 @@ function E.Position(f,key)
     end)
 end
 function E.PriceStatus()
-    local data=ns.data
-    if not data or data.version~=1 then return "No market prices loaded" end
-    local age=math.max(0,math.floor((time()-data.updated)/60))
-    return data.market.."  |  Prices: "..age.."m ago"
+    local _,at,source=E.Latest()
+    if not at then return "No market prices loaded" end
+    return source.." · "..date("%H:%M",at).." · "..math.max(0,math.floor((time()-at)/60)).."m old"
+end
+function ns.pricesChanged()
+    medians={}
+    if ns.wealthRefresh then ns.wealthRefresh() end
+    if ns.craftingRefresh then ns.craftingRefresh() end
+    if ns.inspectorRefresh then ns.inspectorRefresh() end
 end
 function E.LoadDownloadedPrices()
     if InCombatLockdown() then return end
