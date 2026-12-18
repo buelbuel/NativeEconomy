@@ -7,14 +7,14 @@ NativeEconomy tracks gold, inventory value and auction prices. It adds a watchli
 ## Install
 
 1. Close WoW. If you have used NativeUI Economy, follow the upgrade steps below **before logging in**.
-2. Extract the addon ZIP into the Forever installation's `Interface/AddOns` folder. Check that `NativeEconomy/NativeEconomy.toc` is directly inside AddOns.
+2. Download this repository using **Code → Download ZIP**, then copy the inner `NativeEconomy` folder into the Forever installation's `Interface/AddOns` folder. The resulting path must be `Interface/AddOns/NativeEconomy/NativeEconomy.toc`.
 3. Enable **NativeEconomy** at character select. Use **Settings → AddOns → NativeEconomy** to select a default chart period and toggle wealth tracking, tooltip prices and crafting estimates.
 4. Type **/ne** to open the dashboard. At a supported faction auction house, click **Scan AH** to get local prices. The optional companion can supply prices outside the AH.
 
 ## Upgrade from NativeUI Economy
 
 1. Close WoW and both companions. Back up the entire `WTF` folder, the old addon folders and `%LOCALAPPDATA%\NativeUI\PriceHistory`. Keep them until you have checked every character. Install NativeEconomy alongside the old files without starting WoW.
-2. On Windows x64, double-click **NativeEconomy-Migrate.exe**. Check the detected folder. If asked, drag the installed NativeEconomy folder into the console and press Enter. Type **IMPORT** and press Enter. This runs offline. No development tools or Lua editing are needed.
+2. On Windows x64, download [NativeEconomy-Migrate.exe](NativeEconomy-Migrate.exe) from this repository and double-click it. Check the detected folder. If asked, drag the installed NativeEconomy folder into the console and press Enter. Type **IMPORT** and press Enter. This runs offline. No development tools or Lua editing are needed.
 3. Check every reported path and result. The importer looks under the selected installation's `WTF/Account` for the account's `NativeUI.lua` and each character's `NativeUI_PriceHistory.lua`. It copies only the account's **PriceHistory** preferences and the complete character Economy data. It reads data literals, validates the records and checks a round trip before creating each new `NativeEconomy.lua`. Originals stay in place. Rerunning skips imported files without appending observations.
 4. If a file is malformed, a backup is the only copy, or an existing destination conflicts, stop before logging in. Keep both versions. Restore a verified source backup if necessary. To import the old history separately, move the conflicting destination to a safe backup folder with WoW closed, then rerun the importer. It cannot combine two independently played histories. An error for one character does not roll back other verified files.
 5. After successful import, move the old **NativeUI_PriceHistory addon folder** out of AddOns. Do not remove any SavedVariables. NativeUI itself is optional. Enable NativeEconomy, visit each character and run **/ne status**. Check the market, gold, valuation notes, prior scans, favorites, window positions, settings and a second login. An absent account import is normal when no old account preferences existed.
@@ -45,7 +45,7 @@ The old `/nph` alias is available when free. All three windows remember their po
 
 ## Optional Windows companion
 
-Double-click **NativeEconomy-Companion.exe**. Leave it running to refresh the selected market hourly. Press Enter to request a refresh within the same cooldown. The installed projection or newest valid cached market is preferred. A new installation defaults to EU / normal / horde. See [market selection and build details](tools/companion/README.md).
+Download [NativeEconomy-Companion.exe](NativeEconomy-Companion.exe) from this repository and double-click it. Leave it running to refresh the selected market hourly. Press Enter to request a refresh within the same cooldown. The installed projection or newest valid cached market is preferred. A new installation defaults to EU / normal / horde. See [market selection and build details](tools/companion/README.md).
 
 [Umbral Market](https://umbralmarket.com/forever) provides daily history and listing prices from Blizzard’s Battle.net API. Hourly history accumulates as the companion runs. No Blizzard credentials or character uploads are needed. The companion keeps market-specific downloads, request timestamps and hourly observations in `%LOCALAPPDATA%\NativeEconomy`. It imports existing NativeUI caches, keeps the later valid provider cooldown and prefers newer valid market data. It restores the generated `Data.lua` after addon updates. Click **Import online history** or use `/reload` to read the file. The game loads it on startup or reload.
 
@@ -53,6 +53,6 @@ Double-click **NativeEconomy-Companion.exe**. Leave it running to refresh the se
 
 The default chart period uses account-wide `NativeEconomyDB`. Character history, scan archives, bank and auction caches, favorites, toggle settings and window positions use `NativeEconomyCharacterDB`. Both files belong to NativeEconomy. Renaming addon folders does not transfer WoW SavedVariables.
 
-Report the addon version, Forever build, first Lua error and reproduction steps in the NativeEconomy repository's Issues tab when available. Keep character files private. See [release and validation notes](RELEASE.md).
+Report the addon version, Forever build, first Lua error and reproduction steps in the NativeEconomy repository's Issues tab when available. Keep character files private.
 
 Extracted from [NativeUI Economy at f3bc143](https://github.com/buelbuel/NativeUI/tree/f3bc1438c698383b6d1fcb66a77dd6b745d56e62/NativeUI_PriceHistory). The original project provided no separate license for this code. No new license is granted here.

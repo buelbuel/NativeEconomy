@@ -7,3 +7,5 @@ tools/companion/companion
 tools/companion/NativeEconomy-Companion.exe
 tools/companion/NativeEconomy-Migrate.exe
 tools/companion/*.test
+
+dist/
