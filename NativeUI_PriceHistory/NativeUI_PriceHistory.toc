@@ -1,0 +1,11 @@
+## Interface: 16001
+## Title: Price History
+## Notes: Price charts only. Data by Umbral Market: https://umbralmarket.com/forever
+## Author: masHugac
+## Version: 3.0.0
+## IconTexture: Interface\Icons\INV_Misc_Coin_01
+## Group: NativeUI
+## Dependencies: NativeUI
+Bindings.xml
+Data.lua
+NativeUI_PriceHistory.lua
