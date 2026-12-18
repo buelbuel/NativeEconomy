@@ -5,3 +5,5 @@ NativeEconomy/.hourly-*.json
 NativeEconomy/.ne-*
 tools/companion/companion
 tools/companion/NativeEconomy-Companion.exe
+tools/companion/NativeEconomy-Migrate.exe
+tools/companion/*.test

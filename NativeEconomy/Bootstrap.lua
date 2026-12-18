@@ -31,6 +31,14 @@ SlashCmdList.NATIVECONOMY = function(msg)
             " | last click: "..lastClick)
         print("NativeEconomy | tooltip enabled: "..tostring(E.Enabled("tooltip")))
         print("NativeEconomy | "..E.PriceStatus())
+        local db = NativeEconomyCharacterDB
+        local market = E.Market() or db.lastMarket or "unknown"
+        local wealth = db.markets and db.markets[market]
+        local scans = E.LocalScans()
+        print("NativeEconomy | Import · account", NativeEconomyDB._sourceSHA256 and "yes" or "no",
+            "· character", db._sourceSHA256 and "yes" or "no")
+        print("NativeEconomy |", market, "· wealth", wealth and #wealth.history or 0,
+            "· scans", scans and #scans.hours or 0, "· days", scans and #scans.days or 0)
         if type(ns.data) == "table" then
             print("NativeEconomy | "..tostring(ns.data.market).." | snapshot: "..tostring(ns.data.updated and date("%d.%m %H:%M", ns.data.updated) or "unknown"))
         end
