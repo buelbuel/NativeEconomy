@@ -1,0 +1,48 @@
+name: Validate and package NativeEconomy
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: tools/companion/go.mod
+          cache: false
+      - name: Install Lua 5.1
+        run: sudo apt-get update && sudo apt-get install -y lua5.1
+      - name: Validate addon
+        run: |
+          set -eu
+          find NativeEconomy -name '*.lua' -exec luac5.1 -p {} \;
+          cd tools/companion
+          lua5.1 prices_test.lua
+          go test ./...
+          go vet ./...
+      - name: Benchmark
+        run: |
+          mkdir -p dist
+          set -o pipefail
+          lua5.1 tools/benchmark.lua | tee dist/benchmark.txt
+      - name: Package
+        run: |
+          git archive --format=zip -o dist/NativeEconomy-0.1.0-alpha.1.zip HEAD NativeEconomy/
+          cd tools/companion
+          export GOOS=windows GOARCH=amd64 CGO_ENABLED=0
+          go build -trimpath -ldflags="-s -w" -o ../../dist/NativeEconomy-Companion.exe .
+          go build -trimpath -ldflags="-s -w -X main.mode=migrate" -o ../../dist/NativeEconomy-Migrate.exe .
+          cd ../../dist
+          sha256sum *.zip *.exe > SHA256SUMS.txt
+          git rev-parse HEAD > COMMIT.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NativeEconomy-alpha
+          path: dist/
+          if-no-files-found: error
