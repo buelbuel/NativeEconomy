@@ -2,23 +2,29 @@ local _,ns=...
 local E=ns.economy
 local window,source,queued
 local function Hide()
-    if window then window:Hide() end
+    if not window then return end
+    window.recipe:SetText("Select a recipe in your profession window")
+    window.details:SetText("")
+    window.mats:SetText("")
+    window.total:SetText("")
+    window.note:SetText("")
+    window.child:SetHeight(1)
 end
 local function CreateWindow()
-    local f=E.Panel("NativeUICraftingEconomyFrame","Crafting estimate",360,400)
-    f:SetFrameStrata("DIALOG")
-    f.recipe=E.Text(f,"GameFontNormal",18,-44,324)
-    f.details=E.Text(f,nil,18,-70,324)
-    f.total=E.Text(f,"GameFontHighlight",18,-290,324)
-    f.note=E.Text(f,"GameFontDisableSmall",18,-340,324)
+    local f=E.Page("crafting")
+    f.recipe=E.Text(f,"GameFontNormal",18,-18,564)
+    f.details=E.Text(f,nil,18,-44,564)
+    f.total=E.Text(f,"GameFontHighlight",18,-290,564)
+    f.note=E.Text(f,"GameFontDisableSmall",18,-350,564)
     local scroll=CreateFrame("ScrollFrame",nil,f,"UIPanelScrollFrameTemplate")
-    scroll:SetPoint("TOPLEFT",18,-94);scroll:SetPoint("BOTTOMRIGHT",-32,110)
-    local child=CreateFrame("Frame",nil,scroll);child:SetSize(300,1);scroll:SetScrollChild(child)
-    f.mats=E.Text(child,nil,0,0,294);f.scroll=scroll;f.child=child
+    scroll:SetPoint("TOPLEFT",18,-70);scroll:SetPoint("BOTTOMRIGHT",-32,135)
+    local child=CreateFrame("Frame",nil,scroll);child:SetSize(550,1);scroll:SetScrollChild(child)
+    f.mats=E.Text(child,nil,0,0,544);f.scroll=scroll;f.child=child
     return f
 end
 local function Render()
     queued=false
+    if not E.IsActive("crafting") then return end
     if not E.Enabled("crafting") or not source or not source:IsVisible() then Hide();return end
     if InCombatLockdown() then return end
     local schematic=source.recipeSchematic
@@ -65,11 +71,11 @@ local function Render()
     else text=text.."\nEstimated profit: unavailable (missing or ambiguous price)" end
     f.total:SetText(text)
     f.note:SetText(string.format("AH cut: %d%% assumed. Materials valued at replacement cost; optional mats, lost deposits and sale probability excluded.",fee*100))
-    if not f:IsShown() then f:ClearAllPoints();f:SetPoint("TOPLEFT",source,"TOPRIGHT",8,0);f:Show() end
+
 end
 local function Queue(form)
     if form then source=form end
-    if not E.Enabled("crafting") or queued then return end
+    if not E.Enabled("crafting") or not E.IsActive("crafting") or queued then return end
     queued=true;C_Timer.After(0,Render)
 end
 local attached=setmetatable({},{__mode="k"})
@@ -88,8 +94,18 @@ local function Attach()
     f:HookScript("OnHide",Hide)
     if f:IsShown() then Queue(f) end
 end
+function ns.openCrafting()
+    if InCombatLockdown() or not E.Enabled("crafting") then return end
+    if not window then window=CreateWindow() end
+    E.Activate("crafting")
+    Attach()
+    Render()
+end
 function ns.craftingRefresh()
-    if not E.Enabled("crafting") then Hide();return end
+    if not E.Enabled("crafting") then
+        if E.IsActive("crafting") and ns.showMarket then ns.showMarket() end
+        return
+    end
     Attach();Queue()
 end
 local event=CreateFrame("Frame")
