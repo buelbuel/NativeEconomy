@@ -1,5 +1,5 @@
 local _, ns = ...
-local revision = "preview 6"
+local revision = "preview 7"
 local lastClick = "none"
 
 local function Open(value)
@@ -16,6 +16,10 @@ end
 
 SLASH_NATIVEUIPRICEHISTORY1 = "/nph"
 SlashCmdList.NATIVEUIPRICEHISTORY = function(msg)
+    if msg == "wealth" or msg == "gold" then
+        if ns.openWealth then ns.openWealth() end
+        return
+    end
     if msg == "status" then
         print("NativeUI Price History | "..revision.." | chart: "..type(ns.open)..
             " | data: "..(type(ns.data) == "table" and "loaded" or "missing")..
