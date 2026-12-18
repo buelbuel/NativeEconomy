@@ -1,5 +1,5 @@
 local _, ns = ...
-local revision = "preview 10"
+local revision = "preview 11"
 local lastClick = "none"
 
 local function Open(value)
@@ -16,6 +16,10 @@ end
 
 SLASH_NATIVEUIPRICEHISTORY1 = "/nph"
 SlashCmdList.NATIVEUIPRICEHISTORY = function(msg)
+    if msg == "" then
+        if ns.economy then ns.economy.Toggle() end
+        return
+    end
     if msg == "wealth" or msg == "gold" then
         if ns.openWealth then ns.openWealth() end
         return
@@ -72,7 +76,7 @@ local function HoveredBagItem()
                     or (MerchantFrame and MerchantFrame:IsShown())
                     or (CursorHasItem and CursorHasItem())
                     or IsModifiedClick("EXPANDITEM") or IsModifiedClick("SPLITSTACK") then
-                    return nil, "bag click reserved by Blizzard; use the optional price-history keybinding"
+                    return nil, "bag click reserved by Blizzard; use Market item ID / link entry instead"
                 end
                 return info.itemID
             end
