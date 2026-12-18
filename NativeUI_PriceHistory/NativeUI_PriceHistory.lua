@@ -8,8 +8,8 @@ if not store then
     store = {}
     print("NativeUI | Price History: update the NativeUI core for integrated settings.")
 end
-BINDING_HEADER_NATIVEUI_PRICEHISTORY = "NativeUI Price History"
-BINDING_NAME_NATIVEUI_PRICEHISTORY_OPEN = "NativeUI: Show hovered item's price history"
+
+
 
 local periods = {{"24h", 86400, true}, {"7d", 604800}, {"30d", 2592000}, {"90d", 7776000}}
 local index, itemID, frame = 2
@@ -118,35 +118,12 @@ local function Label(parent, template, point, relative, relativePoint, x, y)
 end
 
 local function CreateWindow()
-    local f = CreateFrame("Frame", "NativeUIPriceHistoryFrame", UIParent, "BackdropTemplate")
-    f:SetSize(540, 386)
-    f:SetPoint("CENTER")
-    f:SetFrameStrata("FULLSCREEN_DIALOG")
-    f:SetClampedToScreen(true)
-    f:SetMovable(true)
-    f:EnableMouse(true)
-    f:RegisterForDrag("LeftButton")
-    f:SetScript("OnDragStart", f.StartMoving)
-    f:SetScript("OnDragStop", f.StopMovingOrSizing)
-    f:SetBackdrop({bgFile="Interface\\DialogFrame\\UI-DialogBox-Background",
-        edgeFile="Interface\\DialogFrame\\UI-DialogBox-Border", edgeSize=24,
-        insets={left=6,right=6,top=6,bottom=6}})
-    f:SetBackdropColor(0.06,0.06,0.06,1)
-    ns.economy.StyleWindow(f)
-    local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
-    close:SetPoint("TOPRIGHT", -5, -5)
-    close:SetScript("OnClick", function() f:Hide() end)
-    tinsert(UISpecialFrames, f:GetName())
+    local f = ns.economy.Page("market")
     f.title = Label(f, "GameFontNormalLarge", "TOPLEFT", f, "TOPLEFT", 18, -18)
-    f.title:SetWidth(380)
-    local wealth = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
-    wealth:SetSize(80, 22)
-    wealth:SetPoint("TOPRIGHT", -36, -12)
-    wealth:SetText("Wealth")
-    wealth:SetScript("OnClick", function() if ns.openWealth then ns.openWealth() end end)
+    f.title:SetWidth(300)
     f.title:SetJustifyH("LEFT")
     f.subtitle = Label(f, "GameFontHighlightSmall", "TOPLEFT", f.title, "BOTTOMLEFT", 0, -8)
-    f.subtitle:SetWidth(500)
+    f.subtitle:SetWidth(564)
     f.subtitle:SetJustifyH("LEFT")
     f.buttons = {}
     for i, p in ipairs(periods) do
@@ -158,28 +135,22 @@ local function CreateWindow()
         button:SetScript("OnClick", function() index = n; f.Render() end)
         f.buttons[i] = button
     end
-    local refresh = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
-    refresh:SetSize(145, 22)
-    refresh:SetPoint("TOPRIGHT", -18, -65)
-    refresh:SetText("Reload data")
-    refresh:SetScript("OnClick", function()
-        if InCombatLockdown() then
-            print("NativeUI | Reload data after combat.")
-        else
-            print("NativeUI | Reloading downloaded data. In the companion, press Enter to request a sync.")
-            if registered then
-                store.reopenItem, store.reopenPeriod = itemID, index
-            end
-            ReloadUI()
-        end
-    end)
-    refresh:SetScript("OnEnter", function(self)
-        GameTooltip:SetOwner(self, "ANCHOR_TOP")
-        GameTooltip:SetText("Reload downloaded data")
-        GameTooltip:AddLine("Press Enter in the companion to request an update, then reload here.",1,1,1,true)
-        GameTooltip:Show()
-    end)
-    refresh:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    local itemInput=CreateFrame("EditBox",nil,f,"InputBoxTemplate")
+    itemInput:SetSize(174,22)
+    itemInput:SetPoint("TOPRIGHT",-82,-14)
+    itemInput:SetAutoFocus(false)
+    itemInput:SetFontObject(ChatFontNormal)
+    itemInput:SetScript("OnEscapePressed",function(self) self:ClearFocus() end)
+    local function FindItem()
+        local value=itemInput:GetText()
+        local id=ItemID(value)
+        if id then itemInput:ClearFocus();NativeUI_OpenPriceHistory(id)
+        else print("NativeUI | Enter an item ID or paste an item link.") end
+    end
+    itemInput:SetScript("OnEnterPressed",FindItem)
+    local find=ns.economy.Button(f,"View",0,0,60,FindItem)
+    find:ClearAllPoints();find:SetPoint("TOPRIGHT",-18,-14)
+    f.itemInput=itemInput
     local plot = CreateFrame("Frame", nil, f)
     plot:SetPoint("TOPLEFT", 112, -105)
     plot:SetPoint("BOTTOMRIGHT", -24, 110)
@@ -197,7 +168,7 @@ local function CreateWindow()
         f.xlabels[i] = plot:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     end
     f.status = Label(f, "GameFontHighlightSmall", "BOTTOMLEFT", f, "BOTTOMLEFT", 18, 62)
-    f.status:SetWidth(504)
+    f.status:SetWidth(564)
     f.status:SetJustifyH("LEFT")
     f.status:SetWordWrap(true)
     -- Keep attribution on the source action, not in a permanent footer.
@@ -219,6 +190,7 @@ local function CreateWindow()
     copy:SetSize(150,22)
     copy:SetPoint("BOTTOMRIGHT",-18,13)
     copy:SetText("Copy market link")
+    f.copy=copy
     copy:SetScript("OnClick",function()
         source:SetText(source.url or "")
         source:Show()
@@ -251,9 +223,18 @@ local function Render()
     for i, button in ipairs(f.buttons) do
         if i == index then button:Disable() else button:Enable() end
     end
+    f.source:ClearFocus();f.source:Hide()
+    f.copy:SetEnabled(itemID~=nil)
+    if not itemID then
+        f.title:SetText("Item prices")
+        f.subtitle:SetText("Alt + right-click an item, or enter its ID / link above.")
+        f.status:SetText("")
+        return
+    end
     local name = C_Item.GetItemNameByID and C_Item.GetItemNameByID(itemID) or C_Item.GetItemInfo(itemID)
     if issecretvalue and issecretvalue(name) then name = nil end
-    f.title:SetText((name or ("Item "..itemID)).." — Price history")
+    f.title:SetText(name or ("Item "..itemID))
+    f.itemInput:SetText(tostring(itemID))
     f.source.url = "https://umbralmarket.com/forever/item/"..itemID
     f.source:SetText(f.source.url)
     f.source:ClearFocus()
@@ -387,8 +368,8 @@ local function OpenChart(value)
     end
     itemID=id
     if not frame then frame=CreateWindow(); frame.Render=Render end
-    frame:Show()
-    frame:Raise()
+    ns.economy.RememberItem(id)
+    ns.economy.Activate("market")
     Render()
 end
 
@@ -399,7 +380,7 @@ local function RegisterSettings(category,layout)
     end
     local setting=Settings.RegisterProxySetting(category,"NativeUI_PriceHistory_DefaultPeriod",
         Settings.VarType.Number,"Default period",2,function() return periods[store.period] and store.period or 2 end,
-        function(v) store.period=v; index=v; if frame and frame:IsShown() then Render() end end)
+        function(v) store.period=v; index=v; if frame and frame:IsVisible() then Render() end end)
     Settings.CreateDropdown(category,setting,function()
         local options=Settings.CreateControlTextContainer()
         for i,p in ipairs(periods) do options:Add(i,p[1]) end
@@ -424,6 +405,13 @@ if type(store.period)=="number" and periods[store.period] then index=store.perio
 if registered then UI.settings.PriceHistory=RegisterSettings end
 UI.initialized.PriceHistory=true
 ns.open = OpenChart
+function ns.showMarket()
+    if InCombatLockdown() then return end
+    itemID=itemID or ItemID(ns.economy.RememberedItem())
+    if not frame then frame=CreateWindow();frame.Render=Render end
+    ns.economy.Activate("market")
+    Render()
+end
 
 -- A reload requested from the chart returns to the same item and period.
 local reopenItem, reopenPeriod = ItemID(store.reopenItem), store.reopenPeriod
