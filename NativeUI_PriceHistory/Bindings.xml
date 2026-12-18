@@ -1,0 +1,5 @@
+<Bindings>
+    <Binding name="NATIVEUI_PRICEHISTORY_OPEN" header="NATIVEUI_PRICEHISTORY">
+        NativeUI_OpenPriceHistory()
+    </Binding>
+</Bindings>
