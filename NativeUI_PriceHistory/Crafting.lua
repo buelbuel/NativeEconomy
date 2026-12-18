@@ -4,7 +4,7 @@ local lists=setmetatable({},{__mode="k"})
 local rows=setmetatable({},{__mode="k"})
 local cache={}
 local function Estimate(recipe)
-    if not E.Table(recipe) or not E.Number(recipe.recipeID) or not ns.data or recipe.isRecraft then return end
+    if not E.Table(recipe) or not E.Number(recipe.recipeID) or not E.HasPrices() or recipe.isRecraft then return end
     local id=recipe.recipeID
     if cache[id]~=nil then return cache[id] or nil end
     local ok,s=pcall(C_TradeSkillUI.GetRecipeSchematic,id,false)
@@ -25,7 +25,7 @@ local function Estimate(recipe)
             end
         end
         if known and price then
-            local fee=ns.data.market:find("/ neutral",1,true) and 0.15 or 0.05
+            local fee=(E.Market() or ""):find("/ neutral",1,true) and 0.15 or 0.05
             result={profit=math.floor(price*s.quantityMin*(1-fee))-cost,variable=s.quantityMax>s.quantityMin}
         end
     end
