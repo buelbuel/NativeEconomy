@@ -1,5 +1,5 @@
 local _, ns = ...
-local revision = "preview 5"
+local revision = "preview 6"
 local lastClick = "none"
 
 local function Open(value)
