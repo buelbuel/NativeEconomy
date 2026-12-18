@@ -149,7 +149,12 @@ local function CreateWindow()
     close:SetScript("OnClick", function() f:Hide() end)
     tinsert(UISpecialFrames, f:GetName())
     f.title = Label(f, "GameFontNormalLarge", "TOPLEFT", f, "TOPLEFT", 18, -18)
-    f.title:SetWidth(420)
+    f.title:SetWidth(330)
+    local wealth = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    wealth:SetSize(80, 22)
+    wealth:SetPoint("TOPRIGHT", -36, -12)
+    wealth:SetText("Wealth")
+    wealth:SetScript("OnClick", function() if ns.openWealth then ns.openWealth() end end)
     f.title:SetJustifyH("LEFT")
     f.subtitle = Label(f, "GameFontHighlightSmall", "TOPLEFT", f.title, "BOTTOMLEFT", 0, -8)
     f.subtitle:SetWidth(440)
@@ -389,6 +394,20 @@ local function RegisterSettings(category,layout)
         for i,p in ipairs(periods) do options:Add(i,p[1]) end
         return options:GetData()
     end,"Choose the initial chart period. Download prices using the companion.")
+    for _, option in ipairs({{"tooltip","AH prices in item tooltips"},{"wealth","Track wealth and liquid gold"},{"crafting","Show crafting estimates"}}) do
+        local key,label=option[1],option[2]
+        local proxy=Settings.RegisterProxySetting(category,"NativeUI_PriceHistory_"..key,
+            Settings.VarType.Boolean,label,true,
+            function() return ns.economy.Enabled(key) end,
+            function(v)
+                local db=NativeUIPriceEconomyDB
+                if not db then return end
+                db.options=db.options or {}
+                db.options[key]=v
+                ns.economy.RefreshSettings()
+            end)
+        Settings.CreateCheckbox(category,proxy,"Enable or disable this feature independently.")
+    end
 end
 if type(store.period)=="number" and periods[store.period] then index=store.period end
 if registered then UI.settings.PriceHistory=RegisterSettings end
