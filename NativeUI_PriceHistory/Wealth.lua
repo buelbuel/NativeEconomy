@@ -72,7 +72,7 @@ local function Totals()
         else auctions[a.id]=(auctions[a.id] or 0)+a.quantity end
     end
     local ah,ahMissing=Value(auctions)
-    local complete=ns.data and db.bank and db.auctions and missing+bankMissing+ahMissing==0 and expired==0
+    local complete=E.HasPrices() and db.bank and db.auctions and missing+bankMissing+ahMissing==0 and expired==0
         and Now()-db.bank.at<3600 and Now()-db.auctions.at<3600
     return {gold=gold,bag=bag,bank=bank,ah=ah,net=gold+bag+bank+ah,
         unknown=missing+bankMissing+ahMissing,complete=not not complete,expired=expired}
@@ -84,7 +84,7 @@ local function Save()
     local now=Now()
     local history=db.history
     local key=math.floor(now/900)
-    local point={at=now,gold=totals.gold,net=ns.data and totals.net or nil,
+    local point={at=now,gold=totals.gold,net=E.HasPrices() and totals.net or nil,
         partial=not totals.complete,market=market}
     local previous=history[#history]
     if previous and previous.market==market and math.floor(previous.at/900)==key then
@@ -112,7 +112,7 @@ local function Render()
     local t=Totals()
     if not t then return end
     local f=window
-    local loaded=ns.data and ns.data.version==1
+    local loaded=E.HasPrices()
     f.net:SetText(loaded and E.Money(t.net) or "—")
     f.gold:SetText(E.Money(t.gold))
     f.netLabel:SetText(t.complete and "Net worth" or "Net worth (partial)")
@@ -230,7 +230,7 @@ function ns.openWealth()
     if not E.Enabled("wealth") then print("NativeUI | Wealth tracking is disabled in Settings.");return end
     if not db or InCombatLockdown() then return end
     if not window then
-        local f=E.Panel("NativeUIEconomyFrame","Economy",600,495)
+        local f=E.Panel("NativeUIEconomyFrame","Economy",600,520)
         window=f
         E.Position(f,"dashboard")
         f.netLabel=E.Text(f,"GameFontHighlightSmall",20,-52,275)
@@ -263,7 +263,7 @@ function ns.openWealth()
         end
         E.Text(f,nil,20,-219,560):SetText("|cffffc740Net worth|r     |cff8fc7ffLiquid gold|r")
         f.plot=CreateFrame("Frame",nil,f)
-        f.plot:SetPoint("TOPLEFT",124,-240);f.plot:SetPoint("BOTTOMRIGHT",-22,85)
+        f.plot:SetPoint("TOPLEFT",124,-240);f.plot:SetPoint("BOTTOMRIGHT",-22,110)
         local bg=f.plot:CreateTexture(nil,"BACKGROUND");bg:SetAllPoints();bg:SetColorTexture(0,0,0,0.35)
         f.lines,f.dots,f.markers,f.grid,f.ylabels={},{},{},{},{}
         for i=1,4 do
@@ -278,10 +278,22 @@ function ns.openWealth()
         end
         f.dates=E.Text(f,"GameFontDisableSmall",124,-415,450)
         f.hover=E.Text(f,nil,20,-433,560)
-        f.status=E.Text(f,"GameFontDisableSmall",20,-470,355)
-        local load=E.Button(f,"Load downloaded prices",395,-463,185,E.LoadDownloadedPrices)
+        f.status=E.Text(f,"GameFontHighlightSmall",20,-465,340)
+        f.scanHint=E.Text(f,"GameFontDisableSmall",20,-488,340)
+        f.scan=E.Button(f,"Scan AH",420,-457,160,E.StartScan)
+        local load=E.Button(f,"Import online history",420,-483,160,E.LoadDownloadedPrices)
+        f.import=load
+        local ticker
+        f:HookScript("OnShow",function()
+            ns.scanStatusChanged()
+            if ticker then ticker:Cancel() end
+            ticker=C_Timer.NewTicker(1,ns.scanStatusChanged)
+        end)
+        f:HookScript("OnHide",function()
+            if ticker then ticker:Cancel();ticker=nil end
+        end)
         load:SetScript("OnEnter",function(self)
-            GameTooltip:SetOwner(self,"ANCHOR_TOP");GameTooltip:SetText("Load downloaded prices")
+            GameTooltip:SetOwner(self,"ANCHOR_TOP");GameTooltip:SetText("Import online history")
             GameTooltip:AddLine("Reloads the UI to import the companion's download.",1,1,1,true);GameTooltip:Show()
         end)
         load:SetScript("OnLeave",function() GameTooltip:Hide() end)
@@ -325,7 +337,16 @@ function ns.openWealth()
         f.plot:SetScript("OnHide",HideHover)
     end
     ScanBags();Save()
-    window:Show();window:Raise();Render()
+    window:Show();window:Raise();Render();ns.scanStatusChanged()
+end
+function ns.scanStatusChanged()
+    if not window or not window:IsVisible() then return end
+    local enabled,label,hint=E.ScanState()
+    window.scan:SetText(label)
+    window.scan:SetEnabled(enabled)
+    window.scanHint:SetText(hint or E.Market() or "Market unknown")
+    window.status:SetText(E.PriceStatus())
+    window.import:SetEnabled(not InCombatLockdown())
 end
 function ns.toggleWealth()
     if window and window:IsShown() then window:Hide();return end
@@ -365,7 +386,7 @@ event:SetScript("OnEvent",function(self,name)
                 end
             end
         end
-        market=ns.data and ns.data.market or fallback or known or "unknown"
+        market=E.Market() or fallback or known or "unknown"
         if market~="unknown" then root.lastMarket=market end
         root.markets[market]=root.markets[market] or {history={}}
         db=root.markets[market]
