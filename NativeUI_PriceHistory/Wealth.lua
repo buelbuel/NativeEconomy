@@ -271,7 +271,18 @@ event:SetScript("OnEvent",function(self,name)
         if type(NativeUIPriceEconomyDB)~="table" then NativeUIPriceEconomyDB={} end
         local root=NativeUIPriceEconomyDB
         if type(root.markets)~="table" then root.markets={} end
-        market=ns.data and ns.data.market or "unknown"
+        -- Wealth history remains visible when the companion data file is
+        -- temporarily missing after an addon update.
+        local realm=(GetRealmName() or ""):lower()
+        local region,ruleset=realm:match("^forever%s+(%a+)%s+(%a+)$")
+        local faction=UnitFactionGroup("player")
+        local fallback
+        if (region=="eu" or region=="us") and
+            (ruleset=="normal" or ruleset=="pvp" or ruleset=="rp" or ruleset=="rppvp") and
+            (faction=="Horde" or faction=="Alliance") then
+            fallback=region:upper().." / "..ruleset.." / "..faction:lower()
+        end
+        market=ns.data and ns.data.market or fallback or "unknown"
         root.markets[market]=root.markets[market] or {history={}}
         db=root.markets[market]
         Queue("bags")
