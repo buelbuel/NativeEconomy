@@ -115,10 +115,11 @@ local function Render()
     local function seen(v) return v and date("%d.%m %H:%M",v.at) or "not visited" end
     for mode,b in pairs(f.modeButtons) do b:SetEnabled(mode~=selected) end
     for days,b in pairs(f.periodButtons) do b:SetEnabled(days~=period) end
-    f.summary:SetText("Liquid gold: "..E.Money(t.gold).."    |    Net worth"..(t.complete and "" or " (partial)")..": "..(ns.data and E.Money(t.net) or "no prices"))
-    f.bags:SetText("Bags: "..E.Money(t.bag).."    Bank: "..(db.bank and E.Money(t.bank) or "unknown").."    AH: "..(db.auctions and E.Money(t.ah) or "unknown"))
+    f.summary:SetText("Liquid gold: "..E.Money(t.gold).."    |    Net worth"..(t.complete and "" or " (partial)")..": "..(ns.data and E.Money(t.net) or "no prices loaded"))
+    local loaded=ns.data and ns.data.version==1
+    f.bags:SetText("Bags: "..(loaded and E.Money(t.bag) or "—").."    Bank: "..(loaded and db.bank and E.Money(t.bank) or "—").."    AH: "..(loaded and db.auctions and E.Money(t.ah) or "—"))
     f.coverage:SetText("Bank: "..seen(db.bank).."  |  Auctions: "..seen(db.auctions).."\n"..
-        t.unknown.." unpriced units; "..t.expired.." cached expired listings excluded. Bound items and mail excluded.")
+        (loaded and "" or "Sync companion and reload. ")..t.unknown.." unpriced units; "..t.expired.." cached expired listings excluded. Bound items and mail excluded.")
     f.note:SetText("Faded lines bridge gaps between real samples; no prices are invented. Orange points mark partial valuations.")
     f.plot.samples=nil
     f.plot.marker:Hide()
@@ -198,12 +199,12 @@ function ns.openWealth()
     if not E.Enabled("wealth") then print("NativeUI | Wealth tracking is disabled in Settings.");return end
     if not db or InCombatLockdown() then return end
     if not window then
-        local f=E.Panel("NativeUIWealthFrame","Wealth",540,410)
+        local f=E.Panel("NativeUIWealthFrame","Wealth",600,430)
         window=f
         f:SetFrameStrata("FULLSCREEN_DIALOG")
-        f.summary=E.Text(f,"GameFontNormal",18,-48,504)
-        f.bags=E.Text(f,nil,18,-70,504)
-        f.coverage=E.Text(f,nil,18,-92,504)
+        f.summary=E.Text(f,"GameFontNormal",18,-48,564)
+        f.bags=E.Text(f,nil,18,-70,564)
+        f.coverage=E.Text(f,nil,18,-92,564)
         f.modeButtons={
             net=E.Button(f,"Net worth",18,-138,104,function() selected="net";Render() end),
             gold=E.Button(f,"Liquid gold",126,-138,104,function() selected="gold";Render() end)
@@ -213,7 +214,7 @@ function ns.openWealth()
             local v=p
             f.periodButtons[v]=E.Button(f,p==1 and "24h" or p.."d",245+(i-1)*65,-138,61,function() period=v;Render() end)
         end
-        E.Button(f,"Refresh",420,-12,80,function()
+        E.Button(f,"Refresh",480,-12,80,function()
             if InCombatLockdown() then return end
             ScanBags()
             if bankOpen then ScanBank() end
@@ -221,15 +222,15 @@ function ns.openWealth()
             Save();Render()
         end)
         f.plot=CreateFrame("Frame",nil,f)
-        f.plot:SetPoint("TOPLEFT",18,-172);f.plot:SetPoint("BOTTOMRIGHT",-18,83)
+        f.plot:SetPoint("TOPLEFT",18,-172);f.plot:SetPoint("BOTTOMRIGHT",-18,103)
         local bg=f.plot:CreateTexture(nil,"BACKGROUND");bg:SetAllPoints();bg:SetColorTexture(0,0,0,0.4)
         f.lines,f.dots={},{}
         f.plot:EnableMouse(true)
         f.plot.marker=f.plot:CreateTexture(nil,"OVERLAY",nil,2)
         f.plot.marker:SetSize(8,8);f.plot.marker:SetColorTexture(1,1,1,1);f.plot.marker:Hide()
-        f.axis=E.Text(f,nil,18,-333,504)
-        f.hover=E.Text(f,nil,18,-348,504)
-        f.note=E.Text(f,"GameFontDisableSmall",18,-367,504)
+        f.axis=E.Text(f,nil,18,-333,564)
+        f.hover=E.Text(f,nil,18,-348,564)
+        f.note=E.Text(f,"GameFontDisableSmall",18,-367,564)
         local function HideHover(plot)
             plot:SetScript("OnUpdate",nil)
             plot.marker:Hide();f.hover:SetText("")
