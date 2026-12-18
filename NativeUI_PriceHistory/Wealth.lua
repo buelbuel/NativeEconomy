@@ -120,7 +120,6 @@ local function Render()
     f.bags:SetText("Bags: "..(loaded and E.Money(t.bag) or "—").."    Bank: "..(loaded and db.bank and E.Money(t.bank) or "—").."    AH: "..(loaded and db.auctions and E.Money(t.ah) or "—"))
     f.coverage:SetText("Bank: "..seen(db.bank).."  |  Auctions: "..seen(db.auctions).."\n"..
         (loaded and "" or "Sync companion and reload. ")..t.unknown.." unpriced units; "..t.expired.." cached expired listings excluded. Bound items and mail excluded.")
-    f.note:SetText("Faded lines bridge gaps between real samples; no prices are invented. Orange points mark partial valuations.")
     f.plot.samples=nil
     f.plot.marker:Hide()
     f.hover:SetText("")
@@ -199,7 +198,7 @@ function ns.openWealth()
     if not E.Enabled("wealth") then print("NativeUI | Wealth tracking is disabled in Settings.");return end
     if not db or InCombatLockdown() then return end
     if not window then
-        local f=E.Panel("NativeUIWealthFrame","Wealth",600,430)
+        local f=E.Panel("NativeUIWealthFrame","Wealth",600,390)
         window=f
         f:SetFrameStrata("FULLSCREEN_DIALOG")
         f.summary=E.Text(f,"GameFontNormal",18,-48,564)
@@ -222,7 +221,7 @@ function ns.openWealth()
             Save();Render()
         end)
         f.plot=CreateFrame("Frame",nil,f)
-        f.plot:SetPoint("TOPLEFT",18,-172);f.plot:SetPoint("BOTTOMRIGHT",-18,103)
+        f.plot:SetPoint("TOPLEFT",18,-172);f.plot:SetPoint("BOTTOMRIGHT",-18,63)
         local bg=f.plot:CreateTexture(nil,"BACKGROUND");bg:SetAllPoints();bg:SetColorTexture(0,0,0,0.4)
         f.lines,f.dots={},{}
         f.plot:EnableMouse(true)
@@ -230,7 +229,6 @@ function ns.openWealth()
         f.plot.marker:SetSize(8,8);f.plot.marker:SetColorTexture(1,1,1,1);f.plot.marker:Hide()
         f.axis=E.Text(f,nil,18,-333,564)
         f.hover=E.Text(f,nil,18,-348,564)
-        f.note=E.Text(f,"GameFontDisableSmall",18,-367,564)
         local function HideHover(plot)
             plot:SetScript("OnUpdate",nil)
             plot.marker:Hide();f.hover:SetText("")
