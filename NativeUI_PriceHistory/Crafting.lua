@@ -92,11 +92,11 @@ local function Render()
     local result
     if profit~=nil then
         result=(profit>=0 and "|cff70d080" or "|cffff7777")..E.Signed(profit).."|r"
-        if upper~=nil then result=result.."+" end
+        if upper~=nil then result="≥ "..result end
     else result="—" end
     state.header[1]:SetText("Cost: "..(known and E.Money(cost) or "—"))
-    state.header[2]:SetText("Sale: "..E.Money(sale)..(sale and variable and "+" or ""))
-    state.header[3]:SetText("Profit: "..result)
+    state.header[2]:SetText("Sale: "..(sale and variable and "≥ " or "")..E.Money(sale))
+    state.header[3]:SetText("Net profit: "..result)
     for _,label in ipairs(state.header) do label:Show() end
     -- Profit is conservative for variable output counts; all values are
     -- estimates at replacement cost, before deposits and after AH commission.
