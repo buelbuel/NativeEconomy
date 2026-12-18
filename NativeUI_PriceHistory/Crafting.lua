@@ -30,6 +30,7 @@ local function Render()
     local fee=data and data.market:find("/ neutral",1,true) and 0.15 or 0.05
     local cost,known,lines=0,true,{}
     local slots=schematic.reagentSlotSchematics or {}
+    local transaction=source.GetTransaction and source:GetTransaction()
     for _,slot in ipairs(slots) do
         if slot.required and slot.quantityRequired>0 then
             local reagents=slot.reagents or {}
@@ -40,6 +41,9 @@ local function Render()
             local name=id and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id) or (id and ("Item "..id) or "Alternative / currency reagent")
             if price then cost=cost+qty*price else known=false end
             lines[#lines+1]=string.format("%dx %s\n    %s / unit   |   %s",qty,name,E.Money(price),E.Money(price and qty*price))
+        elseif transaction and transaction.HasAnyAllocations and transaction:HasAnyAllocations(slot.slotIndex) then
+            known=false
+            lines[#lines+1]="Selected optional reagent — not included"
         end
     end
     local output=schematic.outputItemID
@@ -76,6 +80,10 @@ local function Attach()
     attached[f]=true
     if f.Init then hooksecurefunc(f,"Init",function(self) Queue(self) end) end
     if f.Refresh then hooksecurefunc(f,"Refresh",function(self) Queue(self) end) end
+    local events=ProfessionsRecipeSchematicFormMixin and ProfessionsRecipeSchematicFormMixin.Event
+    if f.RegisterCallback and events and events.AllocationsModified then
+        f:RegisterCallback(events.AllocationsModified,function() Queue(f) end, f)
+    end
     f:HookScript("OnShow",function(self) Queue(self) end)
     f:HookScript("OnHide",Hide)
     if f:IsShown() then Queue(f) end
