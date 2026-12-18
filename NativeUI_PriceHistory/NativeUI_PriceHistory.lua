@@ -1,7 +1,12 @@
 local _, ns = ...
 local UI = NativeUI
+-- Keep the chart and its commands usable even with an older NativeUI core.
 local store = UI.Register("PriceHistory")
-if not store then return end
+local registered = store ~= nil
+if not store then
+    store = {}
+    print("NativeUI | Price History: update the NativeUI core for integrated settings.")
+end
 BINDING_HEADER_NATIVEUI_PRICEHISTORY = "NativeUI Price History"
 BINDING_NAME_NATIVEUI_PRICEHISTORY_OPEN = "NativeUI: Show hovered item's price history"
 
@@ -29,6 +34,7 @@ end
 
 local function CreateWindow()
     local f = CreateFrame("Frame", "NativeUIPriceHistoryFrame", UIParent, "BackdropTemplate")
+    f:Hide()
     f:SetSize(480, 340)
     f:SetPoint("CENTER")
     f:SetFrameStrata("DIALOG")
@@ -108,9 +114,9 @@ local function Render()
     local f = frame
     ClearPlot(f)
     for i, button in ipairs(f.buttons) do
-        button:SetEnabled(i ~= index)
+        if i == index then button:Disable() else button:Enable() end
     end
-    local name = C_Item.GetItemNameByID(itemID)
+    local name = C_Item.GetItemNameByID and C_Item.GetItemNameByID(itemID) or C_Item.GetItemInfo(itemID)
     if issecretvalue and issecretvalue(name) then name = nil end
     f.title:SetText((name or ("Item "..itemID)).." — Price history")
     f.source.url = "https://umbralmarket.com/forever/item/"..itemID
@@ -218,10 +224,19 @@ local function Render()
 end
 
 function NativeUI_OpenPriceHistory(value)
-    if InCombatLockdown() then return end
+    if InCombatLockdown() then
+        print("NativeUI | Open Price History after combat.")
+        return
+    end
     if not value or value == "" then
-        local _, link = GameTooltip:GetItem()
-        value = link
+        if GameTooltip and GameTooltip:IsShown() then
+            local _, link = GameTooltip:GetItem()
+            value = link
+            if not value and GameTooltip.GetTooltipData then
+                local data = GameTooltip:GetTooltipData()
+                if data and not (issecrettable and issecrettable(data)) and data.type == Enum.TooltipDataType.Item then value = data.id end
+            end
+        end
     end
     local id = ItemID(value)
     if not id or id <= 0 then
@@ -229,17 +244,19 @@ function NativeUI_OpenPriceHistory(value)
         return
     end
     itemID=id
-    if not frame then frame=CreateWindow(); frame.Render=Render end
-    frame:Show()
-    Render()
+    UI.Try("PriceHistory", "open chart", function()
+        if not frame then frame=CreateWindow(); frame.Render=Render end
+        frame:Show()
+        Render()
+    end)
 end
 
 SLASH_NATIVEUIPRICEHISTORY1="/nph"
 SlashCmdList.NATIVEUIPRICEHISTORY=NativeUI_OpenPriceHistory
-UI.settings.PriceHistory=function(category,layout)
+local function RegisterSettings(category,layout)
     if layout then
         layout:AddInitializer(CreateSettingsListSectionHeaderInitializer("Data by Umbral Market — https://umbralmarket.com/forever"))
-        layout:AddInitializer(CreateSettingsListSectionHeaderInitializer("Bind Show hovered item's price history in Keybindings."))
+        layout:AddInitializer(CreateSettingsListSectionHeaderInitializer("Alt + Right Click an auction browse result."))
     end
     local setting=Settings.RegisterProxySetting(category,"NativeUI_PriceHistory_DefaultPeriod",
         Settings.VarType.Number,"Default period",2,function() return periods[store.period] and store.period or 2 end,
@@ -251,4 +268,55 @@ UI.settings.PriceHistory=function(category,layout)
     end,"Choose the initial chart period. Download prices using the companion.")
 end
 if type(store.period)=="number" and periods[store.period] then index=store.period end
+if registered then UI.settings.PriceHistory=RegisterSettings end
 UI.initialized.PriceHistory=true
+
+
+-- Forever's browse rows are recycled by ScrollBox. Bind once per row,
+-- resolve the current row data at click time, and preserve every other click.
+local bound = setmetatable({}, {__mode="k"})
+local attached
+local function BindBrowseRow(row)
+    if bound[row] or not row.GetRowData or row:IsProtected() then return end
+    local original = row:GetScript("OnClick")
+    if not original then return end
+    bound[row] = true
+    row:SetScript("OnClick", function(self, button, ...)
+        if button == "RightButton" and IsAltKeyDown() and not InCombatLockdown() then
+            local data = self:GetRowData()
+            if data and not (issecrettable and issecrettable(data)) then
+                local key = data.itemKey
+                if key and not (issecrettable and issecrettable(key)) then
+                    local id = ItemID(key.itemID)
+                    if id then NativeUI_OpenPriceHistory(id); return end
+                end
+            end
+        end
+        original(self, button, ...)
+    end)
+end
+
+local function AttachBrowseRows()
+    if attached or InCombatLockdown() then return end
+    local ah = AuctionHouseFrame
+    local browse = ah and ah.BrowseResultsFrame
+    local list = browse and browse.ItemList
+    local scroll = list and list.ScrollBox
+    if not scroll or not ScrollUtil or not ScrollUtil.AddInitializedFrameCallback then return end
+    -- Wait until Blizzard has initialized the view (the browse tab may not
+    -- have been shown yet if the player starts on another tab).
+    if not list.isInitialized then return end
+    ScrollUtil.AddInitializedFrameCallback(scroll, BindBrowseRow, nil, true)
+    attached = true
+end
+
+local events = CreateFrame("Frame")
+events:RegisterEvent("AUCTION_HOUSE_SHOW")
+events:RegisterEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+events:RegisterEvent("AUCTION_HOUSE_BROWSE_RESULTS_ADDED")
+events:RegisterEvent("PLAYER_REGEN_ENABLED")
+events:SetScript("OnEvent", function()
+    if attached then return end
+    UI.Try("PriceHistory", "attach auction rows", AttachBrowseRows)
+    if attached then events:UnregisterAllEvents() end
+end)
