@@ -35,3 +35,23 @@ assert(E.ResolvePrices(market)) -- local wins a timestamp tie
 assert(E.Price(65)==20 and E.History(65, false, 7)[2].price==20)
 assert(E.Median7(65)==45)
 assert(not E.ResolvePrices(market))
+
+-- Missing online rows must not mask a local low. Hourly collisions use
+-- the local observation, including a confirmed absence of listings.
+local other = "US / normal / alliance"
+local localData = {
+    days={{at=day-86400,prices={[65]=9}},{at=day,prices={}}},
+    hours={{at=now-300,prices={[65]=5}},{at=now-30,prices={}}},
+}
+NativeEconomyCharacterDB.localScans[other] = localData
+ns.data = {version=1,market=other,updated=now,current={[65]=77},
+    days={day-2*86400,day-86400,day},daily={[65]="5,10,7"},
+    hours={now-400,now-300,now-30},hourly={[65]="4,8,2"}}
+assert(E.ResolvePrices(other) and E.Price(65)==77)
+local daily=E.History(65,false,7)
+assert(#daily==3 and daily[1].price==5 and daily[2].price==9 and daily[3].price==7)
+local hourly=E.History(65,true,1)
+assert(#hourly==3 and hourly[1].price==4 and hourly[2].price==5 and hourly[3].price==false)
+now=now+86400-300
+assert(#E.History(65,true,1)==2)
+assert(E.ResolvePrices(market) and E.Price(65)==20)

@@ -2,7 +2,7 @@ local _,ns=...
 local E=ns.economy
 local rows=setmetatable({},{__mode="k"})
 local list,queued
-local recipes,estimates={},{}
+local recipes,estimates
 
 -- Keep only the output and unambiguous required reagents for this
 -- profession. ScrollBox recycling and price changes reuse these quantities.
@@ -29,6 +29,8 @@ end
 local function Estimate(recipe)
     if not E.Table(recipe) or not E.Number(recipe.recipeID) or not E.HasPrices() or recipe.isRecraft then return end
     local id=recipe.recipeID
+    if not recipes then recipes={} end
+    if not estimates then estimates={} end
     if estimates[id]~=nil then return estimates[id] end
     if recipes[id]==nil then recipes[id]=Requirements(id) end
     local items=recipes[id]
@@ -113,18 +115,19 @@ local function RefreshRows()
     end
     if list:IsVisible() then list.ScrollBox:ForEachFrame(UpdateRow) end
 end
-function ns.craftingRefresh()
-    estimates={}
+function ns.craftingRefresh(defer)
+    estimates=nil
     if not E.Enabled("crafting") then
-        recipes={}
+        recipes=nil
         for row in pairs(rows) do Clear(row) end
     elseif ProfessionsFrame and ProfessionsFrame:IsVisible() then
+        if defer then return RefreshRows end
         RefreshRows()
     end
 end
 function ns.craftingEvent(name)
     if name=="TRADE_SKILL_CLOSE" then
-        recipes,estimates={},{}
+        recipes,estimates=nil,nil
     elseif E.Enabled("crafting") and not queued and (name=="TRADE_SKILL_SHOW"
         or (ProfessionsFrame and ProfessionsFrame:IsVisible())) then
         queued=true

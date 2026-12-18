@@ -73,13 +73,17 @@ function E.ResolvePrices(market)
 end
 function E.Latest() return prices,updated,source end
 function E.HasPrices() return prices~=nil end
+local secret=issecretvalue
 function E.Price(id)
-    if not prices or not E.Number(id) then return end
+    if not prices or (secret and secret(id)) or type(id)~="number" or id<=0 then return end
+    -- The index contains only validated buyouts or plain SavedVariables.
     local p=prices[id]
-    if E.Number(p) and p>0 then return p end
+    if type(p)=="number" and p>0 then return p end
 end
 
-local function Earlier(a,b) return a.at<b.at end
+-- Both writers store timestamps in ascending order. Merge once, retaining
+-- explicit gaps and the lower daily observation on an equal timestamp.
+local empty={}
 function E.History(id,hourly,days)
     local now=time()
     local day=math.floor(now/86400)*86400
@@ -90,40 +94,39 @@ function E.History(id,hourly,days)
     if cached and cached.day==day and (not hourly or start<=cached.first and start>=cached.start and now<cached.nextStamp) then
         return cached.points,start,finish
     end
-    local values={}
-    local nextStamp=math.huge
-    if online then
-        local stamps=hourly and online.hours or online.days
-        local encoded=(hourly and online.hourly or online.daily)[id]
-        if encoded then
-            local i=0
-            for value in encoded:gmatch("[^,]+") do
-                i=i+1
-                local stamp=stamps[i]
-                if stamp>=start and stamp<=finish and (hourly or stamp<finish) then
-                    local p=tonumber(value)
-                    values[stamp]=p and p>0 and p or false
-                elseif stamp>finish then nextStamp=math.min(nextStamp,stamp) end
-            end
-        end
-    end
-    if scans then
-        local key,needle=math.floor(id/64),","..(id%64)..":"
-        for _,sample in ipairs(hourly and scans.hours or scans.days) do
-            local stamp=sample.at
-            if stamp>=start and stamp<=finish and (hourly or stamp<finish) then
-                local p=ArchivePrice(sample,id,key,needle)
-                local old=values[stamp]
-                if p and p>0 then values[stamp]=not hourly and old and math.min(old,p) or p
-                elseif hourly or old==nil then values[stamp]=false end
-            elseif stamp>finish then nextStamp=math.min(nextStamp,stamp) end
-        end
-    end
+
+    local samples=scans and (hourly and scans.hours or scans.days) or empty
+    local encoded=online and (hourly and online.hourly or online.daily)[id]
+    local stamps=encoded and (hourly and online.hours or online.days) or empty
+    local read=encoded and encoded:gmatch("[^,]+")
+    local block,needle=math.floor(id/64),","..(id%64)..":"
+    local i,j=1,1
+    while samples[i] and samples[i].at<start do i=i+1 end
+    while stamps[j] and stamps[j]<start do read(); j=j+1 end
     local points={}
-    for stamp,price in pairs(values) do
-        points[#points+1]={at=hourly and stamp or stamp+43200,price=price}
+    local offset=hourly and 0 or 43200
+    local last=hourly and finish or finish-1
+    local nextStamp=math.huge
+    while samples[i] or stamps[j] do
+        local sample=samples[i]
+        local a=sample and sample.at or math.huge
+        local b=stamps[j] or math.huge
+        local stamp=a<b and a or b
+        if stamp>last then nextStamp=stamp;break end
+        local price
+        if stamp==b then
+            local raw=read()
+            price=tonumber(raw)
+            if not price or price<=0 then price=nil end
+            j=j+1
+        end
+        if stamp==a then
+            local p=ArchivePrice(sample,id,block,needle)
+            if hourly or not price or (p and p>0 and p<price) then price=p end
+            i=i+1
+        end
+        points[#points+1]={at=stamp+offset,price=price and price>0 and price or false}
     end
-    table.sort(points,Earlier)
     if chartCount>=16 then charts,chartCount={},0 end
     if not charts[key] then chartCount=chartCount+1 end
     charts[key]={day=day,start=start,nextStamp=nextStamp,first=points[1] and points[1].at or finish,points=points}

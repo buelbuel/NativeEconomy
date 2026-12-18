@@ -118,42 +118,50 @@ end
 
 local RunBatch
 local function Process(j)
-    local deadline=debugprofilestop()+1.5
+    local deadline=debugprofilestop()+1.15
     if InCombatLockdown() or not AuctionHouseFrame or not AuctionHouseFrame:IsShown()
         or E.Market()~=j.market or AH.GetNumReplicateItems()~=j.total then
         Finish("Scan interrupted; previous prices kept");return
     end
-    -- Limit both native calls and elapsed time. Packing and merging daily
-    -- lows share the same deadline, including on the last auction batch.
-    for _=1,350 do
-        if j.index>=j.total then break end
-        local _,_,count,_,_,_,_,_,_,buyout,_,_,_,_,_,_,id=AH.GetReplicateItemInfo(j.index)
-        if E.Number(buyout) and buyout==0 then
-            -- Bid-only listing.
-        elseif E.Number(count) and count>0 and E.Number(buyout) and buyout>0 and E.Number(id) and id>0 then
-            local price=math.max(1,math.floor(buyout/count+0.5))
-            local old=j.prices[id]
-            if not old then j.items=j.items+1 end
-            if not old or price<old then j.prices[id]=price end
-        else
-            Finish("Incomplete scan; previous prices kept");return
-        end
-        j.index=j.index+1
-        if debugprofilestop()>=deadline then break end
-    end
-    if j.index==j.total and debugprofilestop()<deadline then
+    if j.index<j.total then
+        local prices,read=j.prices,AH.GetReplicateItemInfo
+        local stop=math.min(j.total,j.index+350)
+        repeat
+            local _,_,count,_,_,_,_,_,_,buyout,_,_,_,_,_,_,id=read(j.index)
+            if hasanysecretvalues(buyout,count,id) or type(buyout)~="number" or buyout<0 then
+                Finish("Incomplete scan; previous prices kept");return
+            end
+            if buyout>0 then
+                if type(count)~="number" or count<=0 or type(id)~="number" or id<=0 then
+                    Finish("Incomplete scan; previous prices kept");return
+                end
+                local price=math.floor(buyout/count+0.5)
+                if price<1 then price=1 end
+                local old=prices[id]
+                if not old then j.items=j.items+1 end
+                if not old or price<old then prices[id]=price end
+            end
+            j.index=j.index+1
+        until j.index==stop or (j.index%8==0 and debugprofilestop()>=deadline)
+    elseif not j.work then
         if j.items==0 then Finish("Incomplete scan; previous prices kept");return end
-        if not j.work then Prepare(j) end
-        while debugprofilestop()<deadline do
+        -- Only the bounded 24-hour and 90-day lists are staged here.
+        Prepare(j)
+    elseif #j.work>0 then
+        repeat
             local work=j.work[#j.work]
-            if not work then Commit(j);return end
-            for _=1,32 do
+            -- One archive lookup can encode an entire 64-item block.
+            for _=1,work.blocks and 4 or 32 do
                 local id,p=next(work.input,work.key)
                 if not id then j.work[#j.work]=nil;break end
                 Store(work,id,p)
                 work.key=id
             end
-        end
+        until #j.work==0 or debugprofilestop()>=deadline
+    else
+        -- Publication gets its own frame and a final cancellation check.
+        Commit(j)
+        return
     end
     C_Timer.After(0,RunBatch)
 end

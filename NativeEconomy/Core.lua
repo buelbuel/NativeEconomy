@@ -254,13 +254,23 @@ function E.ClearQuotes()
     quotes={}
     for _,state in pairs(tooltips) do state.pending=nil end
 end
+-- Invalidate synchronously. Queue only visible views, one per frame.
 function ns.pricesChanged(changed)
+    local views={}
     if changed then
         ns.wealthPricesChanged()
-        ns.craftingRefresh()
+        views[1]=ns.craftingRefresh(true)
     end
-    ns.inspectorRefresh()
-    ns.watchPricesChanged(changed)
+    views[#views+1]=ns.inspectorPricesChanged()
+    views[#views+1]=ns.watchPricesChanged(changed)
+    if #views==0 then return end
+    local i=0
+    local function RefreshView()
+        i=i+1
+        if views[i+1] then C_Timer.After(0,RefreshView) end
+        views[i]()
+    end
+    C_Timer.After(0,RefreshView)
 end
 function E.LoadDownloadedPrices()
     if InCombatLockdown() then return end

@@ -111,11 +111,9 @@ local function Totals(now)
                 end
             end
         end
-        if not Same(t.auctions,items) then
-            t.auctions=items
-            t.ah,t.ahMissing=Value(items)
-        end
+        if not Same(t.auctions,items) then t.auctions,t.ah=items,nil end
     end
+    if not t.ah then t.ah,t.ahMissing=Value(t.auctions) end
     t.gold,t.net=gold,gold+t.bag+t.bank+t.ah
     local unknown=t.bagMissing+t.bankMissing+t.ahMissing
     local bank=db.bank and now-db.bank.at<3600
@@ -332,7 +330,8 @@ function ns.toggleWealth()
     ns.openWealth()
 end
 function ns.wealthPricesChanged()
-    valuation={}
+    -- A new market price cannot change auction quantities or expiry times.
+    valuation.bag,valuation.bank,valuation.ah,valuation.unknown=nil,nil,nil,nil
     Queue()
 end
 function ns.wealthRefresh()

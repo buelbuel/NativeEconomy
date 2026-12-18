@@ -33,8 +33,7 @@ end
 
 -- Keep actual first, low, high and last observations in chronological
 -- order per time column. No synthetic averages, no per-column tables.
-local function Sample(points, first, last, key, market, start, step, out)
-    wipe(out)
+local function Sample(points, first, last, key, market, start, step, out, deadline)
     local i = first
     while i <= last do
         local edge = start + (math.floor((points[i].at-start)/step)+1)*step
@@ -56,6 +55,8 @@ local function Sample(points, first, last, key, market, start, step, out)
             if high ~= low and high ~= a and high ~= b then out[#out+1] = high end
             if b ~= a then out[#out+1] = b end
         end
+        -- Yield only between complete columns so extrema are never split.
+        if i <= last and debugprofilestop() >= deadline then return i end
     end
 end
 
@@ -125,22 +126,7 @@ local function Axis(low, high)
     return base, tick, math.max(3, math.ceil((high-base)/tick))
 end
 
-local function Draw(plot, series, start, finish, wealthStep, history, market)
-    if not plot:IsVisible() then return end
-    plot.samples = history or series[1].points
-    plot.first, plot.last = 1, #plot.samples
-    if history then
-        plot.wealthMarket = market
-        plot.first = LowerBound(history, start, 1, #history)
-        plot.last = LowerBound(history, finish+1, plot.first, #history)-1
-        local columns = math.max(1, math.floor(plot:GetWidth()/4))
-        local step = math.max(1, math.ceil((finish-start)/columns))
-        for _, s in ipairs(series) do
-            Sample(history, plot.first, plot.last, s.key, market, start, step, s.points)
-        end
-    end
-    HideHover(plot)
-    plot.series = nil
+local function Paint(plot, series, start, finish, wealthStep, request)
     for i=1,plot.dotCount do plot.dots[i]:Hide() end
     for i=1,plot.lineCount do plot.lines[i]:Hide() end
     plot.dotCount, plot.lineCount = 0, 0
@@ -201,56 +187,102 @@ local function Draw(plot, series, start, finish, wealthStep, history, market)
         label:SetText(date(format, stamp))
         label:Show()
     end
-    local dots, lines = 0, 0
-    for i, s in ipairs(series) do
-        local r,g,b = unpack(s.color)
-        if not plot.markers[i] then
-            local marker = plot:CreateTexture(nil, "OVERLAY", nil, 2)
-            marker:SetSize(7,7)
-            marker:SetColorTexture(r,g,b,1)
-            marker:Hide()
-            plot.markers[i] = marker
-        end
-        local prev, px, py
-        for _, p in ipairs(s.points) do
-            local value = p[s.key]
-            if value then
-                local x = (p.at - start) / plot.span * w
-                local y = (value - base) / plot.range * h
-                local partial = s.key == "net" and p.partial
-                dots = dots+1
-                local dot = plot.dots[dots]
-                if not dot then
-                    dot = plot:CreateTexture(nil, "OVERLAY")
-                    plot.dots[dots] = dot
-                    dot:SetSize(3,3)
-                end
-                dot:SetColorTexture(r,g,b,partial and 0.65 or 1)
-                dot:SetPoint("CENTER", plot, "BOTTOMLEFT", x, y)
-                dot:Show()
-                if prev and (wealthStep or p.at-prev <= (plot.days == 1 and 5400 or 86400)) then
-                    lines = lines+1
-                    local line = plot.lines[lines]
-                    if not line then
-                        line = plot:CreateLine(nil, "ARTWORK")
-                        plot.lines[lines] = line
-                        line:SetThickness(1.5)
-                    end
-                    local gap = wealthStep and p.at-prev > wealthStep*2.5
-                    line:SetColorTexture(r,g,b,gap and 0.45 or partial and 0.75 or 0.95)
-                    line:SetStartPoint("BOTTOMLEFT", plot, px, py)
-                    line:SetEndPoint("BOTTOMLEFT", plot, x, y)
-                    line:Show()
-                end
-                prev, px, py = p.at, x, y
-            else
-                prev = nil
+    local i, index, dots, lines = 1, 1, 0, 0
+    local prev, px, py
+    local function DrawPoints()
+        if request ~= plot.request or not plot:IsVisible() then return end
+        local deadline = debugprofilestop()+1.1
+        while i <= #series do
+            local s = series[i]
+            local r,g,b = unpack(s.color)
+            if not plot.markers[i] then
+                local marker = plot:CreateTexture(nil, "OVERLAY", nil, 2)
+                marker:SetSize(7,7)
+                marker:SetColorTexture(r,g,b,1)
+                marker:Hide()
+                plot.markers[i] = marker
             end
+            while index <= #s.points do
+                local p = s.points[index]
+                local value = p[s.key]
+                if value then
+                    local x = (p.at - start) / plot.span * w
+                    local y = (value - base) / plot.range * h
+                    local partial = s.key == "net" and p.partial
+                    dots = dots+1
+                    local dot = plot.dots[dots]
+                    if not dot then
+                        dot = plot:CreateTexture(nil, "OVERLAY")
+                        plot.dots[dots] = dot
+                        dot:SetSize(3,3)
+                    end
+                    dot:SetColorTexture(r,g,b,partial and 0.65 or 1)
+                    dot:SetPoint("CENTER", plot, "BOTTOMLEFT", x, y)
+                    dot:Show()
+                    if prev and (wealthStep or p.at-prev <= (plot.days == 1 and 5400 or 86400)) then
+                        lines = lines+1
+                        local line = plot.lines[lines]
+                        if not line then
+                            line = plot:CreateLine(nil, "ARTWORK")
+                            plot.lines[lines] = line
+                            line:SetThickness(1.5)
+                        end
+                        local gap = wealthStep and p.at-prev > wealthStep*2.5
+                        line:SetColorTexture(r,g,b,gap and 0.45 or partial and 0.75 or 0.95)
+                        line:SetStartPoint("BOTTOMLEFT", plot, px, py)
+                        line:SetEndPoint("BOTTOMLEFT", plot, x, y)
+                        line:Show()
+                    end
+                    prev, px, py = p.at, x, y
+                else
+                    prev = nil
+                end
+                index = index+1
+                if index%16 == 0 and debugprofilestop() >= deadline then
+                    plot.dotCount, plot.lineCount = dots, lines
+                    C_Timer.After(0, DrawPoints)
+                    return
+                end
+            end
+            i, index, prev = i+1, 1, nil
         end
+        plot.dotCount, plot.lineCount = dots, lines
+        plot.series = series
+        if plot:IsMouseMotionFocus() then StartHover(plot) end
     end
-    plot.dotCount, plot.lineCount = dots, lines
-    plot.series = series
-    if plot:IsVisible() and plot:IsMouseMotionFocus() then StartHover(plot) end
+    DrawPoints()
+end
+
+local function Draw(plot, series, start, finish, wealthStep, history, market)
+    if not plot:IsVisible() then return end
+    HideHover(plot)
+    plot.series = nil
+    plot.request = plot.request+1
+    local request = plot.request
+    plot.samples = history or series[1].points
+    plot.first, plot.last = 1, #plot.samples
+    if not history then return Paint(plot, series, start, finish, nil, request) end
+
+    plot.wealthMarket = market
+    plot.first = LowerBound(history, start, 1, #history)
+    plot.last = LowerBound(history, finish+1, plot.first, #history)-1
+    local columns = math.max(1, math.floor(plot:GetWidth()/4))
+    local step = math.max(1, math.ceil((finish-start)/columns))
+    local i, first = 1, plot.first
+    for _, s in ipairs(series) do wipe(s.points) end
+    local function Prepare()
+        if request ~= plot.request or not plot:IsVisible() then return end
+        local deadline = debugprofilestop()+1.1
+        while i <= #series do
+            local s = series[i]
+            first = Sample(history, first, plot.last, s.key, market, start, step, s.points, deadline)
+            if first then C_Timer.After(0, Prepare); return end
+            i, first = i+1, plot.first
+        end
+        if debugprofilestop() >= deadline then C_Timer.After(0, Prepare); return end
+        Paint(plot, series, start, finish, wealthStep, request)
+    end
+    Prepare()
 end
 
 function E.Chart(parent, days, onPeriod)
@@ -258,7 +290,7 @@ function E.Chart(parent, days, onPeriod)
     plot:SetPoint("TOPLEFT", 78, -182)
     plot:SetPoint("BOTTOMRIGHT", -20, 98)
     plot:SetFrameLevel(parent:GetFrameLevel()+2)
-    plot.Draw, plot.days = Draw, days
+    plot.Draw, plot.days, plot.request = Draw, days, 0
     plot.dotCount, plot.lineCount = 0, 0
     plot.buttons, plot.lines, plot.dots, plot.markers = {}, {}, {}, {}
     plot.grid, plot.ylabels, plot.xlabels = {}, {}, {}
@@ -280,6 +312,10 @@ function E.Chart(parent, days, onPeriod)
     plot:EnableMouse(true)
     plot:SetScript("OnEnter", StartHover)
     plot:SetScript("OnLeave", HideHover)
-    plot:SetScript("OnHide", HideHover)
+    plot:SetScript("OnHide", function(self)
+        self.request = self.request+1
+        if not self.series then self.samples = nil end
+        HideHover(self)
+    end)
     return plot
 end

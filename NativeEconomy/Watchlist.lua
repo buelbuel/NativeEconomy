@@ -89,9 +89,18 @@ local function CreateWindow()
     return f
 end
 
+local stalePrices
+local function UpdatePrice(row, entry)
+    E.Value(row.price, E.Price(entry.key.itemID), E.colors.gold)
+end
 local function RefreshDetail()
+    if not window.detail:IsVisible() then return end
+    if stalePrices then
+        window.scroll:ForEachFrame(UpdatePrice)
+        stalePrices = nil
+    end
     local entry = NativeEconomyCharacterDB.favorites[NativeEconomyCharacterDB.watchSelection]
-    window.detail:ShowItem(entry.key.itemID, entry)
+    if entry then window.detail:ShowItem(entry.key.itemID, entry) end
 end
 
 function ns.toggleWatchlist()
@@ -112,15 +121,9 @@ end
 
 function ns.watchPricesChanged(changed)
     if not window then return end
-    if not window:IsVisible() then dirty = dirty or changed; return end
-    if window.detail:IsShown() then
-        if changed then
-            window.scroll:ForEachFrame(function(row, entry)
-                E.Value(row.price, E.Price(entry.key.itemID), E.colors.gold)
-            end)
-        end
-        RefreshDetail()
-    end
+    -- Sorting and rebuilding the provider is only for membership changes.
+    stalePrices = stalePrices or changed
+    if window.detail:IsVisible() then return RefreshDetail end
 end
 
 function ns.watchInventoryChanged()

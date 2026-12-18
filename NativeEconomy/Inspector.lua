@@ -161,6 +161,10 @@ function ns.inspectorRefresh(days)
     if inspector:IsVisible() then inspector:ShowItem(inspector.itemID) end
 end
 
+function ns.inspectorPricesChanged()
+    if inspector and inspector:IsVisible() then return ns.inspectorRefresh end
+end
+
 function ns.updateInventory()
     if inspector and inspector:IsVisible() then inspector:UpdateOwned() end
     ns.watchInventoryChanged()
