@@ -15,9 +15,10 @@ end
 
 local function ItemID(value)
     if issecretvalue and issecretvalue(value) then return end
-    if type(value) == "number" then return value > 0 and value == math.floor(value) and value or nil end
+    if type(value) == "number" then return value > 0 and value <= 2147483647 and value == math.floor(value) and value or nil end
     if type(value) ~= "string" then return end
-    return tonumber(value:match("item:(%d+)") or value:match("^%s*(%d+)%s*$"))
+    local id = tonumber(value:match("item:(%d+)") or value:match("^%s*(%d+)%s*$"))
+    if id and id > 0 and id <= 2147483647 then return id end
 end
 
 local function Label(parent, template, point, relative, relativePoint, x, y)
@@ -109,7 +110,9 @@ local function Render()
     for i, button in ipairs(f.buttons) do
         button:SetEnabled(i ~= index)
     end
-    f.title:SetText((C_Item.GetItemNameByID(itemID) or ("Item "..itemID)).." — Price history")
+    local name = C_Item.GetItemNameByID(itemID)
+    if issecretvalue and issecretvalue(name) then name = nil end
+    f.title:SetText((name or ("Item "..itemID)).." — Price history")
     f.source.url = "https://umbralmarket.com/forever/item/"..itemID
     f.source:SetText(f.source.url)
     f.source:ClearFocus()
@@ -239,7 +242,7 @@ UI.settings.PriceHistory=function(category,layout)
         layout:AddInitializer(CreateSettingsListSectionHeaderInitializer("Bind Show hovered item's price history in Keybindings."))
     end
     local setting=Settings.RegisterProxySetting(category,"NativeUI_PriceHistory_DefaultPeriod",
-        Settings.VarType.Number,"Default period",2,function() return store.period or 2 end,
+        Settings.VarType.Number,"Default period",2,function() return periods[store.period] and store.period or 2 end,
         function(v) store.period=v; index=v; if frame and frame:IsShown() then Render() end end)
     Settings.CreateDropdown(category,setting,function()
         local options=Settings.CreateControlTextContainer()
