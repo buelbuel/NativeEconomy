@@ -221,7 +221,7 @@ function ns.openWealth()
     if not E.Enabled("wealth") then print("NativeUI | Wealth tracking is disabled in Settings.");return end
     if not db or InCombatLockdown() then return end
     if not window then
-        local f=E.Panel("NativeUIEconomyFrame","Economy",600,465)
+        local f=E.Panel("NativeUIEconomyFrame","Economy",600,525)
         window=f
         E.Position(f,"dashboard")
         f.netLabel=E.Text(f,"GameFontHighlightSmall",20,-52,275)
@@ -261,10 +261,10 @@ function ns.openWealth()
             local marker=f.plot:CreateTexture(nil,"OVERLAY",nil,2)
             marker:SetSize(7,7);marker:SetColorTexture(1,1,1,1);marker:Hide();f.markers[key]=marker
         end
-        f.dates=E.Text(f,"GameFontDisableSmall",124,-385,450)
-        f.hover=E.Text(f,nil,20,-403,560)
-        f.status=E.Text(f,"GameFontDisableSmall",20,-440,355)
-        local load=E.Button(f,"Load downloaded prices",395,-433,185,E.LoadDownloadedPrices)
+        f.dates=E.Text(f,"GameFontDisableSmall",124,-445,450)
+        f.hover=E.Text(f,nil,20,-463,560)
+        f.status=E.Text(f,"GameFontDisableSmall",20,-500,355)
+        local load=E.Button(f,"Load downloaded prices",395,-493,185,E.LoadDownloadedPrices)
         load:SetScript("OnEnter",function(self)
             GameTooltip:SetOwner(self,"ANCHOR_TOP");GameTooltip:SetText("Load downloaded prices")
             GameTooltip:AddLine("Reloads the UI to import the companion's download.",1,1,1,true);GameTooltip:Show()
@@ -301,7 +301,7 @@ function ns.openWealth()
                     marker:ClearAllPoints();marker:SetPoint("CENTER",plot,"BOTTOMLEFT",sx,sy);marker:Show()
                 else marker:Hide() end
                 values[#values+1]=(key=="net" and "Net " or "Gold ")..E.Money(nearest[key])..
-                    (key=="net" and nearest.partial and E.Number(nearest[key]) and "*" or "")
+                    (key=="net" and nearest.partial and E.Number(nearest[key]) and " (partial)" or "")
             end
             f.hover:SetText(date("%d.%m %H:%M",nearest.at).."  |  "..table.concat(values,"  |  "))
         end
