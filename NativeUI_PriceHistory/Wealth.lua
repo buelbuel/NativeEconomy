@@ -148,7 +148,7 @@ local function Render()
     f.distribution:SetAlpha(loaded and 1 or 0.4)
     f.valuation=t
     local notes=ValuationReasons(t,Now())
-    local status=t.complete and "All assets priced" or (t.unknown>0 and (t.unknown.." unpriced units") or "Valuation details")
+    local status=t.complete and "All tracked assets priced" or (notes[1] or "Valuation details")
     if not t.complete and #notes>1 then status=status.." +"..(#notes-1) end
     f.coverage:SetText(status.."  (?)")
     f.coverage:SetTextColor(t.complete and 0.65 or 1,t.complete and 0.9 or 0.75,t.complete and 0.65 or 0.35)
@@ -296,6 +296,7 @@ function ns.openWealth()
         f.coverage=E.Text(coverage,"GameFontHighlightSmall",0,-2,260)
         f.coverage:SetJustifyH("RIGHT")
         f.coverage:SetWordWrap(false)
+        f.coverage:SetMaxLines(1)
         coverage:SetScript("OnEnter",function(self)
             local t=f.valuation
             if not t then return end
@@ -329,7 +330,7 @@ function ns.openWealth()
         f.periodButtons={}
         for i,p in ipairs(periods) do
             local v=p
-            f.periodButtons[v]=E.Button(f,p==1 and "24h" or p.."d",284+(i-1)*64,-142,60,function() period=v;Render() end)
+            f.periodButtons[v]=E.Button(f,p==1 and "24h" or p.."d",288+(i-1)*64,-142,60,function() period=v;Render() end)
         end
         f.plot=CreateFrame("Frame",nil,f)
         f.plot:SetPoint("TOPLEFT",78,-181);f.plot:SetPoint("BOTTOMRIGHT",-20,82)
@@ -394,7 +395,7 @@ function ns.openWealth()
                     if not distance or d<distance then nearest,distance=p,d end
                 end
             end
-            if not nearest or nearest==plot.lastSample then return end
+            if not nearest or (nearest==plot.lastSample and GameTooltip:IsShown() and GameTooltip:GetOwner()==plot) then return end
             plot.lastSample=nearest
             local sx=(nearest.at-plot.start)/(plot.finish-plot.start)*w
             f.cross:ClearAllPoints();f.cross:SetPoint("BOTTOM",plot,"BOTTOMLEFT",sx,0)
