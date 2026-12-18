@@ -52,6 +52,8 @@ local function Median7(id)
     return v
 end
 
+E.Median7=Median7
+
 local function TooltipItemID(tooltip,data)
     if E.Table(data) and E.Number(data.id) and data.id>0 then return data.id end
     if tooltip.GetItem then
@@ -190,117 +192,63 @@ function E.Button(parent,label,x,y,width,click)
     return b
 end
 function E.RefreshSettings()
-    if E.UpdateShell then E.UpdateShell() end
     if ns.wealthRefresh then ns.wealthRefresh() end
     if ns.craftingRefresh then ns.craftingRefresh() end
 end
 
 
--- A single shell owns positioning, visibility, navigation and data actions.
--- Pages own content only; changing context never creates another window.
-local shell,active
-local pages={}
-local tabs={{"wealth","Wealth"},{"market","Market"},{"crafting","Crafting"}}
+-- Shared window helpers. No feature tabs or automatic window navigation.
 local function UIState()
     local db=NativeUIPriceEconomyDB
     if not db then return {} end
     db.ui=type(db.ui)=="table" and db.ui or {}
     return db.ui
 end
-local function Select(tab)
-    if InCombatLockdown() then return end
-    if tab=="wealth" and not E.Enabled("wealth") then tab="market" end
-    if tab=="crafting" and not E.Enabled("crafting") then tab="market" end
-    if tab=="wealth" and ns.openWealth then ns.openWealth()
-    elseif tab=="crafting" and ns.openCrafting then ns.openCrafting()
-    elseif ns.showMarket then ns.showMarket() end
-end
-function E.UpdateShell()
-    if not shell then return end
-    local data=ns.data
-    if data and data.version==1 then
-        local age=math.max(0,math.floor((time()-data.updated)/60))
-        shell.status:SetText(data.market.."  |  Prices: "..age.."m ago")
-    else shell.status:SetText("No market prices loaded") end
-    for key,button in pairs(shell.tabs) do
-        button:SetEnabled(key~=active and (key=="market" or E.Enabled(key)))
+function E.Position(f,key)
+    local state=UIState()
+    local pos=state[key]
+    if type(pos)=="table" and type(pos.x)=="number" and type(pos.y)=="number" then
+        f:ClearAllPoints()
+        f:SetPoint("CENTER",UIParent,"CENTER",pos.x,pos.y)
+    elseif key=="dashboard" and type(state.x)=="number" and type(state.y)=="number" then
+        -- Preserve the previous unified window's position for the dashboard.
+        f:ClearAllPoints()
+        f:SetPoint("CENTER",UIParent,"CENTER",state.x,state.y)
+    elseif key=="inspector" then
+        f:ClearAllPoints()
+        f:SetPoint("CENTER",UIParent,"CENTER",160,0)
     end
-end
-local function GetShell()
-    if shell then return shell end
-    local f=E.Panel("NativeUIEconomyFrame","Economy",640,530)
-    shell=f
     f:SetScript("OnDragStop",function(self)
         self:StopMovingOrSizing()
         local x,y=self:GetCenter()
         if x and y then
-            local state=UIState()
-            state.x=x-UIParent:GetWidth()/2
-            state.y=y-UIParent:GetHeight()/2
+            UIState()[key]={x=x-UIParent:GetWidth()/2,y=y-UIParent:GetHeight()/2}
         end
     end)
-    local state=UIState()
-    if type(state.x)=="number" and type(state.y)=="number" then
-        f:ClearAllPoints();f:SetPoint("CENTER",UIParent,"CENTER",state.x,state.y)
-    end
-    f.tabs={}
-    for i,tab in ipairs(tabs) do
-        local key=tab[1]
-        f.tabs[key]=E.Button(f,tab[2],18+(i-1)*112,-43,108,function() Select(key) end)
-    end
-    f.status=E.Text(f,nil,20,-503,390)
-    local reload=E.Button(f,"Load downloaded prices",440,-498,180,function()
-        if InCombatLockdown() then return end
-        local state=UIState()
-        state.reopen=true
-        ReloadUI()
-    end)
-    reload:SetScript("OnEnter",function(self)
-        GameTooltip:SetOwner(self,"ANCHOR_TOP")
-        GameTooltip:SetText("Load downloaded prices")
-        GameTooltip:AddLine("Reloads the UI to import the companion's existing download. Does not scan or download prices.",1,1,1,true)
-        GameTooltip:Show()
-    end)
-    reload:SetScript("OnLeave",function() GameTooltip:Hide() end)
-    f:HookScript("OnShow",E.UpdateShell)
-    return f
 end
-function E.Page(key)
-    local parent=GetShell()
-    local f=CreateFrame("Frame",nil,parent)
-    f:SetPoint("TOPLEFT",20,-76)
-    f:SetSize(600,410)
-    f:Hide()
-    pages[key]=f
-    return f
+function E.PriceStatus()
+    local data=ns.data
+    if not data or data.version~=1 then return "No market prices loaded" end
+    local age=math.max(0,math.floor((time()-data.updated)/60))
+    return data.market.."  |  Prices: "..age.."m ago"
 end
-function E.Activate(key)
-    local parent=GetShell()
-    active=key
-    UIState().tab=key
-    for name,page in pairs(pages) do page:SetShown(name==key) end
-    parent:Show();parent:Raise()
-    E.UpdateShell()
-end
-function E.IsActive(key)
-    return shell and shell:IsShown() and active==key
-end
-function E.Open()
-    Select(UIState().tab or "wealth")
+function E.LoadDownloadedPrices()
+    if InCombatLockdown() then return end
+    UIState().reopenDashboard=true
+    ReloadUI()
 end
 function E.Toggle()
-    if shell and shell:IsShown() then shell:Hide() else E.Open() end
+    if ns.toggleWealth then ns.toggleWealth() end
 end
-function E.RememberItem(id) UIState().item=id end
-function E.RememberedItem() return UIState().item end
 function NativeUI_ToggleEconomy() E.Toggle() end
-function NativeUI_ToggleWealth() E.Toggle() end -- compatibility with old saved references
+function NativeUI_ToggleWealth() E.Toggle() end
 local restore=CreateFrame("Frame")
 restore:RegisterEvent("PLAYER_LOGIN")
 restore:SetScript("OnEvent",function(self)
     self:UnregisterAllEvents()
-    if UIState().reopen then
-        UIState().reopen=nil
-        C_Timer.After(0,function() E.Open() end)
+    local state=UIState()
+    if state.reopenDashboard or state.reopen then
+        state.reopenDashboard=nil;state.reopen=nil
+        C_Timer.After(0,function() if ns.openWealth then ns.openWealth() end end)
     end
 end)
