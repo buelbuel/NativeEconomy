@@ -3,15 +3,11 @@ local E=ns.economy
 local AH=C_AuctionHouse
 local request,job,message
 local cooldown=900
-local cities={
-    Horde={[85]=true,[88]=true,[90]=true,[1454]=true,[1456]=true,[1458]=true},
-    Alliance={[84]=true,[87]=true,[89]=true,[1453]=true,[1455]=true,[1457]=true}
-}
 -- Keep neutral houses out of the faction database. Only known faction
 -- capital maps are enabled.
 local function AtFactionHouse()
     local faction=UnitFactionGroup("player")
-    local allowed=cities[faction]
+    local allowed=E.cities[faction]
     if not allowed or not C_Map then return false end
     local id=C_Map.GetBestMapForUnit("player")
     for i=1,8 do
@@ -21,130 +17,6 @@ local function AtFactionHouse()
         id=info and info.parentMapID
     end
     return false
-end
-local marketCache
-function E.Market()
-    if marketCache~=nil then return marketCache or nil end
-    marketCache=false
-    local faction=UnitFactionGroup("player")
-    if not cities[faction] then return end
-    local regionID=GetCurrentRegion and GetCurrentRegion()
-    local region=regionID==3 and "EU" or regionID==1 and "US" or nil
-    local rules
-    local gr=Enum and Enum.GameRule
-    if gr and gr.PvPRuleset and gr.RPRuleset and C_GameRules and C_GameRules.IsGameRuleActive then
-        local ok,pvp,rp,hc=pcall(function()
-            return C_GameRules.IsGameRuleActive(gr.PvPRuleset),C_GameRules.IsGameRuleActive(gr.RPRuleset),
-                gr.HardcoreRuleset and C_GameRules.IsGameRuleActive(gr.HardcoreRuleset)
-        end)
-        if ok and not hc then rules=rp and (pvp and "rppvp" or "rp") or (pvp and "pvp" or "normal") end
-        if ok and hc then return end
-    end
-    if region and rules then
-        marketCache=region.." / "..rules.." / "..faction:lower()
-        return marketCache
-    end
-    local db=NativeUIPriceEconomyDB
-    local known=ns.data and ns.data.market or db and db.lastMarket
-    if type(known)=="string" then
-        local r,rule,f=known:match("^(%u+) / (%a+) / (%a+)$")
-        if f==faction:lower() and (r=="EU" or r=="US") and (not region or region==r)
-            and (not rules or rules==rule) then
-            marketCache=known
-            return marketCache
-        end
-    end
-end
--- Only the newest scan and the open UTC day need mutable, direct lookups.
--- Older observations use small sparse blocks of ",offset:copper,..." so
--- reading one item never decodes the rest of the market.
-local function ArchivePrice(sample,id,key,needle)
-    if sample.prices then return sample.prices[id] end
-    local block=sample.blocks[key]
-    if not block then return end
-    local _,pos=block:find(needle,1,true)
-    if pos then return tonumber(block:sub(pos+1,block:find(",",pos+1,true)-1)) end
-end
-
-local prices,updated,source,online,scans
-local charts,chartCount={},0
-function E.ResolvePrices(market)
-    local root=NativeUIPriceEconomyDB
-    scans=market and root.localScans and root.localScans[market]
-    online=ns.data and ns.data.version==1 and ns.data.market==market and ns.data or nil
-    local latest=scans and scans.hours[#scans.hours]
-    local previous=prices
-    if latest and (not online or latest.at>=online.updated) then
-        prices,updated,source=latest.prices,latest.at,"AH scan"
-        -- The companion can only change on reload. Retain its encoded
-        -- series, but release the superseded in-memory unit-price map.
-        if online then online.current=nil end
-    elseif online then
-        prices,updated,source=online.current,online.updated,"Umbral Market"
-    else
-        prices,updated,source=nil,nil,nil
-    end
-    charts,chartCount={},0
-    E.ClearQuotes()
-    return previous~=prices
-end
-function E.Latest() return prices,updated,source end
-function E.HasPrices() return prices~=nil end
-function E.Price(id)
-    if not prices or not E.Number(id) then return end
-    local p=prices[id]
-    if E.Number(p) and p>0 then return p end
-end
-
-local function Earlier(a,b) return a.at<b.at end
-function E.History(id,hourly,days)
-    local now=time()
-    local day=math.floor(now/86400)*86400
-    local start=hourly and now-86400 or day-(days-1)*86400
-    local finish=hourly and now or day+86400
-    local key=id*100+(hourly and 1 or days)
-    local cached=charts[key]
-    if cached and cached.day==day and (not hourly or start<=cached.first and start>=cached.start and now<cached.nextStamp) then
-        return cached.points,start,finish
-    end
-    local values={}
-    local nextStamp=math.huge
-    if online then
-        local stamps=hourly and online.hours or online.days
-        local encoded=(hourly and online.hourly or online.daily)[id]
-        if encoded then
-            local i=0
-            for value in encoded:gmatch("[^,]+") do
-                i=i+1
-                local stamp=stamps[i]
-                if stamp>=start and stamp<=finish and (hourly or stamp<finish) then
-                    local p=tonumber(value)
-                    values[stamp]=p and p>0 and p or false
-                elseif stamp>finish then nextStamp=math.min(nextStamp,stamp) end
-            end
-        end
-    end
-    if scans then
-        local key,needle=math.floor(id/64),","..(id%64)..":"
-        for _,sample in ipairs(hourly and scans.hours or scans.days) do
-            local stamp=sample.at
-            if stamp>=start and stamp<=finish and (hourly or stamp<finish) then
-                local p=ArchivePrice(sample,id,key,needle)
-                local old=values[stamp]
-                if p and p>0 then values[stamp]=not hourly and old and math.min(old,p) or p
-                elseif hourly or old==nil then values[stamp]=false end
-            elseif stamp>finish then nextStamp=math.min(nextStamp,stamp) end
-        end
-    end
-    local points={}
-    for stamp,price in pairs(values) do
-        points[#points+1]={at=hourly and stamp or stamp+43200,price=price}
-    end
-    table.sort(points,Earlier)
-    if chartCount>=16 then charts,chartCount={},0 end
-    if not charts[key] then chartCount=chartCount+1 end
-    charts[key]={day=day,start=start,nextStamp=nextStamp,first=points[1] and points[1].at or finish,points=points}
-    return points,start,finish
 end
 local function Notify()
     ns.scanStatusChanged()
@@ -161,7 +33,7 @@ function E.ScanState()
     if not AH or not AH.ReplicateItems or not AH.GetReplicateItemInfo or not AH.GetNumReplicateItems then return false,"Scan AH","Full scan API unavailable" end
     if not AuctionHouseFrame or not AuctionHouseFrame:IsShown() then return false,"Scan AH","Open faction auction house" end
     if not AtFactionHouse() or not E.Market() then return false,"Scan AH","Faction capital / known market required" end
-    local db=NativeUIPriceEconomyDB
+    local db=NativeEconomyCharacterDB
     local remaining=math.max(0,(db and db.lastScanAttempt or 0)+cooldown-time())
     if remaining>0 then return false,string.format("Scan in %d:%02d",math.floor(remaining/60),remaining%60),message,true end
     return true,"Scan AH",message
@@ -171,7 +43,7 @@ function E.StartScan()
     if not allowed then return end
     request={market=E.Market()}
     local token=request
-    NativeUIPriceEconomyDB.lastScanAttempt=time()
+    NativeEconomyCharacterDB.lastScanAttempt=time()
     message=nil
     Notify()
     local ok,err=pcall(AH.ReplicateItems)
@@ -195,6 +67,7 @@ local function Prepare(j)
         list[#list+1]=sample
     end
     local lows={}
+    local scans=E.LocalScans()
     if scans then
         for _,sample in ipairs(scans.hours) do
             if sample.at>=j.at-86400 and sample.at<j.at then Keep(j.hours,sample) end
@@ -233,9 +106,9 @@ local function Store(work,id,p)
 end
 
 local function Commit(j)
-    local root=NativeUIPriceEconomyDB
+    local root=NativeEconomyCharacterDB
     root.localScans=root.localScans or {}
-    local db=scans or {}
+    local db=E.LocalScans() or {}
     db.hours,db.days=j.hours,j.days
     root.localScans[j.market]=db
     local changed=E.ResolvePrices(j.market)

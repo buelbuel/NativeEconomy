@@ -31,7 +31,7 @@ function E.Signed(v)
     return (v<0 and "-" or "+")..E.Money(math.abs(v))
 end
 function E.Enabled(key)
-    local db=NativeUIPriceEconomyDB
+    local db=NativeEconomyCharacterDB
     return not db or not db.options or db.options[key]~=false
 end
 
@@ -218,7 +218,7 @@ function E.Button(parent,label,x,y,width,click,point)
     return b
 end
 local function UIState()
-    local db=NativeUIPriceEconomyDB
+    local db=NativeEconomyCharacterDB
     if not db then return {} end
     db.ui=type(db.ui)=="table" and db.ui or {}
     return db.ui
@@ -270,11 +270,11 @@ end
 function E.Toggle()
     ns.toggleWealth()
 end
-function NativeUI_ToggleEconomy() E.Toggle() end
+function NativeEconomy_Toggle() E.Toggle() end
 function ns.initEconomy()
-    if type(NativeUIPriceEconomyDB)~="table" then NativeUIPriceEconomyDB={} end
-    if type(NativeUIPriceEconomyDB.options)~="table" then NativeUIPriceEconomyDB.options={} end
-    E.icon=C_AddOns.GetAddOnMetadata("NativeUI_PriceHistory","IconTexture")
+    if type(NativeEconomyCharacterDB)~="table" then NativeEconomyCharacterDB={} end
+    if type(NativeEconomyCharacterDB.options)~="table" then NativeEconomyCharacterDB.options={} end
+    E.icon=C_AddOns.GetAddOnMetadata("NativeEconomy","IconTexture")
     E.ResolvePrices(E.Market())
     InstallTooltips()
     local state=UIState()

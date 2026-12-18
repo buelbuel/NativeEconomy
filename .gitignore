@@ -2,6 +2,6 @@
 Thumbs.db
 
 NativeEconomy/.hourly-*.json
-NativeEconomy/.nph-*
-tools/companion/pricehistory
-tools/companion/pricehistory.exe
+NativeEconomy/.ne-*
+tools/companion/companion
+tools/companion/NativeEconomy-Companion.exe

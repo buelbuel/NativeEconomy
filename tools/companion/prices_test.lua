@@ -1,7 +1,7 @@
 -- Run with Lua 5.1 from tools/companion. Only the data functions are used.
 local ns = {}
-for _, file in ipairs({"Economy", "Scanner"}) do
-    assert(loadfile("../../NativeEconomy/"..file..".lua"))("NativeUI_PriceHistory", ns)
+for _, file in ipairs({"Core", "Prices"}) do
+    assert(loadfile("../../NativeEconomy/"..file..".lua"))("NativeEconomy", ns)
 end
 local E, market = ns.economy, "EU / normal / horde"
 local now = 1800000000
@@ -14,7 +14,7 @@ local scans = {
         {at=day, prices={[65]=40}},
     },
 }
-NativeUIPriceEconomyDB = {localScans={[market]=scans}}
+NativeEconomyCharacterDB = {localScans={[market]=scans}}
 ns.data = {
     version=1, market=market, updated=now, current={[65]=100},
     days={day-86400, day}, daily={[65]="70,0"},

@@ -1,22 +1,22 @@
 local _, ns = ...
 local E = ns.economy
-local revision = C_AddOns.GetAddOnMetadata("NativeUI_PriceHistory", "Version")
+local revision = C_AddOns.GetAddOnMetadata("NativeEconomy", "Version")
 local lastClick = "none"
 
 local function Open(value)
     if type(ns.open) ~= "function" then
-        print("NativeUI Price History | Chart code did not initialize. Enable Lua errors and reload.")
+        print("NativeEconomy | Chart code did not initialize. Enable Lua errors and reload.")
         return
     end
     local ok, err = pcall(ns.open, value)
     if not ok then
-        print("NativeUI Price History | "..tostring(err))
+        print("NativeEconomy | "..tostring(err))
         geterrorhandler()(err)
     end
 end
 
-SLASH_NATIVEUIPRICEHISTORY1 = "/nph"
-SlashCmdList.NATIVEUIPRICEHISTORY = function(msg)
+SLASH_NATIVECONOMY1 = "/ne"
+SlashCmdList.NATIVECONOMY = function(msg)
     if msg == "" then
         E.Toggle()
         return
@@ -26,19 +26,34 @@ SlashCmdList.NATIVEUIPRICEHISTORY = function(msg)
         return
     end
     if msg == "status" then
-        print("NativeUI Price History | "..revision.." | chart: "..type(ns.open)..
+        print("NativeEconomy | "..revision.." | chart: "..type(ns.open)..
             " | data: "..(type(ns.data) == "table" and "loaded" or "missing")..
             " | last click: "..lastClick)
-        print("NativeUI Price History | tooltip enabled: "..tostring(E.Enabled("tooltip")))
-        print("NativeUI | "..E.PriceStatus())
+        print("NativeEconomy | tooltip enabled: "..tostring(E.Enabled("tooltip")))
+        print("NativeEconomy | "..E.PriceStatus())
         if type(ns.data) == "table" then
-            print("NativeUI Price History | "..tostring(ns.data.market).." | snapshot: "..tostring(ns.data.updated and date("%d.%m %H:%M", ns.data.updated) or "unknown"))
+            print("NativeEconomy | "..tostring(ns.data.market).." | snapshot: "..tostring(ns.data.updated and date("%d.%m %H:%M", ns.data.updated) or "unknown"))
         end
         return
     end
     Open(msg)
 end
-function NativeUI_OpenPriceHistory(value) Open(value) end
+function NativeEconomy_OpenItem(value) Open(value) end
+
+-- Forever hashes registered commands in upper case. Also check pending
+-- entries that have not yet been imported by the chat frame.
+local function RegisterAlias()
+    if hash_SlashCmdList["/NPH"] then return end
+    for name in pairs(SlashCmdList) do
+        local i=1
+        while _G["SLASH_"..name..i] do
+            if _G["SLASH_"..name..i]:upper()=="/NPH" then return end
+            i=i+1
+        end
+    end
+    SLASH_NATIVECONOMYALIAS1="/nph"
+    SlashCmdList.NATIVECONOMYALIAS=SlashCmdList.NATIVECONOMY
+end
 
 local function Plain(value)
     return not (issecretvalue and issecretvalue(value))
@@ -72,7 +87,7 @@ local function HoveredBagItem(foci)
                     or (MerchantFrame and MerchantFrame:IsShown())
                     or (CursorHasItem and CursorHasItem())
                     or IsModifiedClick("EXPANDITEM") or IsModifiedClick("SPLITSTACK") then
-                    return nil, "bag click reserved by Blizzard; use /nph with an item ID or link instead"
+                    return nil, "bag click reserved by Blizzard; use /ne with an item ID or link instead"
                 end
                 return info.itemID
             end
@@ -194,12 +209,12 @@ local function OnMouseDown(button)
     end)
     if not success then
         lastClick = "error: "..tostring(item)
-        print("NativeUI Price History | "..lastClick)
+        print("NativeEconomy | "..lastClick)
         return
     end
     if not item then
         lastClick = reason or "no supported item under mouse"
-        if reason then print("NativeUI Price History | "..lastClick) end
+        if reason then print("NativeEconomy | "..lastClick) end
         return
     end
     lastClick = tostring(item)
@@ -208,47 +223,12 @@ local function OnMouseDown(button)
     C_Timer.After(0, function() Open(item) end)
 end
 
-local UI = NativeUI
-local store = UI.Register("PriceHistory")
-if not store then return end
-function E.DefaultDays()
-    return E.periods[store.period] or 7
-end
-local function RegisterSettings(category,layout)
-    if layout then
-        layout:AddInitializer(CreateSettingsListSectionHeaderInitializer("Data by Umbral Market — https://umbralmarket.com/forever"))
-        layout:AddInitializer(CreateSettingsListSectionHeaderInitializer("Alt + Right Click an auction, bag or profession item."))
-    end
-    local setting=Settings.RegisterProxySetting(category,"NativeUI_PriceHistory_DefaultPeriod",
-        Settings.VarType.Number,"Default period",2,function() return E.periods[store.period] and store.period or 2 end,
-        function(v) store.period=v; ns.inspectorRefresh(E.DefaultDays()) end)
-    Settings.CreateDropdown(category,setting,function()
-        local options=Settings.CreateControlTextContainer()
-        for i,days in ipairs(E.periods) do options:Add(i,E.PeriodLabel(days)) end
-        return options:GetData()
-    end,"Choose the initial item chart period.")
-    for _, option in ipairs({{"tooltip","AH prices in item tooltips"},{"wealth","Track wealth and gold"},{"crafting","Show recipe list profit"}}) do
-        local key,label=option[1],option[2]
-        local proxy=Settings.RegisterProxySetting(category,"NativeUI_PriceHistory_"..key,
-            Settings.VarType.Boolean,label,true,
-            function() return E.Enabled(key) end,
-            function(v)
-                local db=NativeUIPriceEconomyDB
-                if not db then return end
-                db.options[key]=v
-                if key=="wealth" then ns.wealthRefresh()
-                elseif key=="crafting" then ns.craftingRefresh() end
-            end)
-        Settings.CreateCheckbox(category,proxy,"Enable or disable this feature independently.")
-    end
-end
-UI.settings.PriceHistory=RegisterSettings
-
 local listener = CreateFrame("Frame")
 listener:RegisterEvent("PLAYER_LOGIN")
 listener:SetScript("OnEvent", function(self, event, arg)
     if event == "PLAYER_LOGIN" then
         self:UnregisterEvent(event)
+        if type(NativeEconomyDB)~="table" then NativeEconomyDB={} end
         ns.initEconomy()
         ns.wealthEvent(event)
         ns.craftingEvent(event)
@@ -264,7 +244,8 @@ listener:SetScript("OnEvent", function(self, event, arg)
             "ITEM_KEY_ITEM_INFO_RECEIVED",
             "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED",
         }) do self:RegisterEvent(name) end
-        UI.initialized.PriceHistory=true
+        RegisterAlias()
+        ns.registerSettings()
     elseif event == "GLOBAL_MOUSE_DOWN" then
         OnMouseDown(arg)
     elseif event == "TRADE_SKILL_SHOW" or event == "TRADE_SKILL_CLOSE" then

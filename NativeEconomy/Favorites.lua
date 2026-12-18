@@ -28,7 +28,7 @@ local function Metadata(entry)
 end
 
 local function Remember(token, key)
-    local cache = NativeUIPriceEconomyDB.favorites
+    local cache = NativeEconomyCharacterDB.favorites
     local entry = cache[token]
     if entry then return Metadata(entry) end
     entry = {token=token, key=key}
@@ -41,7 +41,7 @@ end
 -- items with no current listings. An absent browse row never removes a key.
 local function Reconcile()
     if not AH.FavoritesAreAvailable() then return end
-    local cache = NativeUIPriceEconomyDB.favorites
+    local cache = NativeEconomyCharacterDB.favorites
     local changed = false
     for token, entry in pairs(cache) do
         if AH.IsFavoriteItem(entry.key) == false then
@@ -63,7 +63,7 @@ local function CancelBrowse()
 end
 
 function ns.initFavorites()
-    local db = NativeUIPriceEconomyDB
+    local db = NativeEconomyCharacterDB
     db.favorites = db.favorites or {}
     -- Results have no query ID. Observe the native request and invalidate it
     -- if another browse operation takes over, including one from another addon.
@@ -91,7 +91,7 @@ function ns.favoriteEvent(event, id)
         if not E.Number(id) or not waitingForInfo[id] then return end
         waitingForInfo[id] = nil
         local changed = false
-        for _, entry in pairs(NativeUIPriceEconomyDB.favorites) do
+        for _, entry in pairs(NativeEconomyCharacterDB.favorites) do
             if entry.key.itemID == id then changed = Metadata(entry) or changed end
         end
         if changed then ns.favoritesChanged() end

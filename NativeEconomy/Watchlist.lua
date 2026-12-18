@@ -3,7 +3,7 @@ local E = ns.economy
 local window, dirty = nil, true
 
 local function SelectItem(entry)
-    local db = NativeUIPriceEconomyDB
+    local db = NativeEconomyCharacterDB
     db.watchSelection = entry.token
     window.scroll:ForEachFrame(function(row, item)
         row.selected:SetShown(item == entry)
@@ -27,7 +27,7 @@ local function SetupRow(row, entry)
         row.price = E.Text(row, "GameFontHighlightSmall", 44,-22, 178)
         row:SetScript("OnClick", function(self)
             local item = self:GetElementData()
-            if item.token ~= NativeUIPriceEconomyDB.watchSelection then SelectItem(item) end
+            if item.token ~= NativeEconomyCharacterDB.watchSelection then SelectItem(item) end
         end)
     end
     local id = entry.key.itemID
@@ -35,11 +35,11 @@ local function SetupRow(row, entry)
     row.icon:SetTexture(icon)
     row.label:SetText(name)
     E.Value(row.price, E.Price(id), E.colors.gold)
-    row.selected:SetShown(entry.token == NativeUIPriceEconomyDB.watchSelection)
+    row.selected:SetShown(entry.token == NativeEconomyCharacterDB.watchSelection)
 end
 
 local function Populate()
-    local db = NativeUIPriceEconomyDB
+    local db = NativeEconomyCharacterDB
     local items = {}
     for _, entry in pairs(db.favorites) do items[#items+1] = entry end
     table.sort(items, function(a,b)
@@ -53,7 +53,7 @@ local function Populate()
     window.bar:SetShown(selected ~= nil)
     if not selected then
         window:SetSize(420, 128)
-        window:SetTitle("Watchlist")
+        window:SetTitle("NativeEconomy · Watchlist")
         window:SetPortraitAtlasRaw("auctionhouse-icon-favorite")
         window.detail:Hide()
         window.scroll:SetDataProvider(CreateDataProvider())
@@ -67,7 +67,7 @@ local function Populate()
 end
 
 local function CreateWindow()
-    local f = E.Panel("NativeUIWatchlistFrame", "Watchlist", "watchlist", 828)
+    local f = E.Panel("NativeEconomyWatchlistFrame", "NativeEconomy · Watchlist", "watchlist", 828)
     f.empty = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     f.empty:SetPoint("CENTER", 0,-10)
     f.empty:SetTextColor(unpack(E.colors.missing))
@@ -83,14 +83,14 @@ local function CreateWindow()
     view:SetElementExtent(40)
     view:SetElementInitializer("Button", SetupRow)
     ScrollUtil.InitScrollBoxListWithScrollBar(f.scroll, f.bar, view)
-    f.detail = E.Inspector(f, NativeUIPriceEconomyDB.watchPeriod or E.DefaultDays(), function(days)
-        NativeUIPriceEconomyDB.watchPeriod = days
+    f.detail = E.Inspector(f, NativeEconomyCharacterDB.watchPeriod or E.DefaultDays(), function(days)
+        NativeEconomyCharacterDB.watchPeriod = days
     end)
     return f
 end
 
 local function RefreshDetail()
-    local entry = NativeUIPriceEconomyDB.favorites[NativeUIPriceEconomyDB.watchSelection]
+    local entry = NativeEconomyCharacterDB.favorites[NativeEconomyCharacterDB.watchSelection]
     window.detail:ShowItem(entry.key.itemID, entry)
 end
 

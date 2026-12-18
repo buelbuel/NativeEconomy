@@ -12,9 +12,9 @@ import (
 
 // Probe only known installation paths. No recursive disk search.
 func findAddon() (string,error) {
- const addon="NativeUI_PriceHistory"
+ const addon="NativeEconomy"
  valid:=func(p string)bool{
-  info,err:=os.Stat(filepath.Join(p,"NativeUI_PriceHistory.toc"))
+  info,err:=os.Stat(filepath.Join(p,"NativeEconomy.toc"))
   return err==nil && !info.IsDir()
  }
  resolve:=func(p string)string{
@@ -44,7 +44,7 @@ func findAddon() (string,error) {
   }
  }
  for _,root:=range roots {if p:=resolve(root);p!=""{return p,nil}}
- fmt.Println("NativeUI Price History was not found automatically.")
+ fmt.Println("NativeEconomy was not found automatically.")
  fmt.Println("Install the addon first, then paste its folder path (or drag the folder here).")
  reader:=bufio.NewReader(os.Stdin)
  for {
@@ -54,6 +54,6 @@ func findAddon() (string,error) {
   input=strings.Trim(strings.TrimSpace(input),"\"'")
   if input==""{return "",errors.New("no addon folder selected")}
   if p:=resolve(input);p!=""{return p,nil}
-  fmt.Println("NativeUI_PriceHistory.toc not found. Try again.")
+  fmt.Println("NativeEconomy.toc not found. Try again.")
  }
 }

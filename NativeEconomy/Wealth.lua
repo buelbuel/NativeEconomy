@@ -221,10 +221,10 @@ local function Queue(key)
     C_Timer.After(0.5,Flush)
 end
 function ns.openWealth()
-    if not E.Enabled("wealth") then print("NativeUI | Wealth tracking is disabled in Settings.");return end
+    if not E.Enabled("wealth") then print("NativeEconomy | Wealth tracking is disabled in Settings.");return end
     if not db or InCombatLockdown() then return end
     if not window then
-        local f=E.Panel("NativeUIEconomyFrame","Economy","dashboard")
+        local f=E.Panel("NativeEconomyFrame","NativeEconomy","dashboard")
         window=f
         local label=E.Text(f,"GameFontHighlightSmall",20,-40,250)
         label:SetText("Net Worth")
@@ -350,7 +350,7 @@ end
 
 function ns.wealthEvent(name,bag)
     if name=="PLAYER_LOGIN" then
-        local root=NativeUIPriceEconomyDB
+        local root=NativeEconomyCharacterDB
         if type(root.markets)~="table" then root.markets={} end
         -- Wealth history remains visible when the companion data file is
         -- temporarily missing after an addon update.

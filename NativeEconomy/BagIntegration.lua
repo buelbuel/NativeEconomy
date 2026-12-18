@@ -20,7 +20,7 @@ function ns.initBagButtons()
         if not tools then
             tools = CreateFrame("Frame", nil, bag)
             tools:SetSize(48,22)
-            Button(0, nil, "Economy", E.Toggle)
+            Button(0, nil, "NativeEconomy", E.Toggle)
             Button(26, "auctionhouse-icon-favorite", "Watchlist", ns.toggleWatchlist)
         end
         -- Forever anchors search at (62,-37). Mouse mode uses a fixed

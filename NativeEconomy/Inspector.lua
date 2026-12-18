@@ -72,7 +72,7 @@ local function ShowItem(view, id, entry)
     view.link:Hide()
     local name, icon = E.ItemInfo(id, entry)
     local panel = view:GetParent()
-    panel:SetTitle(entry and "Watchlist  ·  "..name or name)
+    panel:SetTitle((entry and "NativeEconomy · Watchlist · " or "NativeEconomy · ")..name)
     panel:SetPortraitToAsset(icon)
     panel:SetPortraitTexCoord(0,1,0,1)
     view:Show()
@@ -112,7 +112,7 @@ end
 
 function ns.open(value)
     if InCombatLockdown() then
-        print("NativeUI | Open Price History after combat.")
+        print("NativeEconomy | Open NativeEconomy after combat.")
         return
     end
     if not value or value == "" then
@@ -127,18 +127,18 @@ function ns.open(value)
     end
     local id = ItemID(value)
     if not id then
-        print("NativeUI | Hover an item or use /nph <item ID or link>.")
+        print("NativeEconomy | Hover an item or use /ne <item ID or link>.")
         return
     end
     if not frame then
-        frame = E.Panel("NativeUIItemInspectorFrame", "Item Inspector", "inspector")
+        frame = E.Panel("NativeEconomyInspectorFrame", "NativeEconomy · Item Inspector", "inspector")
         inspector = E.Inspector(frame, E.DefaultDays())
         frame:SetScript("OnEvent", function(self, event, item, success)
             if issecretvalue(item) or item ~= inspector.itemID then return end
             self:UnregisterEvent(event)
             if success and self:IsVisible() then
                 local name, icon = E.ItemInfo(item)
-                self:SetTitle(name)
+                self:SetTitle("NativeEconomy · "..name)
                 self:SetPortraitToAsset(icon)
             end
         end)

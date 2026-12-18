@@ -17,7 +17,7 @@ import (
 const syncInterval = time.Hour
 
 func syncFiles(c config) (attempt, backup string) {
- prefix := filepath.Join(cacheRoot(c), ".nph-sync-"+c.region+"-"+c.ruleset+"-"+c.faction)
+ prefix := filepath.Join(cacheRoot(c), ".ne-sync-"+c.region+"-"+c.ruleset+"-"+c.faction)
  return prefix+".attempt", prefix+".data"
 }
 
@@ -72,7 +72,7 @@ func watchPrices(ctx context.Context,c config) error {
    select {case requests<-struct{}{}:default:}
   }
  }()
- fmt.Println("NativeUI Price History — Enter: refresh / restore downloaded prices. Ctrl+C: quit.")
+ fmt.Println("NativeEconomy — Enter: refresh / restore downloaded prices. Ctrl+C: quit.")
  check:=time.NewTicker(5*time.Second);defer check.Stop()
  for {
   next,err:=refresh(ctx,c)
