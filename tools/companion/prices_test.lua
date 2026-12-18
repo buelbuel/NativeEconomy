@@ -1,7 +1,7 @@
--- Run with Lua 5.1 from tools/pricehistory. Only the data functions are used.
+-- Run with Lua 5.1 from tools/companion. Only the data functions are used.
 local ns = {}
 for _, file in ipairs({"Economy", "Scanner"}) do
-    assert(loadfile("../../NativeUI_PriceHistory/"..file..".lua"))("NativeUI_PriceHistory", ns)
+    assert(loadfile("../../NativeEconomy/"..file..".lua"))("NativeUI_PriceHistory", ns)
 end
 local E, market = ns.economy, "EU / normal / horde"
 local now = 1800000000
