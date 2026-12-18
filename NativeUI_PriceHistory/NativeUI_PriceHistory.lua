@@ -225,58 +225,34 @@ local function Render()
     f.source:SetText(f.source.url)
     f.source:ClearFocus()
     f.source:Hide()
-    local data = ns.data
-    if not data or data.version ~= 1 then
-        f.subtitle:SetText("No market prices loaded")
-        f.owned:SetText("")
-        f.status:SetText("Load downloaded prices from Economy after syncing the companion.")
-        return
-    end
-    local current = ns.economy.Price(itemID)
-    local median = ns.economy.Median7(itemID)
-    local age = math.max(0, math.floor((time() - data.updated) / 60))
-    f.subtitle:SetText("Latest: "..(current and ExactMoney(current) or "not listed").."  |  7d median: "..ExactMoney(median))
+    local E=ns.economy
+    local _,latestAt,source=E.Latest()
+    local current=E.Price(itemID)
+    local median=E.Median7(itemID)
+    f.subtitle:SetText("Latest: "..(current and ExactMoney(current) or "—").."  |  7d median: "..ExactMoney(median))
     local owned
     if C_Item.GetItemCount then
         local n=C_Item.GetItemCount(itemID,false,false,false)
-        if ns.economy.Number(n) then owned=n end
+        if E.Number(n) then owned=n end
     end
-    f.owned:SetText((owned and ("In bags: "..owned.."  |  Value: "..ExactMoney(current and current*owned).."  |  ") or "")..age.."m old")
-    local period = periods[index]
-    local stamps = period[3] and data.hours or data.days
-    local series = period[3] and data.hourly[itemID] or (not period[3] and data.daily[itemID])
-    if not series or #stamps == 0 then
-        f.status:SetText("No history for this item/market in this period.")
-        return
-    end
-    local now = data.updated
-    local start = now - period[2]
-    -- Daily timestamps refer to midnight UTC. Include today's bucket.
-    if not period[3] then start = math.floor(now / 86400)*86400 - period[2] + 86400 end
-    local finish = period[3] and now or math.floor(now / 86400)*86400 + 86400
-    local points, samples, low, high, count = {}, {}, nil, nil, 0
-    local n = 0
-    for value in series:gmatch("[^,]+") do
-        n = n + 1
-        local stamp, price = stamps[n], tonumber(value)
-        if stamp and stamp >= start and (period[3] and stamp <= finish or not period[3] and stamp < finish) then
-            local sampleStamp = period[3] and stamp or stamp + 43200
-            local sample = {sampleStamp, price and price > 0 and price or false}
-            samples[#samples+1] = sample
-            if price and price > 0 then
-                points[#points+1] = sample
-                low = low and math.min(low,price) or price
-                high = high and math.max(high,price) or price
-                count = count + 1
-            else
-                points[#points+1] = false -- missing listing, not a zero price
-            end
-        end
+    f.owned:SetText((owned and ("In bags: "..owned.."  |  Value: "..ExactMoney(current and current*owned).."  |  ") or "")..(latestAt and (source.." · "..math.max(0,math.floor((time()-latestAt)/60)).."m old") or "No market prices"))
+    local period=periods[index]
+    local history,start,finish=E.History(itemID,period[3],math.floor(period[2]/86400))
+    local points,samples,low,high,count={}, {},nil,nil,0
+    for _,entry in ipairs(history) do
+        local stamp,price=entry[1],entry[2]
+        local sample={period[3] and stamp or stamp+43200,price}
+        samples[#samples+1]=sample
+        if price then
+            points[#points+1]=sample
+            low=low and math.min(low,price) or price
+            high=high and math.max(high,price) or price
+            count=count+1
+        else points[#points+1]=false end
     end
     if not low then f.status:SetText("No listings recorded in this period."); return end
-    local stale = time() - data.updated > 7200 and "  •  stale" or ""
-    local metric = period[3] and "Hourly lowest" or "Daily lowest"
-    f.status:SetText(metric.." / unit  •  "..count.." points  •  Snapshot "..date("%d.%m %H:%M", data.updated)..stale)
+    local metric = period[3] and "Observed lowest" or "Daily lowest observed"
+    f.status:SetText(metric.." / unit  •  "..count.." points")
     local w,h = f.plot:GetWidth(),f.plot:GetHeight()
     if w <= 0 or h <= 0 then return end
     local pad = math.max(1, (high-low)*0.08, high*0.015)
@@ -399,6 +375,9 @@ if type(store.period)=="number" and periods[store.period] then index=store.perio
 if registered then UI.settings.PriceHistory=RegisterSettings end
 UI.initialized.PriceHistory=true
 ns.open = OpenChart
+function ns.inspectorRefresh()
+    if frame and frame:IsVisible() and itemID then Render() end
+end
 -- A reload requested from the chart returns to the same item and period.
 local reopenItem, reopenPeriod = ItemID(store.reopenItem), store.reopenPeriod
 store.reopenItem, store.reopenPeriod = nil, nil
