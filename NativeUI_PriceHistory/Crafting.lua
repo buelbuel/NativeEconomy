@@ -110,12 +110,8 @@ function ns.craftingRefresh()
     Attach()
 end
 -- Recipe rows are initialized/released by the native ScrollBox; no polling.
-local event=CreateFrame("Frame")
-for _,name in ipairs({"PLAYER_LOGIN","ADDON_LOADED","TRADE_SKILL_SHOW","TRADE_SKILL_LIST_UPDATE","PLAYER_REGEN_ENABLED"}) do
-    pcall(event.RegisterEvent,event,name)
-end
 local queued=false
-event:SetScript("OnEvent",function(self,name,addon)
+function ns.craftingEvent(name,addon)
     if name=="ADDON_LOADED" and addon~="Blizzard_Professions" then return end
     if not E.Enabled("crafting") or queued then return end
     queued=true
@@ -124,4 +120,4 @@ event:SetScript("OnEvent",function(self,name,addon)
         if name=="TRADE_SKILL_SHOW" or name=="TRADE_SKILL_LIST_UPDATE" then cache={} end
         Attach()
     end)
-end)
+end

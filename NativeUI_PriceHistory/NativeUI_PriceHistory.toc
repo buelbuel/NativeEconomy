@@ -1,17 +1,21 @@
 ## Interface: 16001
 ## Title: Economy
-## Notes: Wealth, market prices and crafting estimates. Data by Umbral Market: https://umbralmarket.com/forever
+## Notes: Wealth, favorite items, market prices and crafting estimates. Data by Umbral Market: https://umbralmarket.com/forever
 ## Author: masHugac
-## Version: 3.0.0-preview.16
+## Version: 3.0.0-preview.17
 ## IconTexture: Interface\Icons\INV_Misc_Coin_01
 ## Group: NativeUI
 ## AddonCompartmentFunc: NativeUI_ToggleEconomy
 ## Dependencies: NativeUI
 ## SavedVariablesPerCharacter: NativeUIPriceEconomyDB
-Bootstrap.lua
 Data.lua
 Economy.lua
 Scanner.lua
+Chart.lua
+Inspector.lua
 Wealth.lua
 Crafting.lua
-NativeUI_PriceHistory.lua
+Favorites.lua
+Watchlist.lua
+BagIntegration.lua
+Bootstrap.lua

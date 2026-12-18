@@ -1,22 +1,33 @@
 local _, ns = ...
 local E = {}
 ns.economy = E
+E.colors = {
+    net={0.35,0.78,1}, gold={1,0.74,0.14}, inventory={0.10,0.85,0.73},
+    bank={0.87,0.38,0.95}, auctions={0.50,0.90,0.25}, missing={0.62,0.62,0.62},
+}
 local function plain(v) return not (issecretvalue and issecretvalue(v)) end
 function E.Number(v) return plain(v) and type(v)=="number" and v>=0 end
-function E.Table(v) return type(v)=="table" and not (issecrettable and issecrettable(v)) end
+function E.Table(v) return plain(v) and type(v)=="table" and not issecrettable(v) end
 function E.Price(id)
     if not E.Number(id) then return end
     local prices,at,source=E.Latest()
     local p=prices and prices[id]
     if E.Number(p) and p>0 then return p,at,source end
 end
-function E.Money(v)
+function E.Money(v, compact)
     if not E.Number(v) then return "—" end
     v=math.floor(v+0.5)
     local g,s,c=math.floor(v/10000),math.floor(v/100)%100,v%100
     local gold="|TInterface\\MoneyFrame\\UI-GoldIcon:0:0:2:0|t"
     local silver="|TInterface\\MoneyFrame\\UI-SilverIcon:0:0:2:0|t"
     local copper="|TInterface\\MoneyFrame\\UI-CopperIcon:0:0:2:0|t"
+    if compact then
+        local out={}
+        if g>0 then out[#out+1]=g..gold end
+        if s>0 then out[#out+1]=s..silver end
+        if c>0 or #out==0 then out[#out+1]=c..copper end
+        return table.concat(out," ")
+    end
     if g>0 then return string.format("%d%s %02d%s %02d%s",g,gold,s,silver,c,copper) end
     if s>0 then return string.format("%d%s %02d%s",s,silver,c,copper) end
     return c..copper
@@ -82,28 +93,9 @@ local function TooltipStack(tooltip,id)
     end
 end
 
-function E.StyleWindow(f)
-    f:SetFrameStrata("FULLSCREEN_DIALOG")
-    f:SetToplevel(true)
-    f:HookScript("OnMouseDown",function(self) self:Raise() end)
-    f:HookScript("OnShow",function(self) self:Raise() end)
-end
-
--- The same native portrait and metal border templates as Combined Backpack.
-function E.StyleChart(plot)
-    -- Use the window's native background directly. No marble, black inset,
-    -- extra border or separate texture behind the chart.
-    plot:SetFrameLevel(plot:GetParent():GetFrameLevel()+2)
-end
-function E.AxisMoney(v)
-    if not E.Number(v) then return "—" end
-    v=math.floor(v+0.5)
-    local g,s,c=math.floor(v/10000),math.floor(v/100)%100,v%100
-    local out={}
-    if g>0 then out[#out+1]=g.."|TInterface\\MoneyFrame\\UI-GoldIcon:0:0:2:0|t" end
-    if s>0 then out[#out+1]=s.."|TInterface\\MoneyFrame\\UI-SilverIcon:0:0:2:0|t" end
-    if c>0 or #out==0 then out[#out+1]=c.."|TInterface\\MoneyFrame\\UI-CopperIcon:0:0:2:0|t" end
-    return table.concat(out," ")
+function E.Value(label, value, color)
+    label:SetText(E.Money(value))
+    label:SetTextColor(unpack(value and color or E.colors.missing))
 end
 
 local function AddPrices(tooltip,data)
@@ -113,17 +105,18 @@ local function AddPrices(tooltip,data)
     local id=TooltipItemID(tooltip,data)
     if not id then return end
     if not E.HasPrices() then
-        tooltip:AddLine("AH: no prices — scan from Economy",0.9,0.5,0.2,true)
+        tooltip:AddLine("AH: no prices — scan from Economy",unpack(E.colors.missing))
         return
     end
     local price=E.Price(id)
     local median=Median7(id)
-    tooltip:AddDoubleLine("AH latest / unit",price and E.Money(price) or "Not listed",0.85,0.75,0.42,1,1,1)
+    local priceColor=price and E.colors.gold or E.colors.missing
+    tooltip:AddDoubleLine("AH latest / unit",price and E.Money(price) or "Not listed",0.85,0.75,0.42,unpack(priceColor))
     local count=TooltipStack(tooltip,id)
     if count and count>1 then
-        tooltip:AddDoubleLine("AH latest / x"..count,price and E.Money(price*count) or "Not listed",0.85,0.75,0.42,1,1,1)
+        tooltip:AddDoubleLine("AH latest / x"..count,price and E.Money(price*count) or "Not listed",0.85,0.75,0.42,unpack(priceColor))
     end
-    if median then tooltip:AddDoubleLine("7d median of daily lows",E.Money(median),0.65,0.65,0.65,1,1,1) end
+    if median then tooltip:AddDoubleLine("7d median of daily lows",E.Money(median),0.65,0.65,0.65,unpack(E.colors.gold)) end
     local _,at,source=E.Latest()
     if at and time()-at>7200 then
         tooltip:AddLine("AH snapshot older than 2 hours",0.9,0.5,0.2)
@@ -147,28 +140,19 @@ local function InstallTooltips()
     end
 end
 
-local events=CreateFrame("Frame")
-events:RegisterEvent("PLAYER_LOGIN")
-events:SetScript("OnEvent",function(self)
-    self:UnregisterAllEvents()
-    if type(NativeUIPriceEconomyDB)~="table" then NativeUIPriceEconomyDB={} end
-    if type(NativeUIPriceEconomyDB.options)~="table" then NativeUIPriceEconomyDB.options={} end
-    InstallTooltips()
-end)
-
-function E.Panel(name,title,width,height)
+function E.Panel(name,title,key,width)
     local f=CreateFrame("Frame",name,UIParent,"PortraitFrameFlatTemplate")
-    f:SetSize(width,height)
+    f:SetSize(width or 560,424)
     f:SetPoint("CENTER")
     f:SetClampedToScreen(true)
     f:SetMovable(true)
     f:EnableMouse(true)
     f:RegisterForDrag("LeftButton")
     f:SetScript("OnDragStart",f.StartMoving)
-    f:SetScript("OnDragStop",f.StopMovingOrSizing)
+    E.Position(f,key)
     f:SetBorder("HeldBagLayout")
     f:SetPortraitTextureSizeAndOffset(36,-4,1)
-    f:SetTitleOffsets(35,24)
+    f:SetTitleOffsets(35,-24)
     f:SetPortraitToAsset("Interface\\Icons\\INV_Misc_Coin_01")
     -- Retain the bag palette, with a mostly opaque body for overlapping charts.
     if PANEL_BACKGROUND_COLOR then
@@ -176,9 +160,11 @@ function E.Panel(name,title,width,height)
         f:SetBackgroundColor(CreateColor(r,g,b,0.97))
     end
     f:SetTitle(title)
-    f.title=f:GetTitleText()
     f.CloseButton:SetScript("OnClick",function() f:Hide() end)
-    E.StyleWindow(f)
+    f:SetFrameStrata("FULLSCREEN_DIALOG")
+    f:SetToplevel(true)
+    f:HookScript("OnMouseDown",function(self) self:Raise() end)
+    f:HookScript("OnShow",function(self) self:Raise() end)
     tinsert(UISpecialFrames,name)
     f:Hide()
     return f
@@ -191,10 +177,10 @@ function E.Text(parent,template,x,y,width)
     f:SetWordWrap(true)
     return f
 end
-function E.Button(parent,label,x,y,width,click)
+function E.Button(parent,label,x,y,width,click,point)
     local b=CreateFrame("Button",nil,parent,"UIPanelButtonTemplate")
     b:SetSize(width,22)
-    b:SetPoint("TOPLEFT",x,y)
+    b:SetPoint(point or "TOPLEFT",x,y)
     b:SetText(label)
     b:SetScript("OnClick",click)
     return b
@@ -236,14 +222,15 @@ function E.Position(f,key)
 end
 function E.PriceStatus()
     local _,at,source=E.Latest()
-    if not at then return "No market prices loaded" end
+    if not at then return "|cff9e9e9eNo market prices loaded|r" end
     return source.." · "..date("%H:%M",at).." · "..math.max(0,math.floor((time()-at)/60)).."m old"
 end
 function ns.pricesChanged()
     medians={}
     if ns.wealthRefresh then ns.wealthRefresh() end
     if ns.craftingRefresh then ns.craftingRefresh() end
-    if ns.inspectorRefresh then ns.inspectorRefresh() end
+    ns.inspectorRefresh()
+    ns.watchPricesChanged()
 end
 function E.LoadDownloadedPrices()
     if InCombatLockdown() then return end
@@ -255,13 +242,13 @@ function E.Toggle()
 end
 function NativeUI_ToggleEconomy() E.Toggle() end
 function NativeUI_ToggleWealth() E.Toggle() end
-local restore=CreateFrame("Frame")
-restore:RegisterEvent("PLAYER_LOGIN")
-restore:SetScript("OnEvent",function(self)
-    self:UnregisterAllEvents()
+function ns.initEconomy()
+    if type(NativeUIPriceEconomyDB)~="table" then NativeUIPriceEconomyDB={} end
+    if type(NativeUIPriceEconomyDB.options)~="table" then NativeUIPriceEconomyDB.options={} end
+    InstallTooltips()
     local state=UIState()
     if state.reopenDashboard or state.reopen then
         state.reopenDashboard=nil;state.reopen=nil
         C_Timer.After(0,function() if ns.openWealth then ns.openWealth() end end)
     end
-end)
+end

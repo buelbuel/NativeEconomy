@@ -1,0 +1,221 @@
+local _, ns = ...
+local E = ns.economy
+
+E.periods = {1, 7, 30, 90}
+function E.PeriodLabel(days)
+    return days == 1 and "24h" or days.."d"
+end
+
+local function HideHover(plot)
+    plot:SetScript("OnUpdate", nil)
+    plot.lastSample, plot.mouseX = nil, nil
+    plot.cross:Hide()
+    for _, marker in ipairs(plot.markers) do marker:Hide() end
+    if GameTooltip:GetOwner() == plot then GameTooltip:Hide() end
+end
+
+local function Hover(plot, elapsed)
+    plot.elapsed = plot.elapsed + elapsed
+    if plot.elapsed < 1/30 then return end
+    plot.elapsed = 0
+    local left, w, h = plot:GetLeft(), plot:GetWidth(), plot:GetHeight()
+    if not left or w <= 0 or h <= 0 then return end
+    local x = GetCursorPosition() / plot:GetEffectiveScale() - left
+    if x == plot.mouseX and GameTooltip:GetOwner() == plot then return end
+    plot.mouseX = x
+    local stamp = plot.start + x/w * plot.span
+    local best, distance
+    for _, series in ipairs(plot.series) do
+        for _, p in ipairs(series.points) do
+            local d = math.abs(p.at - stamp)
+            if not distance or d < distance then best, distance = p, d end
+        end
+    end
+    -- Never snap across an unobserved hour or UTC day.
+    if plot.market and distance > (plot.days == 1 and 1800 or 43200) then best = nil end
+    if best and best == plot.lastSample and GameTooltip:GetOwner() == plot then return end
+    plot.lastSample = best
+    local sx = best and (best.at - plot.start) / plot.span * w or x
+    plot.cross:ClearAllPoints()
+    plot.cross:SetPoint("BOTTOM", plot, "BOTTOMLEFT", sx, 0)
+    plot.cross:SetHeight(h)
+    plot.cross:Show()
+    GameTooltip:SetOwner(plot, "ANCHOR_CURSOR")
+    local format = plot.market and plot.days ~= 1 and "!%d.%m.%Y (UTC day)" or "%d.%m.%Y %H:%M"
+    GameTooltip:SetText(date(format, best and best.at or math.floor(stamp)))
+    for i, series in ipairs(plot.series) do
+        local marker = plot.markers[i]
+        local value = best and best[series.key]
+        if E.Number(value) then
+            local sy = (value - plot.low) / plot.range * h
+            marker:ClearAllPoints()
+            marker:SetPoint("CENTER", plot, "BOTTOMLEFT", sx, sy)
+            marker:Show()
+            local r,g,b = unpack(series.color)
+            GameTooltip:AddDoubleLine(series.label, E.Money(value), r,g,b, 1,1,1)
+        else
+            marker:Hide()
+            if plot.market then GameTooltip:AddLine(best and "No listings" or "No sample", unpack(E.colors.missing)) end
+        end
+    end
+    if best and best.partial and best.net then
+        local reason = best.reason
+        GameTooltip:AddLine(type(reason) == "string" and reason ~= "" and reason or "Historical estimate: reason not recorded.", 0.75,0.75,0.75,true)
+    end
+    GameTooltip:Show()
+end
+
+local function StartHover(plot)
+    if not plot.series then return end
+    plot.elapsed = 1
+    plot:SetScript("OnUpdate", Hover)
+    Hover(plot, 0)
+end
+
+-- Round the grid interval to a whole number of copper, keeping the scale
+-- readable even for a single point or a series with very little variation.
+local function Axis(low, high)
+    local step = math.max(1, (high-low)/4)
+    local power = 10 ^ math.floor(math.log(step)/math.log(10))
+    local ratio = step / power
+    local tick = (ratio <= 1 and 1 or ratio <= 2 and 2 or ratio <= 5 and 5 or 10) * power
+    local base = math.max(0, math.floor(low/tick) * tick)
+    if high == low then base = math.max(0, base - 2*tick) end
+    return base, tick, math.max(3, math.ceil((high-base)/tick))
+end
+
+local function Draw(plot, series, start, finish, wealthStep)
+    HideHover(plot)
+    plot.series = nil
+    for _, list in ipairs({plot.lines, plot.dots, plot.grid, plot.ylabels, plot.xlabels}) do
+        for _, region in ipairs(list) do region:Hide() end
+    end
+    for days, button in pairs(plot.buttons) do button:SetEnabled(days ~= plot.days) end
+    local low, high
+    for _, s in ipairs(series) do
+        for _, p in ipairs(s.points) do
+            local value = p[s.key]
+            if value then
+                low = low and math.min(low, value) or value
+                high = high and math.max(high, value) or value
+            end
+        end
+    end
+    plot.market = not wealthStep
+    plot.empty:SetShown(not low)
+    if not low then
+        plot.empty:SetText(plot.market and "No listings recorded in this period." or "No recorded history yet.")
+        return
+    end
+
+    local base, tick, steps = Axis(low, high)
+    plot.start, plot.span, plot.low, plot.range = start, finish-start, base, steps*tick
+    local margin = 58
+    for i=1,steps+1 do
+        local label = plot.ylabels[i]
+        if not label then
+            label = plot:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            plot.ylabels[i] = label
+            local line = plot:CreateTexture(nil, "BACKGROUND")
+            line:SetColorTexture(0.6,0.6,0.6,0.16)
+            line:SetHeight(1)
+            plot.grid[i] = line
+        end
+        label:SetText(E.Money(base + (i-1)*tick, true))
+        margin = math.max(margin, label:GetStringWidth()+8)
+    end
+    plot:SetPoint("TOPLEFT", plot:GetParent(), "TOPLEFT", 20+margin, -182)
+    local w,h = plot:GetWidth(), plot:GetHeight()
+    if w <= 0 or h <= 0 then return end
+    for i=1,steps+1 do
+        local y = h*(i-1)/steps
+        local line, label = plot.grid[i], plot.ylabels[i]
+        line:SetPoint("BOTTOMLEFT", plot, "BOTTOMLEFT", 0, y)
+        line:SetWidth(w)
+        line:Show()
+        label:SetPoint("RIGHT", plot, "BOTTOMLEFT", -8, y)
+        label:Show()
+    end
+    local format = plot.days == 1 and "%H:%M" or plot.market and "!%d.%m" or "%d.%m"
+    for i,label in ipairs(plot.xlabels) do
+        local fraction = (i-1)/2
+        label:SetPoint(i == 1 and "TOPLEFT" or i == 3 and "TOPRIGHT" or "TOP", plot, "BOTTOMLEFT", w*fraction, -8)
+        local stamp = math.floor(start + plot.span*fraction)
+        if i == 3 and plot.market and plot.days ~= 1 then stamp = stamp-1 end
+        label:SetText(date(format, stamp))
+        label:Show()
+    end
+    local dots, lines = 0, 0
+    for i, s in ipairs(series) do
+        local r,g,b = unpack(s.color)
+        if not plot.markers[i] then
+            local marker = plot:CreateTexture(nil, "OVERLAY", nil, 2)
+            marker:SetSize(7,7)
+            marker:SetColorTexture(r,g,b,1)
+            marker:Hide()
+            plot.markers[i] = marker
+        end
+        local prev, px, py
+        for _, p in ipairs(s.points) do
+            local value = p[s.key]
+            if value then
+                local x = (p.at - start) / plot.span * w
+                local y = (value - base) / plot.range * h
+                local partial = s.key == "net" and p.partial
+                dots = dots+1
+                local dot = plot.dots[dots] or plot:CreateTexture(nil, "OVERLAY")
+                plot.dots[dots] = dot
+                dot:SetSize(3,3)
+                dot:SetColorTexture(r,g,b,partial and 0.65 or 1)
+                dot:SetPoint("CENTER", plot, "BOTTOMLEFT", x, y)
+                dot:Show()
+                if prev and (wealthStep or p.at-prev <= (plot.days == 1 and 5400 or 86400)) then
+                    lines = lines+1
+                    local line = plot.lines[lines] or plot:CreateLine(nil, "ARTWORK")
+                    plot.lines[lines] = line
+                    local gap = wealthStep and p.at-prev > wealthStep*2.5
+                    line:SetColorTexture(r,g,b,gap and 0.45 or partial and 0.75 or 0.95)
+                    line:SetThickness(1.5)
+                    line:SetStartPoint("BOTTOMLEFT", plot, px, py)
+                    line:SetEndPoint("BOTTOMLEFT", plot, x, y)
+                    line:Show()
+                end
+                prev, px, py = p.at, x, y
+            else
+                prev = nil
+            end
+        end
+    end
+    plot.series = series
+    if plot:IsVisible() and plot:IsMouseMotionFocus() then StartHover(plot) end
+end
+
+function E.Chart(parent, days, onPeriod)
+    local plot = CreateFrame("Frame", nil, parent)
+    plot:SetPoint("TOPLEFT", 78, -182)
+    plot:SetPoint("BOTTOMRIGHT", -20, 98)
+    plot:SetFrameLevel(parent:GetFrameLevel()+2)
+    plot.Draw, plot.days = Draw, days
+    plot.buttons, plot.lines, plot.dots, plot.markers = {}, {}, {}, {}
+    plot.grid, plot.ylabels, plot.xlabels = {}, {}, {}
+    for i, period in ipairs(E.periods) do
+        local button = E.Button(parent, E.PeriodLabel(period), -20-(#E.periods-i)*64, -140, 60, function()
+            plot.days = period
+            onPeriod(period)
+        end, "TOPRIGHT")
+        plot.buttons[period] = button
+    end
+    for i=1,3 do plot.xlabels[i] = plot:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall") end
+    plot.empty = plot:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    plot.empty:SetPoint("CENTER", parent, "TOP", 0, -254)
+    plot.empty:SetTextColor(unpack(E.colors.missing))
+    plot.cross = plot:CreateTexture(nil, "OVERLAY")
+    plot.cross:SetWidth(1)
+    plot.cross:SetColorTexture(1,1,1,0.25)
+    plot.cross:Hide()
+    plot:EnableMouse(true)
+    plot:SetScript("OnEnter", StartHover)
+    plot:SetScript("OnLeave", HideHover)
+    plot:SetScript("OnHide", HideHover)
+    return plot
+end

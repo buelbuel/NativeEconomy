@@ -2,8 +2,6 @@ local _,ns=...
 local E=ns.economy
 local db,market,window,bankOpen,auctionOpen
 local bags,dirty,queued={}, {}, false
-local period=7
-local periods={1,7,30,90}
 local function Now() return time() end
 local function ReadBag(id,out)
     if not E.Number(id) and id~=BANK_CONTAINER then return false end
@@ -129,15 +127,14 @@ local function Render()
     if not t then return end
     local f=window
     local loaded=E.HasPrices()
-    f.net:SetText(loaded and E.Money(t.net) or "—")
-    f.netLabel:SetText("Net worth")
+    E.Value(f.net, loaded and t.net, E.colors.net)
     local parts={t.gold,loaded and t.bag or nil,loaded and db.bank and t.bank or nil,loaded and db.auctions and t.ah or nil}
     local sum=0
     for i=1,4 do sum=sum+(parts[i] or 0) end
     local offset=0
     for i,row in ipairs(f.assets) do
         local v=parts[i]
-        row.value:SetText(E.Money(v))
+        E.Value(row.value, v, row.color)
         local width=sum>0 and f.distribution:GetWidth()*(v or 0)/sum or 0
         row.segment:ClearAllPoints()
         row.segment:SetPoint("TOPLEFT",f.distribution,"TOPLEFT",offset,0)
@@ -151,25 +148,13 @@ local function Render()
     local status=t.complete and "All tracked assets priced" or (notes[1] or "Valuation details")
     if not t.complete and #notes>1 then status=status.." +"..(#notes-1) end
     f.coverage:SetText(status.."  (?)")
-    f.coverage:SetTextColor(t.complete and 0.65 or 1,t.complete and 0.9 or 0.75,t.complete and 0.65 or 0.35)
+    f.coverage:SetTextColor(unpack(t.complete and E.colors.auctions or E.colors.missing))
     f.status:SetText(E.PriceStatus())
-    for days,b in pairs(f.periodButtons) do b:SetEnabled(days~=period) end
-    f.plot.samples=nil
-    for _,r in pairs(f.markers) do r:Hide() end
-    f.plot.lastSample=nil
-    if GameTooltip:GetOwner()==f.plot then GameTooltip:Hide() end
-    for _,r in ipairs(f.lines) do r:Hide() end
-    for _,r in ipairs(f.dots) do r:Hide() end
-    for _,r in ipairs(f.grid) do r:Hide() end
-    for _,r in ipairs(f.ylabels) do r:Hide() end
-    for _,r in ipairs(f.xlabels) do r:Hide() end
-    f.empty:Hide()
-    f.cross:Hide()
+    local period=f.plot.days
     local now=Now()
     local start=now-period*86400
     local step=period==1 and 900 or period==7 and 3600 or period==30 and 21600 or 86400
     local series={net={},gold={}}
-    local low,high
     for _,key in ipairs({"net","gold"}) do
         local bucket={}
         for _,p in ipairs(db.history) do
@@ -189,61 +174,11 @@ local function Render()
             points[#points+1]=b.first
             if b.last~=b.first then points[#points+1]=b.last end
         end
-        for _,p in ipairs(series[key]) do
-            low=low and math.min(low,p[key]) or p[key]
-            high=high and math.max(high,p[key]) or p[key]
-        end
     end
-    if not low then f.empty:Show();return end
-    local interval=math.max(1,(high-low)/3)
-    local power=10^math.floor((math.log(interval)/math.log(10)))
-    local normalized=interval/power
-    local tick=(normalized<=1 and 1 or normalized<=2 and 2 or normalized<=5 and 5 or 10)*power
-    low=math.max(0,math.floor(low/tick)*tick)
-    high=math.max(low+3*tick,math.ceil(high/tick)*tick)
-    high=low+math.ceil((high-low)/3/tick)*3*tick
-    local w,h=f.plot:GetWidth(),f.plot:GetHeight()
-    if w<=0 or h<=0 then return end
-    f.plot.samples,f.plot.start,f.plot.finish,f.plot.low,f.plot.high=series,start,now,low,high
-    for i=1,4 do
-        local y=h*(i-1)/3
-        local grid,label=f.grid[i],f.ylabels[i]
-        grid:ClearAllPoints();grid:SetPoint("BOTTOMLEFT",f.plot,"BOTTOMLEFT",0,y);grid:SetWidth(w);grid:Show()
-        label:ClearAllPoints();label:SetPoint("RIGHT",f.plot,"BOTTOMLEFT",-7,y)
-        label:SetText(E.AxisMoney(low+(high-low)*(i-1)/3));label:Show()
-    end
-    for i,label in ipairs(f.xlabels) do
-        local fraction=(i-1)/2
-        label:ClearAllPoints()
-        label:SetPoint(i==1 and "TOPLEFT" or i==3 and "TOPRIGHT" or "TOP",f.plot,"BOTTOMLEFT",fraction*w,-8)
-        label:SetText(date(period==1 and "%H:%M" or "%d.%m",start+fraction*(now-start)))
-        label:Show()
-    end
-    local used,dots=0,0
-    for _,key in ipairs({"net","gold"}) do
-        local prev
-        for _,p in ipairs(series[key]) do
-            local x=(p.at-start)/(now-start)*w
-            local y=(p[key]-low)/(high-low)*h
-            local partial=key=="net" and p.partial
-            local r,g,b=1,0.74,0.14
-            if key=="net" then r,g,b=0.35,0.78,1 end
-            dots=dots+1
-            local dot=f.dots[dots] or f.plot:CreateTexture(nil,"OVERLAY")
-            f.dots[dots]=dot
-            dot:SetSize(3,3);dot:SetColorTexture(r,g,b,partial and 0.65 or 1)
-            dot:ClearAllPoints();dot:SetPoint("CENTER",f.plot,"BOTTOMLEFT",x,y);dot:Show()
-            if prev then
-                used=used+1
-                local line=f.lines[used] or f.plot:CreateLine(nil,"ARTWORK")
-                f.lines[used]=line
-                line:SetColorTexture(r,g,b,p.at-prev[3]>step*2.5 and 0.45 or (partial and 0.75 or 0.95))
-                line:SetThickness(1.5)
-                line:SetStartPoint("BOTTOMLEFT",prev[1],prev[2]);line:SetEndPoint("BOTTOMLEFT",x,y);line:Show()
-            end
-            prev={x,y,p.at}
-        end
-    end
+    f.plot:Draw({
+        {key="net", label="Net Worth", color=E.colors.net, points=series.net},
+        {key="gold", label="Gold", color=E.colors.gold, points=series.gold},
+    },start,now,step)
 end
 local function Flush()
     queued=false
@@ -264,31 +199,29 @@ function ns.openWealth()
     if not E.Enabled("wealth") then print("NativeUI | Wealth tracking is disabled in Settings.");return end
     if not db or InCombatLockdown() then return end
     if not window then
-        local f=E.Panel("NativeUIEconomyFrame","Economy",560,402)
+        local f=E.Panel("NativeUIEconomyFrame","Economy","dashboard")
         window=f
-        E.Position(f,"dashboard")
-        f.netLabel=E.Text(f,"GameFontHighlightSmall",20,-37,240)
-        f.netLabel:SetTextColor(0.35,0.78,1)
-        f.net=E.Text(f,"GameFontHighlightLarge",20,-53,250)
-        f.net:SetTextColor(0.35,0.78,1)
+        local label=E.Text(f,"GameFontHighlightSmall",20,-40,250)
+        label:SetText("Net Worth")
+        label:SetTextColor(unpack(E.colors.net))
+        f.net=E.Text(f,"GameFontHighlightLarge",20,-56,250)
         f.assets={}
         f.distribution=CreateFrame("Frame",nil,f)
         f.distribution:SetSize(520,10);f.distribution:SetPoint("TOPLEFT",20,-83)
         local bg=f.distribution:CreateTexture(nil,"BACKGROUND")
         bg:SetAllPoints();bg:SetColorTexture(0.16,0.16,0.16,1)
-        local colors={{1,0.74,0.14},{0.10,0.85,0.73},{0.87,0.38,0.95},{0.50,0.90,0.25}}
-        for i,name in ipairs({"Liquid gold","Inventory","Bank","Auctions"}) do
+        local colors={E.colors.gold,E.colors.inventory,E.colors.bank,E.colors.auctions}
+        for i,name in ipairs({"Gold","Inventory","Bank","Auctions"}) do
             local x=20+(i-1)*130
             local color=colors[i]
             local segment=f.distribution:CreateTexture(nil,"ARTWORK")
             segment:SetHeight(10);segment:SetColorTexture(unpack(color));segment:Hide()
-            local swatch=f:CreateTexture(nil,"ARTWORK")
-            swatch:SetSize(8,8);swatch:SetPoint("TOPLEFT",x,-102);swatch:SetColorTexture(unpack(color))
-            E.Text(f,"GameFontHighlightSmall",x+13,-100,116):SetText(name)
-            local value=E.Text(f,"GameFontHighlightSmall",x+13,-115,116)
+            local label=E.Text(f,"GameFontHighlightSmall",x,-100,126)
+            label:SetText(name)
+            label:SetTextColor(unpack(color))
+            local value=E.Text(f,"GameFontHighlightSmall",x,-115,126)
             value:SetWordWrap(false)
-            if i==1 then value:SetTextColor(1,0.74,0.14) end
-            f.assets[i]={segment=segment,value=value}
+            f.assets[i]={segment=segment,value=value,color=color}
         end
         local coverage=CreateFrame("Frame",nil,f)
         coverage:SetSize(260,24);coverage:SetPoint("TOPRIGHT",-20,-48)
@@ -302,15 +235,14 @@ function ns.openWealth()
             if not t then return end
             GameTooltip:SetOwner(self,"ANCHOR_TOP")
             GameTooltip:SetText("Valuation details")
-            if not E.HasPrices() then GameTooltip:AddLine("No market snapshot available.",1,0.7,0.3,true) end
-            for _,note in ipairs(ValuationReasons(t,Now())) do GameTooltip:AddLine(note,1,0.75,0.35,true) end
+            for _,note in ipairs(ValuationReasons(t,Now())) do GameTooltip:AddLine(note,unpack(E.colors.missing)) end
             local list=t.missingItems
             table.sort(list,function(a,b)
                 if a.location~=b.location then return a.location<b.location end
                 return a.id<b.id
             end)
             if #list>0 then
-                GameTooltip:AddLine("Items without a known unit price:",1,0.82,0.35)
+                GameTooltip:AddLine("Items without a known unit price:",unpack(E.colors.missing))
                 for i,item in ipairs(list) do
                     local name=C_Item.GetItemNameByID and C_Item.GetItemNameByID(item.id)
                     if issecretvalue and issecretvalue(name) then name=nil end
@@ -326,37 +258,11 @@ function ns.openWealth()
             GameTooltip:Show()
         end)
         coverage:SetScript("OnLeave",function() GameTooltip:Hide() end)
-        E.Text(f,"GameFontNormal",20,-148,180):SetText("History")
-        f.periodButtons={}
-        for i,p in ipairs(periods) do
-            local v=p
-            f.periodButtons[v]=E.Button(f,p==1 and "24h" or p.."d",288+(i-1)*64,-142,60,function() period=v;Render() end)
-        end
-        f.plot=CreateFrame("Frame",nil,f)
-        f.plot:SetPoint("TOPLEFT",78,-181);f.plot:SetPoint("BOTTOMRIGHT",-20,82)
-        E.StyleChart(f.plot)
-        f.lines,f.dots,f.markers,f.grid,f.ylabels={},{},{},{},{}
-        for i=1,4 do
-            local grid=f.plot:CreateTexture(nil,"BACKGROUND",nil,1)
-            grid:SetHeight(1);grid:SetColorTexture(0.6,0.6,0.6,0.16);f.grid[i]=grid
-            f.ylabels[i]=f.plot:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
-        end
-        f.plot:EnableMouse(true)
-        for _,key in ipairs({"net","gold"}) do
-            local marker=f.plot:CreateTexture(nil,"OVERLAY",nil,2)
-            marker:SetSize(7,7);marker:SetColorTexture(key=="net" and 0.35 or 1,key=="net" and 0.78 or 0.74,key=="net" and 1 or 0.14,1);marker:Hide();f.markers[key]=marker
-        end
-        f.xlabels={}
-        for i=1,3 do f.xlabels[i]=f.plot:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall") end
-        f.empty=f.plot:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
-        f.empty:SetPoint("CENTER");f.empty:SetText("No recorded history yet.");f.empty:Hide()
-        f.cross=f.plot:CreateTexture(nil,"OVERLAY")
-        f.cross:SetWidth(1);f.cross:SetColorTexture(1,1,1,0.22);f.cross:Hide()
-
-        f.status=E.Text(f,"GameFontHighlightSmall",20,-354,340)
-        f.scanHint=E.Text(f,"GameFontDisableSmall",20,-375,340)
-        f.scan=E.Button(f,"Scan AH",380,-349,160,E.StartScan)
-        local load=E.Button(f,"Import online history",380,-373,160,E.LoadDownloadedPrices)
+        f.plot=E.Chart(f,7,Render)
+        f.status=E.Text(f,"GameFontHighlightSmall",20,-363,340)
+        f.scanHint=E.Text(f,"GameFontDisableSmall",20,-389,340)
+        f.scan=E.Button(f,"Scan AH",-20,46,160,E.StartScan,"BOTTOMRIGHT")
+        local load=E.Button(f,"Import online history",-20,20,160,E.LoadDownloadedPrices,"BOTTOMRIGHT")
         f.import=load
         local ticker
         f:HookScript("OnShow",function()
@@ -372,54 +278,6 @@ function ns.openWealth()
             GameTooltip:AddLine("Reloads the UI to import the companion's download.",1,1,1,true);GameTooltip:Show()
         end)
         load:SetScript("OnLeave",function() GameTooltip:Hide() end)
-        local function HideHover(plot)
-            plot:SetScript("OnUpdate",nil)
-            plot.lastSample=nil
-            for _,r in pairs(f.markers) do r:Hide() end
-            f.cross:Hide()
-            if GameTooltip:GetOwner()==plot then GameTooltip:Hide() end
-        end
-        local function Hover(plot,elapsed)
-            plot.elapsed=(plot.elapsed or 0)+elapsed
-            if plot.elapsed<0.05 then return end
-            plot.elapsed=0
-            local w,h=plot:GetWidth(),plot:GetHeight()
-            if not plot.samples or w<=0 or h<=0 or not plot:GetLeft() then return end
-            local mouseX=GetCursorPosition()
-            local x=math.max(0,math.min(w,mouseX/plot:GetEffectiveScale()-plot:GetLeft()))
-            local stamp=plot.start+x/w*(plot.finish-plot.start)
-            local nearest,distance
-            for _,series in pairs(plot.samples) do
-                for _,p in ipairs(series) do
-                    local d=math.abs(p.at-stamp)
-                    if not distance or d<distance then nearest,distance=p,d end
-                end
-            end
-            if not nearest or (nearest==plot.lastSample and GameTooltip:IsShown() and GameTooltip:GetOwner()==plot) then return end
-            plot.lastSample=nearest
-            local sx=(nearest.at-plot.start)/(plot.finish-plot.start)*w
-            f.cross:ClearAllPoints();f.cross:SetPoint("BOTTOM",plot,"BOTTOMLEFT",sx,0)
-            f.cross:SetHeight(h);f.cross:Show()
-            for _,key in ipairs({"net","gold"}) do
-                local marker=f.markers[key]
-                if E.Number(nearest[key]) then
-                    local sy=(nearest[key]-plot.low)/(plot.high-plot.low)*h
-                    marker:ClearAllPoints();marker:SetPoint("CENTER",plot,"BOTTOMLEFT",sx,sy);marker:Show()
-                else marker:Hide() end
-            end
-            GameTooltip:SetOwner(plot,"ANCHOR_CURSOR")
-            GameTooltip:SetText(date("%d.%m.%Y %H:%M",nearest.at))
-            if E.Number(nearest.net) then GameTooltip:AddDoubleLine("Net worth",E.Money(nearest.net),0.35,0.78,1,1,1,1) end
-            if E.Number(nearest.gold) then GameTooltip:AddDoubleLine("Liquid gold",E.Money(nearest.gold),1,0.74,0.14,1,1,1) end
-            if nearest.partial and E.Number(nearest.net) then
-                local reason=nearest.reason
-                GameTooltip:AddLine(type(reason)=="string" and reason~="" and reason or "Historical estimate: reason not recorded.",1,0.75,0.35,true)
-            end
-            GameTooltip:Show()
-        end
-        f.plot:SetScript("OnEnter",function(self) self.elapsed=1;self:SetScript("OnUpdate",Hover);Hover(self,0) end)
-        f.plot:SetScript("OnLeave",HideHover)
-        f.plot:SetScript("OnHide",HideHover)
     end
     ScanBags();Save()
     window:Show();window:Raise();Render();ns.scanStatusChanged()
@@ -442,13 +300,8 @@ function ns.wealthRefresh()
     Queue("bags")
 end
 
-local event=CreateFrame("Frame")
-for _,name in ipairs({"PLAYER_LOGIN","PLAYER_MONEY","BAG_UPDATE_DELAYED","BANKFRAME_OPENED","BANKFRAME_CLOSED",
-    "PLAYERBANKSLOTS_CHANGED","PLAYERBANKBAGSLOTS_CHANGED","AUCTION_HOUSE_SHOW","AUCTION_HOUSE_CLOSED",
-    "OWNED_AUCTIONS_UPDATED","PLAYER_REGEN_ENABLED"}) do pcall(event.RegisterEvent,event,name) end
-event:SetScript("OnEvent",function(self,name)
+function ns.wealthEvent(name)
     if name=="PLAYER_LOGIN" then
-        if type(NativeUIPriceEconomyDB)~="table" then NativeUIPriceEconomyDB={} end
         local root=NativeUIPriceEconomyDB
         if type(root.markets)~="table" then root.markets={} end
         -- Wealth history remains visible when the companion data file is
@@ -487,6 +340,6 @@ event:SetScript("OnEvent",function(self,name)
     elseif name=="AUCTION_HOUSE_CLOSED" then auctionOpen=false
     elseif name=="OWNED_AUCTIONS_UPDATED" then Queue("auctions")
     elseif name=="BAG_UPDATE_DELAYED" then Queue("bags");if bankOpen then Queue("bank") end
-    elseif name=="PLAYERBANKSLOTS_CHANGED" or name=="PLAYERBANKBAGSLOTS_CHANGED" then Queue("bank")
+    elseif name=="PLAYERBANKSLOTS_CHANGED" or name=="BANK_TABS_CHANGED" then Queue("bank")
     else Queue() end
-end)
+end

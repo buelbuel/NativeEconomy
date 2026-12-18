@@ -210,11 +210,7 @@ local function Process(j)
         if not ok and job==j then Finish("Scan error: "..tostring(err)) end
     end)
 end
-local event=CreateFrame("Frame")
-for _,name in ipairs({"REPLICATE_ITEM_LIST_UPDATE","AUCTION_HOUSE_SHOW","AUCTION_HOUSE_CLOSED","PLAYER_REGEN_DISABLED","PLAYER_REGEN_ENABLED"}) do
-    event:RegisterEvent(name)
-end
-event:SetScript("OnEvent",function(self,name)
+function ns.scanEvent(name)
     if name=="REPLICATE_ITEM_LIST_UPDATE" and request then
         if not AtFactionHouse() or E.Market()~=request.market then Finish("Market changed; scan discarded");return end
         local count=AH.GetNumReplicateItems()
@@ -228,4 +224,4 @@ event:SetScript("OnEvent",function(self,name)
     elseif (name=="AUCTION_HOUSE_CLOSED" or name=="PLAYER_REGEN_DISABLED") and (job or request) then
         Finish("Scan interrupted; previous prices kept")
     else Notify() end
-end)
+end

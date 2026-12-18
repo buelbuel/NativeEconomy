@@ -1,5 +1,6 @@
 local _, ns = ...
-local revision = "preview 16"
+local E = ns.economy
+local revision = C_AddOns.GetAddOnMetadata("NativeUI_PriceHistory", "Version")
 local lastClick = "none"
 
 local function Open(value)
@@ -189,18 +190,7 @@ local function HoveredAuctionItem()
     end
 end
 
-local listener = CreateFrame("Frame")
-listener:RegisterEvent("PLAYER_LOGIN")
-local ok, err = pcall(listener.RegisterEvent, listener, "GLOBAL_MOUSE_DOWN")
-if not ok then
-    print("NativeUI Price History | Mouse event unavailable: "..tostring(err))
-end
-listener:SetScript("OnEvent", function(self, event, button)
-    if event == "PLAYER_LOGIN" then
-        self:UnregisterEvent(event)
-        print("NativeUI Price History | "..revision.." | chart: "..(type(ns.open) == "function" and "ready" or "FAILED").." | Alt + Right Click in AH, bags or professions.")
-        return
-    end
+local function OnMouseDown(button)
     if button ~= "RightButton" or not IsAltKeyDown() or IsControlKeyDown() or IsShiftKeyDown() or InCombatLockdown() then return end
     local success, item, reason = pcall(function()
         local bagItem, bagReason = HoveredBagItem()
@@ -221,4 +211,105 @@ listener:SetScript("OnEvent", function(self, event, button)
     -- Snapshot the item before Blizzard's click changes the tooltip.
     -- Open after the native mouse handler, without replacing protected scripts.
     C_Timer.After(0, function() Open(item) end)
+end
+
+local UI = NativeUI
+-- Keep the chart and its commands usable even with an older NativeUI core.
+local ok, store = pcall(UI.Register, "PriceHistory")
+if not ok then store = nil end
+local registered = store ~= nil
+if not store then
+    store = {}
+    print("NativeUI | Price History: update the NativeUI core for integrated settings.")
+end
+
+function E.DefaultDays()
+    return E.periods[store.period] or 7
+end
+local function RegisterSettings(category,layout)
+    if layout then
+        layout:AddInitializer(CreateSettingsListSectionHeaderInitializer("Data by Umbral Market — https://umbralmarket.com/forever"))
+        layout:AddInitializer(CreateSettingsListSectionHeaderInitializer("Alt + Right Click an auction, bag or profession item."))
+    end
+    local setting=Settings.RegisterProxySetting(category,"NativeUI_PriceHistory_DefaultPeriod",
+        Settings.VarType.Number,"Default period",2,function() return E.periods[store.period] and store.period or 2 end,
+        function(v) store.period=v; ns.inspectorRefresh(E.DefaultDays()) end)
+    Settings.CreateDropdown(category,setting,function()
+        local options=Settings.CreateControlTextContainer()
+        for i,days in ipairs(E.periods) do options:Add(i,E.PeriodLabel(days)) end
+        return options:GetData()
+    end,"Choose the initial item chart period.")
+    for _, option in ipairs({{"tooltip","AH prices in item tooltips"},{"wealth","Track wealth and gold"},{"crafting","Show recipe list profit"}}) do
+        local key,label=option[1],option[2]
+        local proxy=Settings.RegisterProxySetting(category,"NativeUI_PriceHistory_"..key,
+            Settings.VarType.Boolean,label,true,
+            function() return ns.economy.Enabled(key) end,
+            function(v)
+                local db=NativeUIPriceEconomyDB
+                if not db then return end
+                db.options=db.options or {}
+                db.options[key]=v
+                ns.economy.RefreshSettings()
+            end)
+        Settings.CreateCheckbox(category,proxy,"Enable or disable this feature independently.")
+    end
+end
+if registered then UI.settings.PriceHistory=RegisterSettings end
+UI.initialized.PriceHistory=true
+
+local listener = CreateFrame("Frame")
+listener:RegisterEvent("PLAYER_LOGIN")
+listener:SetScript("OnEvent", function(self, event, arg, success)
+    if event == "PLAYER_LOGIN" then
+        self:UnregisterEvent(event)
+        ns.initEconomy()
+        ns.wealthEvent(event)
+        ns.craftingEvent(event)
+        ns.initFavorites()
+        ns.initBagButtons()
+        for _, name in ipairs({
+            "GLOBAL_MOUSE_DOWN", "ADDON_LOADED", "TRADE_SKILL_SHOW", "TRADE_SKILL_LIST_UPDATE",
+            "PLAYER_MONEY", "BAG_UPDATE_DELAYED", "BANKFRAME_OPENED", "BANKFRAME_CLOSED",
+            "PLAYERBANKSLOTS_CHANGED", "BANK_TABS_CHANGED", "OWNED_AUCTIONS_UPDATED",
+            "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "REPLICATE_ITEM_LIST_UPDATE",
+            "AUCTION_HOUSE_FAVORITES_UPDATED", "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED",
+            "AUCTION_HOUSE_BROWSE_RESULTS_ADDED", "AUCTION_HOUSE_BROWSE_FAILURE",
+            "ITEM_KEY_ITEM_INFO_RECEIVED", "ITEM_DATA_LOAD_RESULT",
+            "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED",
+        }) do self:RegisterEvent(name) end
+        print("NativeUI Price History | "..revision.." | chart: "..(type(ns.open) == "function" and "ready" or "FAILED").." | Alt + Right Click in AH, bags or professions.")
+        if store.reopenItem then
+            local item, days = store.reopenItem, E.periods[store.reopenPeriod]
+            store.reopenItem, store.reopenPeriod = nil, nil
+            C_Timer.After(0, function()
+                Open(item)
+                if days then ns.inspectorRefresh(days) end
+            end)
+        end
+    elseif event == "GLOBAL_MOUSE_DOWN" then
+        OnMouseDown(arg)
+    elseif event == "ITEM_DATA_LOAD_RESULT" then
+        if success then ns.inspectorItemLoaded(arg) end
+    elseif event == "ADDON_LOADED" or event == "TRADE_SKILL_SHOW" or event == "TRADE_SKILL_LIST_UPDATE" then
+        ns.craftingEvent(event, arg)
+    elseif event == "AUCTION_HOUSE_SHOW" or event == "AUCTION_HOUSE_CLOSED" then
+        ns.wealthEvent(event)
+        ns.scanEvent(event)
+        ns.favoriteEvent(event)
+    elseif event == "PLAYER_REGEN_ENABLED" then
+        ns.layoutBagButtons()
+        ns.wealthEvent(event)
+        ns.craftingEvent(event)
+        ns.scanEvent(event)
+        ns.updateInventory()
+    elseif event == "REPLICATE_ITEM_LIST_UPDATE" or event == "PLAYER_REGEN_DISABLED" then
+        ns.scanEvent(event)
+    elseif event == "ITEM_KEY_ITEM_INFO_RECEIVED" or event == "AUCTION_HOUSE_FAVORITES_UPDATED"
+        or event == "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED" or event == "AUCTION_HOUSE_BROWSE_RESULTS_ADDED"
+        or event == "AUCTION_HOUSE_BROWSE_FAILURE" then
+        ns.favoriteEvent(event, arg)
+    else
+        ns.wealthEvent(event)
+        if event == "BAG_UPDATE_DELAYED" and not InCombatLockdown() then ns.updateInventory() end
+    end
 end)
