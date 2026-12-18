@@ -60,7 +60,7 @@ type cache struct {
  Snapshots []snapshot
 }
 type config struct {
- addon, region, ruleset, faction string
+ addon, region, ruleset, faction, cacheDir string
  watch bool
 }
 var client = &http.Client{Timeout: 90*time.Second}
@@ -239,7 +239,7 @@ func syncPrices(ctx context.Context,c config) error {
  if items.Region!=c.region || items.House!=house || items.TS<=0 || items.TS>time.Now().Unix()+300 {return errors.New("invalid current-price market or timestamp")}
  current,err:=currentPrices(items);if err!=nil{return err}
  if len(current)==0 {return errors.New("empty current prices; preserving previous data")}
- cachePath:=filepath.Join(c.addon,fmt.Sprintf(".hourly-%s-%d.json",c.region,house))
+ cachePath:=filepath.Join(cacheRoot(c),fmt.Sprintf(".hourly-%s-%d.json",c.region,house))
  cached,err:=readCache(cachePath,c.region,house);if err!=nil{return err}
  if n:=len(cached.Snapshots);n>0 && cached.Snapshots[n-1].TS>items.TS {return errors.New("provider snapshot moved backwards; preserving previous data")}
  addSnapshot(&cached,snapshot{TS:items.TS,Prices:current})
@@ -248,7 +248,10 @@ func syncPrices(ctx context.Context,c config) error {
  market:=strings.ToUpper(c.region)+" / "+c.ruleset+" / "+c.faction
  blob,err:=json.Marshal(cached);if err!=nil{return err}
  if err=atomicWrite(cachePath,blob);err!=nil{return err}
- if err=atomicWrite(filepath.Join(c.addon,"Data.lua"),luaData(market,items.TS,history.Days,hours,daily,hourly,current));err!=nil{return err}
+ data:=luaData(market,items.TS,history.Days,hours,daily,hourly,current)
+ _,backup:=syncFiles(c)
+ if err=atomicWrite(backup,data);err!=nil{return err}
+ if err=atomicWrite(filepath.Join(c.addon,"Data.lua"),data);err!=nil{return err}
  log.Printf("%s: %d daily items, %d hourly snapshots, %d current prices. /reload in WoW.",market,len(daily),len(hours),len(current))
  return nil
 }
@@ -271,6 +274,8 @@ func run() error {
  switch c.ruleset {case "normal","pvp","rp","rppvp":default:return errors.New("invalid ruleset")}
  switch c.faction {case "horde","alliance","neutral":default:return errors.New("invalid faction")}
  if _,err:=os.Stat(filepath.Join(c.addon,"NativeUI_PriceHistory.toc"));err!=nil{return fmt.Errorf("not the installed NativeUI_PriceHistory folder: %w",err)}
+ if err:=prepareCache(&c);err!=nil{return err}
+ if err:=ensureProjection(c);err!=nil{log.Printf("Cache restore: %v",err)}
  ctx,stop:=signal.NotifyContext(context.Background(),os.Interrupt);defer stop()
  return watchPrices(ctx,c)
 }
