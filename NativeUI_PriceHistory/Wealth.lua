@@ -89,10 +89,10 @@ local function Save()
     local previous=history[#history]
     if previous and previous.market==market and math.floor(previous.at/900)==key then
         if previous.gold==point.gold and previous.net==point.net and previous.partial==point.partial then return end
-        -- Preserve the first observation and the most recent changed value
-        -- in each minute. This captures transactions without unbounded growth.
-        if #history>=2 and math.floor(previous.at/60)==math.floor(now/60)
-            and math.floor(history[#history-1].at/60)==math.floor(now/60) then
+        -- Preserve the first observation and the latest changed value
+        -- per 15-minute bucket (at most two samples per bucket).
+        local first=history[#history-1]
+        if first and first.market==market and math.floor(first.at/900)==key then
             history[#history]=point
         else
             history[#history+1]=point
