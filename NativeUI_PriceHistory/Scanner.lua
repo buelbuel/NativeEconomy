@@ -22,7 +22,9 @@ local function AtFactionHouse()
     end
     return false
 end
+local marketCache
 function E.Market()
+    if marketCache then return marketCache end
     local faction=UnitFactionGroup("player")
     if not cities[faction] then return end
     local regionID=GetCurrentRegion and GetCurrentRegion()
@@ -37,13 +39,19 @@ function E.Market()
         if ok and not hc then rules=rp and (pvp and "rppvp" or "rp") or (pvp and "pvp" or "normal") end
         if ok and hc then return end
     end
-    if region and rules then return region.." / "..rules.." / "..faction:lower() end
+    if region and rules then
+        marketCache=region.." / "..rules.." / "..faction:lower()
+        return marketCache
+    end
     local db=NativeUIPriceEconomyDB
     local known=ns.data and ns.data.market or db and db.lastMarket
     if type(known)=="string" then
         local r,rule,f=known:match("^(%u+) / (%a+) / (%a+)$")
         if f==faction:lower() and (r=="EU" or r=="US") and (not region or region==r)
-            and (not rules or rules==rule) then return known end
+            and (not rules or rules==rule) then
+            marketCache=known
+            return marketCache
+        end
     end
 end
 function E.Online()
@@ -120,8 +128,8 @@ function E.ScanState()
     if job then return false,"Scanning…",string.format("%d / %d auctions",job.index,job.total) end
     if request then return false,"Requesting…","Waiting for auction house" end
     if InCombatLockdown() then return false,"Scan AH","Unavailable in combat" end
-    if not AH or not AH.ReplicateItems then return false,"Scan AH","Full scan API unavailable" end
-    if not AuctionHouseFrame or not AuctionHouseFrame:IsShown() then return false,"Scan AH",message or "Open faction auction house" end
+    if not AH or not AH.ReplicateItems or not AH.GetReplicateItemInfo or not AH.GetNumReplicateItems then return false,"Scan AH","Full scan API unavailable" end
+    if not AuctionHouseFrame or not AuctionHouseFrame:IsShown() then return false,"Scan AH","Open faction auction house" end
     if not AtFactionHouse() or not E.Market() then return false,"Scan AH","Faction capital / known market required" end
     local db=NativeUIPriceEconomyDB
     local remaining=math.max(0,(db and db.lastScanAttempt or 0)+cooldown-time())
