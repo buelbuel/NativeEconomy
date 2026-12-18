@@ -49,9 +49,11 @@ local function ArchivePrice(sample,id,key,needle)
 end
 
 local prices,updated,source,online,scans
+local expiryTimer
 function E.LocalScans() return scans end
 local charts,chartCount={},0
 function E.ResolvePrices(market)
+    if expiryTimer then expiryTimer:Cancel();expiryTimer=nil end
     local root=NativeEconomyCharacterDB
     scans=market and root.localScans and root.localScans[market]
     online=ns.data and ns.data.version==1 and ns.data.market==market and ns.data or nil
@@ -70,6 +72,13 @@ function E.ResolvePrices(market)
     end
     charts,chartCount={},0
     E.ClearQuotes()
+    if source=="Umbral Market" then
+        expiryTimer=C_Timer.NewTimer(math.max(0,updated+3600-time()),function()
+            expiryTimer=nil
+            local changed=E.ResolvePrices(market)
+            ns.pricesChanged(changed)
+        end)
+    end
     return previous~=prices
 end
 function E.Latest()
