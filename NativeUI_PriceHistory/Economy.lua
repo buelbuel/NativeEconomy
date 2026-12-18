@@ -250,9 +250,11 @@ function E.PriceStatus()
     if not at then return "|cff9e9e9eNo market prices loaded|r" end
     return source.." · "..date("%H:%M",at).." · "..math.max(0,math.floor((time()-at)/60)).."m old"
 end
-function ns.pricesChanged(changed)
+function E.ClearQuotes()
     quotes={}
     for _,state in pairs(tooltips) do state.pending=nil end
+end
+function ns.pricesChanged(changed)
     if changed then
         ns.wealthPricesChanged()
         ns.craftingRefresh()
@@ -273,7 +275,7 @@ function ns.initEconomy()
     if type(NativeUIPriceEconomyDB)~="table" then NativeUIPriceEconomyDB={} end
     if type(NativeUIPriceEconomyDB.options)~="table" then NativeUIPriceEconomyDB.options={} end
     E.icon=C_AddOns.GetAddOnMetadata("NativeUI_PriceHistory","IconTexture")
-    E.ResolvePrices()
+    E.ResolvePrices(E.Market())
     InstallTooltips()
     local state=UIState()
     if state.reopenDashboard then

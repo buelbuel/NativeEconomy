@@ -68,8 +68,7 @@ end
 
 local prices,updated,source,online,scans
 local charts,chartCount={},0
-function E.ResolvePrices()
-    local market=E.Market()
+function E.ResolvePrices(market)
     local root=NativeUIPriceEconomyDB
     scans=market and root.localScans and root.localScans[market]
     online=ns.data and ns.data.version==1 and ns.data.market==market and ns.data or nil
@@ -86,6 +85,7 @@ function E.ResolvePrices()
         prices,updated,source=nil,nil,nil
     end
     charts,chartCount={},0
+    E.ClearQuotes()
     return previous~=prices
 end
 function E.Latest() return prices,updated,source end
@@ -238,7 +238,7 @@ local function Commit(j)
     local db=scans or {}
     db.hours,db.days=j.hours,j.days
     root.localScans[j.market]=db
-    local changed=E.ResolvePrices()
+    local changed=E.ResolvePrices(j.market)
     Finish(string.format("Scanned %d auctions / %d items",j.total,j.items))
     ns.pricesChanged(changed)
 end
