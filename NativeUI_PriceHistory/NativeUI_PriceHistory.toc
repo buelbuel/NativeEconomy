@@ -1,11 +1,11 @@
 ## Interface: 16001
-## Title: Price History
-## Notes: Price charts only. Data by Umbral Market: https://umbralmarket.com/forever
+## Title: Economy
+## Notes: Wealth, market prices and crafting estimates. Data by Umbral Market: https://umbralmarket.com/forever
 ## Author: masHugac
-## Version: 3.0.0-preview.10
+## Version: 3.0.0-preview.11
 ## IconTexture: Interface\Icons\INV_Misc_Coin_01
 ## Group: NativeUI
-## AddonCompartmentFunc: NativeUI_ToggleWealth
+## AddonCompartmentFunc: NativeUI_ToggleEconomy
 ## Dependencies: NativeUI
 ## SavedVariablesPerCharacter: NativeUIPriceEconomyDB
 Bootstrap.lua
