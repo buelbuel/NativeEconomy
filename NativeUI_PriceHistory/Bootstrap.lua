@@ -18,25 +18,25 @@ end
 SLASH_NATIVEUIPRICEHISTORY1 = "/nph"
 SlashCmdList.NATIVEUIPRICEHISTORY = function(msg)
     if msg == "" then
-        if ns.economy then ns.economy.Toggle() end
+        E.Toggle()
         return
     end
     if msg == "wealth" or msg == "gold" then
-        if ns.openWealth then ns.openWealth() end
+        ns.openWealth()
         return
     end
     if msg == "status" then
         print("NativeUI Price History | "..revision.." | chart: "..type(ns.open)..
             " | data: "..(type(ns.data) == "table" and "loaded" or "missing")..
             " | last click: "..lastClick)
-        print("NativeUI Price History | tooltip: "..tostring(ns.economy and ns.economy.tooltipHook or "not initialized").." | enabled: "..tostring(ns.economy and ns.economy.Enabled("tooltip")))
-        if ns.economy and ns.economy.PriceStatus then print("NativeUI | "..ns.economy.PriceStatus()) end
+        print("NativeUI Price History | tooltip enabled: "..tostring(E.Enabled("tooltip")))
+        print("NativeUI | "..E.PriceStatus())
         if type(ns.data) == "table" then
             print("NativeUI Price History | "..tostring(ns.data.market).." | snapshot: "..tostring(ns.data.updated and date("%d.%m %H:%M", ns.data.updated) or "unknown"))
         end
         return
     end
-    Open(msg ~= "" and msg or nil)
+    Open(msg)
 end
 function NativeUI_OpenPriceHistory(value) Open(value) end
 
@@ -54,14 +54,8 @@ local function RowItemID(row)
     if Plain(id) and type(id) == "number" and id > 0 then return id end
 end
 
-local function MouseFoci()
-    local foci = GetMouseFoci and GetMouseFoci()
-    if not foci and GetMouseFocus then foci = {GetMouseFocus()} end
-    return foci or {}
-end
-
-local function HoveredBagItem()
-    for _, focus in ipairs(MouseFoci()) do
+local function HoveredBagItem(foci)
+    for _, focus in ipairs(foci) do
         local node = focus
         for i = 1, 24 do
             if not node then break end
@@ -87,12 +81,12 @@ local function HoveredBagItem()
     end
 end
 
-local function HoveredProfessionItem()
+local function HoveredProfessionItem(foci)
     local p=ProfessionsFrame
     local page=p and p.CraftingPage
     local form=page and page.SchematicForm
     if not p or not p:IsShown() or not form or not form:IsVisible() then return end
-    for _,focus in ipairs(MouseFoci()) do
+    for _,focus in ipairs(foci) do
         local node=focus
         for i=1,24 do
             if not node then break end
@@ -146,12 +140,12 @@ local function HoveredProfessionItem()
     end
 end
 
-local function HoveredAuctionItem()
+local function HoveredAuctionItem(foci)
     local ah = AuctionHouseFrame
     if not ah or not ah:IsShown() then return end
     local inside = false
     -- Read the actual mouse focus at click time, including cells/icons.
-    for _, focus in ipairs(MouseFoci()) do
+    for _, focus in ipairs(foci) do
         local node = focus
         local candidate
         for i = 1, 24 do
@@ -182,7 +176,7 @@ local function HoveredAuctionItem()
     if inside and GameTooltip and GameTooltip:IsShown() then
         local _, link = GameTooltip:GetItem()
         if Plain(link) and link then return link end
-        local data = GameTooltip.GetTooltipData and GameTooltip:GetTooltipData()
+        local data = GameTooltip:GetPrimaryTooltipData()
         if type(data) == "table" and not (issecrettable and issecrettable(data))
             and Plain(data.type) and data.type == Enum.TooltipDataType.Item and Plain(data.id) then
             return data.id
@@ -193,9 +187,10 @@ end
 local function OnMouseDown(button)
     if button ~= "RightButton" or not IsAltKeyDown() or IsControlKeyDown() or IsShiftKeyDown() or InCombatLockdown() then return end
     local success, item, reason = pcall(function()
-        local bagItem, bagReason = HoveredBagItem()
+        local foci = GetMouseFoci()
+        local bagItem, bagReason = HoveredBagItem(foci)
         if bagItem or bagReason then return bagItem, bagReason end
-        return HoveredProfessionItem() or HoveredAuctionItem()
+        return HoveredProfessionItem(foci) or HoveredAuctionItem(foci)
     end)
     if not success then
         lastClick = "error: "..tostring(item)
@@ -214,15 +209,8 @@ local function OnMouseDown(button)
 end
 
 local UI = NativeUI
--- Keep the chart and its commands usable even with an older NativeUI core.
-local ok, store = pcall(UI.Register, "PriceHistory")
-if not ok then store = nil end
-local registered = store ~= nil
-if not store then
-    store = {}
-    print("NativeUI | Price History: update the NativeUI core for integrated settings.")
-end
-
+local store = UI.Register("PriceHistory")
+if not store then return end
 function E.DefaultDays()
     return E.periods[store.period] or 7
 end
@@ -243,23 +231,22 @@ local function RegisterSettings(category,layout)
         local key,label=option[1],option[2]
         local proxy=Settings.RegisterProxySetting(category,"NativeUI_PriceHistory_"..key,
             Settings.VarType.Boolean,label,true,
-            function() return ns.economy.Enabled(key) end,
+            function() return E.Enabled(key) end,
             function(v)
                 local db=NativeUIPriceEconomyDB
                 if not db then return end
-                db.options=db.options or {}
                 db.options[key]=v
-                ns.economy.RefreshSettings()
+                if key=="wealth" then ns.wealthRefresh()
+                elseif key=="crafting" then ns.craftingRefresh() end
             end)
         Settings.CreateCheckbox(category,proxy,"Enable or disable this feature independently.")
     end
 end
-if registered then UI.settings.PriceHistory=RegisterSettings end
-UI.initialized.PriceHistory=true
+UI.settings.PriceHistory=RegisterSettings
 
 local listener = CreateFrame("Frame")
 listener:RegisterEvent("PLAYER_LOGIN")
-listener:SetScript("OnEvent", function(self, event, arg, success)
+listener:SetScript("OnEvent", function(self, event, arg)
     if event == "PLAYER_LOGIN" then
         self:UnregisterEvent(event)
         ns.initEconomy()
@@ -268,30 +255,20 @@ listener:SetScript("OnEvent", function(self, event, arg, success)
         ns.initFavorites()
         ns.initBagButtons()
         for _, name in ipairs({
-            "GLOBAL_MOUSE_DOWN", "ADDON_LOADED", "TRADE_SKILL_SHOW", "TRADE_SKILL_LIST_UPDATE",
-            "PLAYER_MONEY", "BAG_UPDATE_DELAYED", "BANKFRAME_OPENED", "BANKFRAME_CLOSED",
+            "GLOBAL_MOUSE_DOWN", "TRADE_SKILL_SHOW", "TRADE_SKILL_CLOSE",
+            "PLAYER_MONEY", "BAG_UPDATE", "BAG_UPDATE_DELAYED", "BANKFRAME_OPENED", "BANKFRAME_CLOSED",
             "PLAYERBANKSLOTS_CHANGED", "BANK_TABS_CHANGED", "OWNED_AUCTIONS_UPDATED",
             "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "REPLICATE_ITEM_LIST_UPDATE",
             "AUCTION_HOUSE_FAVORITES_UPDATED", "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED",
             "AUCTION_HOUSE_BROWSE_RESULTS_ADDED", "AUCTION_HOUSE_BROWSE_FAILURE",
-            "ITEM_KEY_ITEM_INFO_RECEIVED", "ITEM_DATA_LOAD_RESULT",
+            "ITEM_KEY_ITEM_INFO_RECEIVED",
             "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED",
         }) do self:RegisterEvent(name) end
-        print("NativeUI Price History | "..revision.." | chart: "..(type(ns.open) == "function" and "ready" or "FAILED").." | Alt + Right Click in AH, bags or professions.")
-        if store.reopenItem then
-            local item, days = store.reopenItem, E.periods[store.reopenPeriod]
-            store.reopenItem, store.reopenPeriod = nil, nil
-            C_Timer.After(0, function()
-                Open(item)
-                if days then ns.inspectorRefresh(days) end
-            end)
-        end
+        UI.initialized.PriceHistory=true
     elseif event == "GLOBAL_MOUSE_DOWN" then
         OnMouseDown(arg)
-    elseif event == "ITEM_DATA_LOAD_RESULT" then
-        if success then ns.inspectorItemLoaded(arg) end
-    elseif event == "ADDON_LOADED" or event == "TRADE_SKILL_SHOW" or event == "TRADE_SKILL_LIST_UPDATE" then
-        ns.craftingEvent(event, arg)
+    elseif event == "TRADE_SKILL_SHOW" or event == "TRADE_SKILL_CLOSE" then
+        ns.craftingEvent(event)
     elseif event == "AUCTION_HOUSE_SHOW" or event == "AUCTION_HOUSE_CLOSED" then
         ns.wealthEvent(event)
         ns.scanEvent(event)
@@ -309,7 +286,7 @@ listener:SetScript("OnEvent", function(self, event, arg, success)
         or event == "AUCTION_HOUSE_BROWSE_FAILURE" then
         ns.favoriteEvent(event, arg)
     else
-        ns.wealthEvent(event)
+        ns.wealthEvent(event,arg)
         if event == "BAG_UPDATE_DELAYED" and not InCombatLockdown() then ns.updateInventory() end
     end
 end)

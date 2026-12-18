@@ -110,13 +110,15 @@ function ns.favoritesChanged()
     if window and window:IsVisible() then Populate() end
 end
 
-function ns.watchPricesChanged()
+function ns.watchPricesChanged(changed)
     if not window then return end
-    if not window:IsVisible() then dirty = true; return end
+    if not window:IsVisible() then dirty = dirty or changed; return end
     if window.detail:IsShown() then
-        window.scroll:ForEachFrame(function(row, entry)
-            E.Value(row.price, E.Price(entry.key.itemID), E.colors.gold)
-        end)
+        if changed then
+            window.scroll:ForEachFrame(function(row, entry)
+                E.Value(row.price, E.Price(entry.key.itemID), E.colors.gold)
+            end)
+        end
         RefreshDetail()
     end
 end

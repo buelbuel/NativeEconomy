@@ -8,12 +8,6 @@ E.colors = {
 local function plain(v) return not (issecretvalue and issecretvalue(v)) end
 function E.Number(v) return plain(v) and type(v)=="number" and v>=0 end
 function E.Table(v) return plain(v) and type(v)=="table" and not issecrettable(v) end
-function E.Price(id)
-    if not E.Number(id) then return end
-    local prices,at,source=E.Latest()
-    local p=prices and prices[id]
-    if E.Number(p) and p>0 then return p,at,source end
-end
 function E.Money(v, compact)
     if not E.Number(v) then return "—" end
     v=math.floor(v+0.5)
@@ -41,21 +35,34 @@ function E.Enabled(key)
     return not db or not db.options or db.options[key]~=false
 end
 
-local medians={}
-local function Median7(id)
-    if medians[id]~=nil then return medians[id] or nil end
+-- Two native item tooltips share a bounded cache with the inspector.
+local quotes={}
+local function Quote(id,now)
+    local slot=id%128
+    local q=quotes[slot]
+    local day=math.floor(now/86400)
+    if not q or q.id~=id or q.day~=day then
+        local price=E.Price(id)
+        q={id=id,day=day,price=price,unit=price and E.Money(price) or "Not listed"}
+        quotes[slot]=q
+    end
+    return q
+end
+
+function E.Median7(id)
+    local q=Quote(id,time())
+    if q.median~=nil then return q.median or nil end
     local vals={}
     for _,sample in ipairs(E.History(id,false,7)) do
-        if sample[2] then vals[#vals+1]=sample[2] end
+        if sample.price then vals[#vals+1]=sample.price end
     end
-    if #vals==0 then medians[id]=false;return end
+    if #vals==0 then q.median=false;return end
     table.sort(vals)
     local mid=math.floor(#vals/2)
-    local v=#vals%2==0 and (vals[mid]+vals[mid+1])/2 or vals[mid+1]
-    medians[id]=v
-    return v
+    q.median=#vals%2==0 and (vals[mid]+vals[mid+1])/2 or vals[mid+1]
+    q.formatted=E.Money(q.median)
+    return q.median
 end
-E.Median7=Median7
 
 local function TooltipItemID(tooltip,data)
     if E.Table(data) and E.Number(data.id) and data.id>0 then return data.id end
@@ -85,7 +92,7 @@ local function TooltipStack(tooltip,id)
         if owner.GetRowData then
             local row=owner:GetRowData()
             if E.Table(row) and E.Table(row.itemKey) and E.Number(row.itemKey.itemID)
-                and row.itemKey.itemID==id and E.Number(row.quantity) and row.auctionID then
+                and row.itemKey.itemID==id and E.Number(row.quantity) and E.Number(row.auctionID) then
                 return row.quantity
             end
         end
@@ -98,46 +105,71 @@ function E.Value(label, value, color)
     label:SetTextColor(unpack(value and color or E.colors.missing))
 end
 
+local tooltips={}
+local function AddMedian(tooltip,q)
+    if q.formatted then
+        tooltip:AddDoubleLine("7d median of daily lows",q.formatted,0.65,0.65,0.65,unpack(E.colors.gold))
+    end
+end
+
 local function AddPrices(tooltip,data)
-    if not E.Enabled("tooltip") or InCombatLockdown() or
-        (tooltip~=GameTooltip and tooltip~=ItemRefTooltip) then return end
-    if tooltip.IsForbidden and tooltip:IsForbidden() then return end
+    local state=tooltips[tooltip]
+    if not state or state.id or not E.Enabled("tooltip") or InCombatLockdown()
+        or tooltip:IsForbidden() or not E.Table(data) then return end
+    local primary=tooltip:GetPrimaryTooltipData()
+    if not E.Table(primary) or data~=primary then return end
     local id=TooltipItemID(tooltip,data)
     if not id then return end
-    if not E.HasPrices() then
+    state.id=id
+    local prices,at,source=E.Latest()
+    if not prices then
         tooltip:AddLine("AH: no prices — scan from Economy",unpack(E.colors.missing))
         return
     end
-    local price=E.Price(id)
-    local median=Median7(id)
-    local priceColor=price and E.colors.gold or E.colors.missing
-    tooltip:AddDoubleLine("AH latest / unit",price and E.Money(price) or "Not listed",0.85,0.75,0.42,unpack(priceColor))
+    local now=time()
+    local q=Quote(id,now)
+    local color=q.price and E.colors.gold or E.colors.missing
+    tooltip:AddDoubleLine("AH latest / unit",q.unit,0.85,0.75,0.42,unpack(color))
     local count=TooltipStack(tooltip,id)
     if count and count>1 then
-        tooltip:AddDoubleLine("AH latest / x"..count,price and E.Money(price*count) or "Not listed",0.85,0.75,0.42,unpack(priceColor))
+        if count~=q.count then
+            q.count=count
+            q.label="AH latest / x"..count
+            q.stack=q.price and E.Money(q.price*count) or q.unit
+        end
+        tooltip:AddDoubleLine(q.label,q.stack,0.85,0.75,0.42,unpack(color))
     end
-    if median then tooltip:AddDoubleLine("7d median of daily lows",E.Money(median),0.65,0.65,0.65,unpack(E.colors.gold)) end
-    local _,at,source=E.Latest()
-    if at and time()-at>7200 then
-        tooltip:AddLine("AH snapshot older than 2 hours",0.9,0.5,0.2)
+    if now-at>7200 then tooltip:AddLine("AH snapshot older than 2 hours",0.9,0.5,0.2) end
+    tooltip:AddLine(source.." · "..math.max(0,math.floor((now-at)/60)).."m old",0.55,0.55,0.55)
+    state.pending=q.median==nil
+    if not state.pending then
+        AddMedian(tooltip,q)
+    elseif not state.queued then
+        state.queued=true
+        C_Timer.After(0,state.complete)
     end
-    if source and at then tooltip:AddLine(source.." · "..math.max(0,math.floor((time()-at)/60)).."m old",0.55,0.55,0.55) end
 end
 
 local function InstallTooltips()
-    if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum.TooltipDataType then
-        TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item,AddPrices)
-        E.tooltipHook="postcall"
-    else
-        local hooked=false
-        for _,tooltip in ipairs({GameTooltip,ItemRefTooltip}) do
-            if tooltip.HasScript and tooltip:HasScript("OnTooltipSetItem") then
-                tooltip:HookScript("OnTooltipSetItem",function(self) AddPrices(self) end)
-                hooked=true
+    for _,tooltip in ipairs({GameTooltip,ItemRefTooltip}) do
+        local state={}
+        tooltips[tooltip]=state
+        tooltip:HookScript("OnTooltipCleared",function() state.id,state.pending=nil,nil end)
+        -- Several items may pass under the mouse in one frame. Only decode
+        -- the last one if this tooltip is still displaying it.
+        state.complete=function()
+            state.queued=false
+            local id=state.id
+            if not id or not state.pending or not E.Enabled("tooltip") or InCombatLockdown() or tooltip:IsForbidden()
+                or not tooltip:IsVisible() then return end
+            local data=tooltip:GetPrimaryTooltipData()
+            if E.Table(data) and TooltipItemID(tooltip,data)==id and E.Median7(id) then
+                AddMedian(tooltip,quotes[id%128])
+                tooltip:Show()
             end
         end
-        E.tooltipHook=hooked and "legacy" or "unavailable"
     end
+    TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item,AddPrices)
 end
 
 function E.Panel(name,title,key,width)
@@ -185,13 +217,6 @@ function E.Button(parent,label,x,y,width,click,point)
     b:SetScript("OnClick",click)
     return b
 end
-function E.RefreshSettings()
-    if ns.wealthRefresh then ns.wealthRefresh() end
-    if ns.craftingRefresh then ns.craftingRefresh() end
-end
-
-
--- Shared window helpers. No feature tabs or automatic window navigation.
 local function UIState()
     local db=NativeUIPriceEconomyDB
     if not db then return {} end
@@ -225,12 +250,15 @@ function E.PriceStatus()
     if not at then return "|cff9e9e9eNo market prices loaded|r" end
     return source.." · "..date("%H:%M",at).." · "..math.max(0,math.floor((time()-at)/60)).."m old"
 end
-function ns.pricesChanged()
-    medians={}
-    if ns.wealthRefresh then ns.wealthRefresh() end
-    if ns.craftingRefresh then ns.craftingRefresh() end
+function ns.pricesChanged(changed)
+    quotes={}
+    for _,state in pairs(tooltips) do state.pending=nil end
+    if changed then
+        ns.wealthPricesChanged()
+        ns.craftingRefresh()
+    end
     ns.inspectorRefresh()
-    ns.watchPricesChanged()
+    ns.watchPricesChanged(changed)
 end
 function E.LoadDownloadedPrices()
     if InCombatLockdown() then return end
@@ -238,17 +266,17 @@ function E.LoadDownloadedPrices()
     ReloadUI()
 end
 function E.Toggle()
-    if ns.toggleWealth then ns.toggleWealth() end
+    ns.toggleWealth()
 end
 function NativeUI_ToggleEconomy() E.Toggle() end
-function NativeUI_ToggleWealth() E.Toggle() end
 function ns.initEconomy()
     if type(NativeUIPriceEconomyDB)~="table" then NativeUIPriceEconomyDB={} end
     if type(NativeUIPriceEconomyDB.options)~="table" then NativeUIPriceEconomyDB.options={} end
+    E.ResolvePrices()
     InstallTooltips()
     local state=UIState()
-    if state.reopenDashboard or state.reopen then
-        state.reopenDashboard=nil;state.reopen=nil
-        C_Timer.After(0,function() if ns.openWealth then ns.openWealth() end end)
+    if state.reopenDashboard then
+        state.reopenDashboard=nil
+        C_Timer.After(0,ns.openWealth)
     end
 end

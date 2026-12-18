@@ -1,36 +1,51 @@
 local _,ns=...
 local E=ns.economy
-local lists=setmetatable({},{__mode="k"})
 local rows=setmetatable({},{__mode="k"})
-local cache={}
+local list,queued
+local recipes,estimates={},{}
+
+-- Keep only the output and unambiguous required reagents for this
+-- profession. ScrollBox recycling and price changes reuse these quantities.
+local function Requirements(id)
+    local ok,s=pcall(C_TradeSkillUI.GetRecipeSchematic,id,false)
+    if not ok or not E.Table(s) then return end
+    if s.isRecraft or not E.Number(s.outputItemID) or not E.Number(s.quantityMin)
+        or s.quantityMin<1 or not E.Number(s.quantityMax) or s.quantityMax<s.quantityMin
+        or not E.Table(s.reagentSlotSchematics) then return false end
+    local items={output=s.outputItemID,count=s.quantityMin,variable=s.quantityMax>s.quantityMin}
+    for _,slot in ipairs(s.reagentSlotSchematics) do
+        if not E.Table(slot) then return false end
+        if slot.required then
+            local r=slot.reagents
+            if not E.Table(r) or #r~=1 or not E.Table(r[1]) or not E.Number(r[1].itemID)
+                or not E.Number(slot.quantityRequired) then return false end
+            items[#items+1]=r[1].itemID
+            items[#items+1]=slot.quantityRequired
+        end
+    end
+    return items
+end
+
 local function Estimate(recipe)
     if not E.Table(recipe) or not E.Number(recipe.recipeID) or not E.HasPrices() or recipe.isRecraft then return end
     local id=recipe.recipeID
-    if cache[id]~=nil then return cache[id] or nil end
-    local ok,s=pcall(C_TradeSkillUI.GetRecipeSchematic,id,false)
-    local result
-    if ok and E.Table(s) and not s.isRecraft and E.Number(s.outputItemID)
-        and E.Number(s.quantityMin) and s.quantityMin>=1 and E.Number(s.quantityMax)
-        and s.quantityMax>=s.quantityMin and E.Table(s.reagentSlotSchematics) then
-        local price=E.Price(s.outputItemID)
-        local cost,known=0,true
-        for _,slot in ipairs(s.reagentSlotSchematics) do
-            if not E.Table(slot) then known=false;break end
-            if slot.required then
-                local reagents=slot.reagents
-                local reagent=E.Table(reagents) and #reagents==1 and reagents[1]
-                local p=reagent and E.Price(reagent.itemID)
-                if not p or not E.Number(slot.quantityRequired) then known=false;break end
-                cost=cost+p*slot.quantityRequired
-            end
-        end
-        if known and price then
-            local fee=(E.Market() or ""):find("/ neutral",1,true) and 0.15 or 0.05
-            result={profit=math.floor(price*s.quantityMin*(1-fee))-cost,variable=s.quantityMax>s.quantityMin}
-        end
+    if estimates[id]~=nil then return estimates[id] end
+    if recipes[id]==nil then recipes[id]=Requirements(id) end
+    local items=recipes[id]
+    if not items then return end
+    local price=E.Price(items.output)
+    estimates[id]=false
+    if not price then return end
+    local cost=0
+    for i=1,#items,2 do
+        local p=E.Price(items[i])
+        if not p then return end
+        cost=cost+p*items[i+1]
     end
-    cache[id]=result or false
-    return result
+    local fee=E.Market():find("/ neutral",1,true) and 0.15 or 0.05
+    local profit=math.floor(price*items.count*(1-fee))-cost
+    estimates[id]={profit=profit,text=(items.variable and "≥" or "")..E.Signed(profit)}
+    return estimates[id]
 end
 local function Clear(row)
     local state=rows[row]
@@ -57,12 +72,15 @@ local function UpdateRow(row,node)
         state={label=label};rows[row]=state
     end
     local label=state.label
-    label:ClearAllPoints()
-    local locked=row.LockedIcon and row.LockedIcon:IsShown()
-    if locked then label:SetPoint("RIGHT",row.LockedIcon,"LEFT",-3,0)
-    else label:SetPoint("RIGHT",row,"RIGHT",-5,0) end
+    local locked=row.LockedIcon and row.LockedIcon:IsShown() or false
+    if state.locked~=locked then
+        label:ClearAllPoints()
+        if locked then label:SetPoint("RIGHT",row.LockedIcon,"LEFT",-3,0)
+        else label:SetPoint("RIGHT",row,"RIGHT",-5,0) end
+        state.locked=locked
+    end
     if value then
-        label:SetText((value.variable and "≥" or "")..E.Signed(value.profit))
+        label:SetText(value.text)
         if value.profit>0 then label:SetTextColor(0.35,0.85,0.45)
         elseif value.profit<0 then label:SetTextColor(1,0.35,0.35)
         else label:SetTextColor(0.75,0.75,0.75) end
@@ -80,44 +98,36 @@ local function UpdateRow(row,node)
     row.Label:SetWidth(math.max(1,math.min(state.originalWidth,available)))
     label:Show()
 end
-local function Attach()
-    if InCombatLockdown() then return end
-    local p=ProfessionsFrame
-    local list=p and p.CraftingPage and p.CraftingPage.RecipeList
-    local scroll=list and list.ScrollBox
-    if not scroll or not ScrollUtil or not ScrollUtil.AddInitializedFrameCallback then return end
-    if not lists[scroll] then
-        lists[scroll]=true
-        ScrollUtil.AddInitializedFrameCallback(scroll,function(_,row,node)
-            UpdateRow(row,node)
+local function RefreshRows()
+    queued=false
+    if not E.Enabled("crafting") or InCombatLockdown() then return end
+    if not list then
+        local page=ProfessionsFrame and ProfessionsFrame.CraftingPage
+        if not page or not page.RecipeList or not page.RecipeList.ScrollBox then return end
+        list=page.RecipeList
+        ScrollUtil.AddInitializedFrameCallback(list.ScrollBox,function(_,row,node)
+            if list:IsVisible() then UpdateRow(row,node) end
         end,list,false)
-        ScrollUtil.AddReleasedFrameCallback(scroll,function(_,row)
-            Clear(row)
-        end,list)
-        list:HookScript("OnShow",function()
-            cache={}
-            scroll:ForEachFrame(function(row) UpdateRow(row) end)
-        end)
+        ScrollUtil.AddReleasedFrameCallback(list.ScrollBox,function(_,row) Clear(row) end,list)
+        list:HookScript("OnShow",RefreshRows)
     end
-    if list:IsVisible() then scroll:ForEachFrame(function(row) UpdateRow(row) end) end
+    if list:IsVisible() then list.ScrollBox:ForEachFrame(UpdateRow) end
 end
 function ns.craftingRefresh()
-    cache={}
+    estimates={}
     if not E.Enabled("crafting") then
+        recipes={}
         for row in pairs(rows) do Clear(row) end
-        return
+    elseif ProfessionsFrame and ProfessionsFrame:IsVisible() then
+        RefreshRows()
     end
-    Attach()
 end
--- Recipe rows are initialized/released by the native ScrollBox; no polling.
-local queued=false
-function ns.craftingEvent(name,addon)
-    if name=="ADDON_LOADED" and addon~="Blizzard_Professions" then return end
-    if not E.Enabled("crafting") or queued then return end
-    queued=true
-    C_Timer.After(0,function()
-        queued=false
-        if name=="TRADE_SKILL_SHOW" or name=="TRADE_SKILL_LIST_UPDATE" then cache={} end
-        Attach()
-    end)
+function ns.craftingEvent(name)
+    if name=="TRADE_SKILL_CLOSE" then
+        recipes,estimates={},{}
+    elseif E.Enabled("crafting") and not queued and (name=="TRADE_SKILL_SHOW"
+        or (ProfessionsFrame and ProfessionsFrame:IsVisible())) then
+        queued=true
+        C_Timer.After(0,RefreshRows)
+    end
 end

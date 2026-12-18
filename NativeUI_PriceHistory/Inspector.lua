@@ -62,11 +62,9 @@ local function PriceChart(view)
     view.status:SetText(E.PriceStatus())
     local plot = view.plot
     local points, start, finish = E.History(view.itemID, plot.days == 1, plot.days)
-    -- Plot daily lows at the middle of their UTC bucket.
-    for i, sample in ipairs(points) do
-        points[i] = {at=sample[1] + (plot.days == 1 and 0 or 43200), price=sample[2]}
+    if plot.samples ~= points or plot.start ~= start then
+        plot:Draw({{key="price", label="Market Price", color=E.colors.gold, points=points}}, start, finish)
     end
-    plot:Draw({{key="price", label="Market Price", color=E.colors.gold, points=points}}, start, finish)
 end
 
 local function ShowItem(view, id, entry)
@@ -122,7 +120,7 @@ function ns.open(value)
             local _, link = GameTooltip:GetItem()
             value = link
             if not value then
-                local data = GameTooltip:GetTooltipData()
+                local data = GameTooltip:GetPrimaryTooltipData()
                 if E.Table(data) and data.type == Enum.TooltipDataType.Item then value = data.id end
             end
         end
@@ -135,25 +133,32 @@ function ns.open(value)
     if not frame then
         frame = E.Panel("NativeUIItemInspectorFrame", "Item Inspector", "inspector")
         inspector = E.Inspector(frame, E.DefaultDays())
+        frame:SetScript("OnEvent", function(self, event, item, success)
+            if issecretvalue(item) or item ~= inspector.itemID then return end
+            self:UnregisterEvent(event)
+            if success and self:IsVisible() then
+                local name, icon = E.ItemInfo(item)
+                self:SetTitle(name)
+                self:SetPortraitToAsset(icon)
+            end
+        end)
+        frame:HookScript("OnHide", function(self) self:UnregisterEvent("ITEM_DATA_LOAD_RESULT") end)
     end
     frame:Show()
     frame:Raise()
     inspector:ShowItem(id)
-    if not C_Item.IsItemDataCachedByID(id) then C_Item.RequestLoadItemDataByID(id) end
+    if C_Item.IsItemDataCachedByID(id) then
+        frame:UnregisterEvent("ITEM_DATA_LOAD_RESULT")
+    else
+        frame:RegisterEvent("ITEM_DATA_LOAD_RESULT")
+        C_Item.RequestLoadItemDataByID(id)
+    end
 end
 
 function ns.inspectorRefresh(days)
     if not inspector then return end
     if days then inspector.plot.days = days end
     if inspector:IsVisible() then inspector:ShowItem(inspector.itemID) end
-end
-
-function ns.inspectorItemLoaded(id)
-    if inspector and inspector:IsVisible() and id == inspector.itemID then
-        local name, icon = E.ItemInfo(id)
-        frame:SetTitle(name)
-        frame:SetPortraitToAsset(icon)
-    end
 end
 
 function ns.updateInventory()

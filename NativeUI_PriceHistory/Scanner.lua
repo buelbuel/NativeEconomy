@@ -8,7 +8,7 @@ local cities={
     Alliance={[84]=true,[87]=true,[89]=true,[1453]=true,[1455]=true,[1457]=true}
 }
 -- Keep neutral houses out of the faction database. Only known faction
--- capital maps are enabled in this first scanner version.
+-- capital maps are enabled.
 local function AtFactionHouse()
     local faction=UnitFactionGroup("player")
     local allowed=cities[faction]
@@ -24,7 +24,8 @@ local function AtFactionHouse()
 end
 local marketCache
 function E.Market()
-    if marketCache then return marketCache end
+    if marketCache~=nil then return marketCache or nil end
+    marketCache=false
     local faction=UnitFactionGroup("player")
     if not cities[faction] then return end
     local regionID=GetCurrentRegion and GetCurrentRegion()
@@ -54,78 +55,107 @@ function E.Market()
         end
     end
 end
-function E.Online()
-    local d=ns.data
-    if d and d.version==1 and d.market==E.Market() then return d end
+-- Only the newest scan and the open UTC day need mutable, direct lookups.
+-- Older observations use small sparse blocks of ",offset:copper,..." so
+-- reading one item never decodes the rest of the market.
+local function ArchivePrice(sample,id,key,needle)
+    if sample.prices then return sample.prices[id] end
+    local block=sample.blocks[key]
+    if not block then return end
+    local _,pos=block:find(needle,1,true)
+    if pos then return tonumber(block:sub(pos+1,block:find(",",pos+1,true)-1)) end
 end
-local function DB()
-    local root=NativeUIPriceEconomyDB
-    if not root then return end
+
+local prices,updated,source,online,scans
+local charts,chartCount={},0
+function E.ResolvePrices()
     local market=E.Market()
-    if not market then return end
-    root.localScans=root.localScans or {}
-    root.localScans[market]=root.localScans[market] or {hours={},days={}}
-    return root.localScans[market]
-end
-function E.LocalSnapshot()
-    local db=DB()
-    return db and db.hours[#db.hours]
-end
-function E.Latest()
-    local localData,online=E.LocalSnapshot(),E.Online()
-    if localData and (not online or localData.at>=online.updated) then
-        return localData.prices,localData.at,"AH scan"
+    local root=NativeUIPriceEconomyDB
+    scans=market and root.localScans and root.localScans[market]
+    online=ns.data and ns.data.version==1 and ns.data.market==market and ns.data or nil
+    local latest=scans and scans.hours[#scans.hours]
+    local previous=prices
+    if latest and (not online or latest.at>=online.updated) then
+        prices,updated,source=latest.prices,latest.at,"AH scan"
+        -- The companion can only change on reload. Retain its encoded
+        -- series, but release the superseded in-memory unit-price map.
+        if online then online.current=nil end
+    elseif online then
+        prices,updated,source=online.current,online.updated,"Umbral Market"
+    else
+        prices,updated,source=nil,nil,nil
     end
-    if online then return online.current,online.updated,"Umbral Market" end
+    charts,chartCount={},0
+    return previous~=prices
 end
-function E.HasPrices()
-    local prices=E.Latest()
-    return prices~=nil
+function E.Latest() return prices,updated,source end
+function E.HasPrices() return prices~=nil end
+function E.Price(id)
+    if not prices or not E.Number(id) then return end
+    local p=prices[id]
+    if E.Number(p) and p>0 then return p end
 end
+
+local function Earlier(a,b) return a.at<b.at end
 function E.History(id,hourly,days)
     local now=time()
-    local start=hourly and now-86400 or math.floor(now/86400)*86400-(days-1)*86400
-    local finish=hourly and now or math.floor(now/86400)*86400+86400
-    local points={}
-    local function add(stamp,price)
-        if not E.Number(stamp) or stamp<start or stamp>finish or (not hourly and stamp==finish) then return end
-        price=E.Number(price) and price>0 and price or false
-        if hourly then points[stamp]=price
-        else
-            local old=points[stamp]
-            if price then points[stamp]=old and math.min(old,price) or price
-            elseif old==nil then points[stamp]=false end
-        end
+    local day=math.floor(now/86400)*86400
+    local start=hourly and now-86400 or day-(days-1)*86400
+    local finish=hourly and now or day+86400
+    local key=id*100+(hourly and 1 or days)
+    local cached=charts[key]
+    if cached and cached.day==day and (not hourly or start<=cached.first and start>=cached.start and now<cached.nextStamp) then
+        return cached.points,start,finish
     end
-    local online=E.Online()
+    local values={}
+    local nextStamp=math.huge
     if online then
         local stamps=hourly and online.hours or online.days
-        local values=hourly and online.hourly[id] or (not hourly and online.daily[id])
-        if values then
-            local n=0
-            for v in values:gmatch("[^,]+") do n=n+1;add(stamps[n],tonumber(v)) end
+        local encoded=(hourly and online.hourly or online.daily)[id]
+        if encoded then
+            local i=0
+            for value in encoded:gmatch("[^,]+") do
+                i=i+1
+                local stamp=stamps[i]
+                if stamp>=start and stamp<=finish and (hourly or stamp<finish) then
+                    local p=tonumber(value)
+                    values[stamp]=p and p>0 and p or false
+                elseif stamp>finish then nextStamp=math.min(nextStamp,stamp) end
+            end
         end
     end
-    local db=DB()
-    if db then
-        for _,sample in ipairs(hourly and db.hours or db.days) do
-            add(sample.at,sample.prices[id])
+    if scans then
+        local key,needle=math.floor(id/64),","..(id%64)..":"
+        for _,sample in ipairs(hourly and scans.hours or scans.days) do
+            local stamp=sample.at
+            if stamp>=start and stamp<=finish and (hourly or stamp<finish) then
+                local p=ArchivePrice(sample,id,key,needle)
+                local old=values[stamp]
+                if p and p>0 then values[stamp]=not hourly and old and math.min(old,p) or p
+                elseif hourly or old==nil then values[stamp]=false end
+            elseif stamp>finish then nextStamp=math.min(nextStamp,stamp) end
         end
     end
-    local result={}
-    for stamp,price in pairs(points) do result[#result+1]={stamp,price} end
-    table.sort(result,function(a,b)return a[1]<b[1] end)
-    return result,start,finish
+    local points={}
+    for stamp,price in pairs(values) do
+        points[#points+1]={at=hourly and stamp or stamp+43200,price=price}
+    end
+    table.sort(points,Earlier)
+    if chartCount>=16 then charts,chartCount={},0 end
+    if not charts[key] then chartCount=chartCount+1 end
+    charts[key]={day=day,start=start,nextStamp=nextStamp,first=points[1] and points[1].at or finish,points=points}
+    return points,start,finish
 end
 local function Notify()
-    if ns.scanStatusChanged then ns.scanStatusChanged() end
+    ns.scanStatusChanged()
 end
 local function Finish(reason)
+    if request and request.timeout then request.timeout:Cancel() end
     request=nil;job=nil;message=reason
     Notify()
 end
 function E.ScanState()
-    if job then return false,"Scanning…",string.format("%d / %d auctions",job.index,job.total) end
+    if job then return false,"Scanning…",string.format("%d / %d auctions",job.index,job.total),true end
     if request then return false,"Requesting…","Waiting for auction house" end
     if InCombatLockdown() then return false,"Scan AH","Unavailable in combat" end
     if not AH or not AH.ReplicateItems or not AH.GetReplicateItemInfo or not AH.GetNumReplicateItems then return false,"Scan AH","Full scan API unavailable" end
@@ -133,95 +163,150 @@ function E.ScanState()
     if not AtFactionHouse() or not E.Market() then return false,"Scan AH","Faction capital / known market required" end
     local db=NativeUIPriceEconomyDB
     local remaining=math.max(0,(db and db.lastScanAttempt or 0)+cooldown-time())
-    if remaining>0 then return false,string.format("Scan in %d:%02d",math.floor(remaining/60),remaining%60),message end
+    if remaining>0 then return false,string.format("Scan in %d:%02d",math.floor(remaining/60),remaining%60),message,true end
     return true,"Scan AH",message
 end
 function E.StartScan()
     local allowed=E.ScanState()
     if not allowed then return end
-    local market=E.Market()
-    request={market=market,at=time()}
+    request={market=E.Market()}
     local token=request
     NativeUIPriceEconomyDB.lastScanAttempt=time()
     message=nil
     Notify()
     local ok,err=pcall(AH.ReplicateItems)
     if not ok then Finish("Scan request failed: "..tostring(err));return end
-    C_Timer.After(45,function()
+    if request~=token then return end
+    request.timeout=C_Timer.NewTimer(45,function()
         if request==token then Finish("No scan response; server may be throttling") end
     end)
 end
-local function Commit(j)
-    local db=DB()
-    if not db or E.Market()~=j.market then Finish("Market changed; scan discarded");return end
-    local at=j.at
-    local hours={}
-    for _,sample in ipairs(db.hours) do
-        if sample.at>=at-86400 and sample.at<at then hours[#hours+1]=sample end
+-- Stage closed samples and today's lows without editing published data.
+-- This also packs pre-existing raw history, only during a requested scan.
+local function Prepare(j)
+    local day=math.floor(j.at/86400)*86400
+    j.hours,j.days,j.work={},{},{}
+    local function Keep(list,sample)
+        if sample.prices then
+            local archived={at=sample.at,blocks={}}
+            j.work[#j.work+1]={input=sample.prices,blocks=archived.blocks}
+            sample=archived
+        end
+        list[#list+1]=sample
     end
-    hours[#hours+1]={at=at,prices=j.prices}
-    while #hours>97 do table.remove(hours,1) end
-    db.hours=hours
-    local day=math.floor(at/86400)*86400
-    local days={}
-    local current
-    for _,sample in ipairs(db.days) do
-        if sample.at>=day-89*86400 and sample.at<=day then
-            days[#days+1]=sample
-            if sample.at==day then current=sample end
+    local lows={}
+    if scans then
+        for _,sample in ipairs(scans.hours) do
+            if sample.at>=j.at-86400 and sample.at<j.at then Keep(j.hours,sample) end
+        end
+        for _,sample in ipairs(scans.days) do
+            if sample.at==day then
+                j.work[#j.work+1]={input=sample.prices,lows=lows}
+            elseif sample.at>=day-89*86400 and sample.at<day then Keep(j.days,sample) end
         end
     end
-    if not current then current={at=day,prices={}};days[#days+1]=current end
-    for id,price in pairs(j.prices) do
-        local old=current.prices[id]
-        if not old or price<old then current.prices[id]=price end
-    end
-    db.days=days
-    Finish(string.format("Scanned %d auctions / %d items",j.total,j.items))
-    if ns.pricesChanged then ns.pricesChanged() end
+    j.hours[#j.hours+1]={at=j.at,prices=j.prices}
+    j.days[#j.days+1]={at=day,prices=lows}
+    j.work[#j.work+1]={input=j.prices,lows=lows}
 end
+
+local function Store(work,id,p)
+    if work.blocks then
+        local key=math.floor(id/64)
+        if work.blocks[key] then return end
+        -- One reusable buffer avoids interning a growing prefix per item.
+        local parts=work.parts or {","}
+        work.parts=parts
+        local n,base=1,key*64
+        for offset=0,63 do
+            local value=work.input[base+offset]
+            if value then
+                parts[n+1],parts[n+2],parts[n+3],parts[n+4]=offset,":",value,","
+                n=n+4
+            end
+        end
+        work.blocks[key]=table.concat(parts,"",1,n)
+    else
+        local old=work.lows[id]
+        if not old or p<old then work.lows[id]=p end
+    end
+end
+
+local function Commit(j)
+    local root=NativeUIPriceEconomyDB
+    root.localScans=root.localScans or {}
+    local db=scans or {}
+    db.hours,db.days=j.hours,j.days
+    root.localScans[j.market]=db
+    local changed=E.ResolvePrices()
+    Finish(string.format("Scanned %d auctions / %d items",j.total,j.items))
+    ns.pricesChanged(changed)
+end
+
+local RunBatch
 local function Process(j)
-    if job~=j then return end
+    local deadline=debugprofilestop()+1.5
     if InCombatLockdown() or not AuctionHouseFrame or not AuctionHouseFrame:IsShown()
         or E.Market()~=j.market or AH.GetNumReplicateItems()~=j.total then
         Finish("Scan interrupted; previous prices kept");return
     end
-    local begin=debugprofilestop()
+    -- Limit both native calls and elapsed time. Packing and merging daily
+    -- lows share the same deadline, including on the last auction batch.
     for _=1,350 do
-        if j.index>=j.total then
-            if j.bad>0 or j.items==0 then Finish("Incomplete scan; previous prices kept")
-            else Commit(j) end
-            return
-        end
+        if j.index>=j.total then break end
         local _,_,count,_,_,_,_,_,_,buyout,_,_,_,_,_,_,id=AH.GetReplicateItemInfo(j.index)
         if E.Number(buyout) and buyout==0 then
-            -- Bid-only listing, no usable buyout.
+            -- Bid-only listing.
         elseif E.Number(count) and count>0 and E.Number(buyout) and buyout>0 and E.Number(id) and id>0 then
             local price=math.max(1,math.floor(buyout/count+0.5))
             local old=j.prices[id]
             if not old then j.items=j.items+1 end
             if not old or price<old then j.prices[id]=price end
-        else j.bad=j.bad+1 end
+        else
+            Finish("Incomplete scan; previous prices kept");return
+        end
         j.index=j.index+1
-        if debugprofilestop()-begin>=3 then break end
+        if debugprofilestop()>=deadline then break end
     end
-    C_Timer.After(0,function()
-        local ok,err=pcall(Process,j)
-        if not ok and job==j then Finish("Scan error: "..tostring(err)) end
-    end)
+    if j.index==j.total and debugprofilestop()<deadline then
+        if j.items==0 then Finish("Incomplete scan; previous prices kept");return end
+        if not j.work then Prepare(j) end
+        while debugprofilestop()<deadline do
+            local work=j.work[#j.work]
+            if not work then Commit(j);return end
+            for _=1,32 do
+                local id,p=next(work.input,work.key)
+                if not id then j.work[#j.work]=nil;break end
+                Store(work,id,p)
+                work.key=id
+            end
+        end
+    end
+    C_Timer.After(0,RunBatch)
+end
+RunBatch=function()
+    if not job then return end
+    local ok,err=pcall(Process,job)
+    if not ok then
+        if job then Finish("Scan error: "..tostring(err)) else geterrorhandler()(err) end
+    end
 end
 function ns.scanEvent(name)
     if name=="REPLICATE_ITEM_LIST_UPDATE" and request then
         if not AtFactionHouse() or E.Market()~=request.market then Finish("Market changed; scan discarded");return end
         local count=AH.GetNumReplicateItems()
         if not E.Number(count) or count<=0 then Finish("Empty scan; previous prices kept");return end
-        local j={market=request.market,at=time(),total=count,index=0,bad=0,items=0,prices={}}
-        request=nil;job=j;Notify()
-        local ok,err=pcall(Process,j)
-        if not ok then Finish("Scan error: "..tostring(err)) end
-    elseif name=="REPLICATE_ITEM_LIST_UPDATE" and job then
-        Finish("Scan results replaced; previous prices kept")
+        if request.timeout then request.timeout:Cancel() end
+        job={market=request.market,at=time(),total=count,index=0,items=0,prices={}}
+        request=nil
+        Notify()
+        RunBatch()
+    elseif name=="REPLICATE_ITEM_LIST_UPDATE" then
+        if job then Finish("Scan results replaced; previous prices kept") end
     elseif (name=="AUCTION_HOUSE_CLOSED" or name=="PLAYER_REGEN_DISABLED") and (job or request) then
         Finish("Scan interrupted; previous prices kept")
+    elseif name=="AUCTION_HOUSE_SHOW" then
+        -- Wait for the native window's visibility to settle.
+        C_Timer.After(0,Notify)
     else Notify() end
 end

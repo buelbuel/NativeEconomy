@@ -14,6 +14,51 @@ local function HideHover(plot)
     if GameTooltip:GetOwner() == plot then GameTooltip:Hide() end
 end
 
+-- Points are chronological. Search original observations, never the subset
+-- used to draw a long wealth series.
+local function LowerBound(points, stamp, first, last)
+    local lo, hi = first, last + 1
+    while lo < hi do
+        local mid = math.floor((lo+hi)/2)
+        if points[mid].at < stamp then lo = mid+1 else hi = mid end
+    end
+    return lo
+end
+
+local function Nearest(points, stamp, first, last)
+    local i = LowerBound(points, stamp, first, last)
+    if i > last or (i > first and stamp-points[i-1].at <= points[i].at-stamp) then i = i-1 end
+    return points[i]
+end
+
+-- Keep actual first, low, high and last observations in chronological
+-- order per time column. No synthetic averages, no per-column tables.
+local function Sample(points, first, last, key, market, start, step, out)
+    wipe(out)
+    local i = first
+    while i <= last do
+        local edge = start + (math.floor((points[i].at-start)/step)+1)*step
+        local a, low, high, b
+        repeat
+            local p = points[i]
+            local v = p[key]
+            if v and (key == "gold" or p.market == market) then
+                a, b = a or p, p
+                if not low or v < low[key] then low = p end
+                if not high or v > high[key] then high = p end
+            end
+            i = i+1
+        until i > last or points[i].at >= edge
+        if a then
+            if high.at < low.at then low, high = high, low end
+            out[#out+1] = a
+            if low ~= a and low ~= b then out[#out+1] = low end
+            if high ~= low and high ~= a and high ~= b then out[#out+1] = high end
+            if b ~= a then out[#out+1] = b end
+        end
+    end
+end
+
 local function Hover(plot, elapsed)
     plot.elapsed = plot.elapsed + elapsed
     if plot.elapsed < 1/30 then return end
@@ -24,16 +69,12 @@ local function Hover(plot, elapsed)
     if x == plot.mouseX and GameTooltip:GetOwner() == plot then return end
     plot.mouseX = x
     local stamp = plot.start + x/w * plot.span
-    local best, distance
-    for _, series in ipairs(plot.series) do
-        for _, p in ipairs(series.points) do
-            local d = math.abs(p.at - stamp)
-            if not distance or d < distance then best, distance = p, d end
-        end
-    end
+    local best = Nearest(plot.samples, stamp, plot.first, plot.last)
     -- Never snap across an unobserved hour or UTC day.
-    if plot.market and distance > (plot.days == 1 and 1800 or 43200) then best = nil end
-    if best and best == plot.lastSample and GameTooltip:GetOwner() == plot then return end
+    if plot.market and math.abs(best.at-stamp) > (plot.days == 1 and 1800 or 43200) then best = nil end
+    local interval = math.floor(stamp / (plot.days == 1 and 60 or 86400))
+    if best == plot.lastSample and (best or interval == plot.interval) and GameTooltip:GetOwner() == plot then return end
+    plot.interval = interval
     plot.lastSample = best
     local sx = best and (best.at - plot.start) / plot.span * w or x
     plot.cross:ClearAllPoints()
@@ -46,7 +87,7 @@ local function Hover(plot, elapsed)
     for i, series in ipairs(plot.series) do
         local marker = plot.markers[i]
         local value = best and best[series.key]
-        if E.Number(value) then
+        if E.Number(value) and (series.key ~= "net" or best.market == plot.wealthMarket) then
             local sy = (value - plot.low) / plot.range * h
             marker:ClearAllPoints()
             marker:SetPoint("CENTER", plot, "BOTTOMLEFT", sx, sy)
@@ -58,7 +99,7 @@ local function Hover(plot, elapsed)
             if plot.market then GameTooltip:AddLine(best and "No listings" or "No sample", unpack(E.colors.missing)) end
         end
     end
-    if best and best.partial and best.net then
+    if best and best.partial and best.net and best.market == plot.wealthMarket then
         local reason = best.reason
         GameTooltip:AddLine(type(reason) == "string" and reason ~= "" and reason or "Historical estimate: reason not recorded.", 0.75,0.75,0.75,true)
     end
@@ -84,12 +125,27 @@ local function Axis(low, high)
     return base, tick, math.max(3, math.ceil((high-base)/tick))
 end
 
-local function Draw(plot, series, start, finish, wealthStep)
+local function Draw(plot, series, start, finish, wealthStep, history, market)
+    if not plot:IsVisible() then return end
+    plot.samples = history or series[1].points
+    plot.first, plot.last = 1, #plot.samples
+    if history then
+        plot.wealthMarket = market
+        plot.first = LowerBound(history, start, 1, #history)
+        plot.last = LowerBound(history, finish+1, plot.first, #history)-1
+        local columns = math.max(1, math.floor(plot:GetWidth()/4))
+        local step = math.max(1, math.ceil((finish-start)/columns))
+        for _, s in ipairs(series) do
+            Sample(history, plot.first, plot.last, s.key, market, start, step, s.points)
+        end
+    end
     HideHover(plot)
     plot.series = nil
-    for _, list in ipairs({plot.lines, plot.dots, plot.grid, plot.ylabels, plot.xlabels}) do
-        for _, region in ipairs(list) do region:Hide() end
-    end
+    for i=1,plot.dotCount do plot.dots[i]:Hide() end
+    for i=1,plot.lineCount do plot.lines[i]:Hide() end
+    plot.dotCount, plot.lineCount = 0, 0
+    for i, label in ipairs(plot.ylabels) do label:Hide(); plot.grid[i]:Hide() end
+    for _, label in ipairs(plot.xlabels) do label:Hide() end
     for days, button in pairs(plot.buttons) do button:SetEnabled(days ~= plot.days) end
     local low, high
     for _, s in ipairs(series) do
@@ -163,19 +219,25 @@ local function Draw(plot, series, start, finish, wealthStep)
                 local y = (value - base) / plot.range * h
                 local partial = s.key == "net" and p.partial
                 dots = dots+1
-                local dot = plot.dots[dots] or plot:CreateTexture(nil, "OVERLAY")
-                plot.dots[dots] = dot
-                dot:SetSize(3,3)
+                local dot = plot.dots[dots]
+                if not dot then
+                    dot = plot:CreateTexture(nil, "OVERLAY")
+                    plot.dots[dots] = dot
+                    dot:SetSize(3,3)
+                end
                 dot:SetColorTexture(r,g,b,partial and 0.65 or 1)
                 dot:SetPoint("CENTER", plot, "BOTTOMLEFT", x, y)
                 dot:Show()
                 if prev and (wealthStep or p.at-prev <= (plot.days == 1 and 5400 or 86400)) then
                     lines = lines+1
-                    local line = plot.lines[lines] or plot:CreateLine(nil, "ARTWORK")
-                    plot.lines[lines] = line
+                    local line = plot.lines[lines]
+                    if not line then
+                        line = plot:CreateLine(nil, "ARTWORK")
+                        plot.lines[lines] = line
+                        line:SetThickness(1.5)
+                    end
                     local gap = wealthStep and p.at-prev > wealthStep*2.5
                     line:SetColorTexture(r,g,b,gap and 0.45 or partial and 0.75 or 0.95)
-                    line:SetThickness(1.5)
                     line:SetStartPoint("BOTTOMLEFT", plot, px, py)
                     line:SetEndPoint("BOTTOMLEFT", plot, x, y)
                     line:Show()
@@ -186,6 +248,7 @@ local function Draw(plot, series, start, finish, wealthStep)
             end
         end
     end
+    plot.dotCount, plot.lineCount = dots, lines
     plot.series = series
     if plot:IsVisible() and plot:IsMouseMotionFocus() then StartHover(plot) end
 end
@@ -196,6 +259,7 @@ function E.Chart(parent, days, onPeriod)
     plot:SetPoint("BOTTOMRIGHT", -20, 98)
     plot:SetFrameLevel(parent:GetFrameLevel()+2)
     plot.Draw, plot.days = Draw, days
+    plot.dotCount, plot.lineCount = 0, 0
     plot.buttons, plot.lines, plot.dots, plot.markers = {}, {}, {}, {}
     plot.grid, plot.ylabels, plot.xlabels = {}, {}, {}
     for i, period in ipairs(E.periods) do
