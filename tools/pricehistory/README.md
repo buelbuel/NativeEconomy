@@ -14,4 +14,4 @@ Windows x64 portable build from Linux/macOS:
 GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o NativeUI-PriceHistory.exe .
 ```
 
-No arguments: discover installed addon folder, use EU / Normal / Horde and refresh every hour. Optional flags: `-addon`, `-region`, `-ruleset`, `-faction`, `-watch`. Explicit flags without `-watch` perform a single sync. Use `-help` for details. Keep generated data out of git. Data by [Umbral Market](https://umbralmarket.com/forever).
+No arguments: discover installed addon folder, use EU / Normal / Horde and refresh every hour. Press Enter to request an update or restore cached data during the persistent one-hour provider cooldown. Optional flags: `-addon`, `-region`, `-ruleset`, `-faction`, `-watch`. Explicit flags without `-watch` perform a single sync. Use `-help` for details. Keep generated data out of git. Data by [Umbral Market](https://umbralmarket.com/forever).
