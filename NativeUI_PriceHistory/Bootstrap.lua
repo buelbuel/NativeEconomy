@@ -1,5 +1,5 @@
 local _, ns = ...
-local revision = "preview 4"
+local revision = "preview 5"
 local lastClick = "none"
 
 local function Open(value)
@@ -20,6 +20,9 @@ SlashCmdList.NATIVEUIPRICEHISTORY = function(msg)
         print("NativeUI Price History | "..revision.." | chart: "..type(ns.open)..
             " | data: "..(type(ns.data) == "table" and "loaded" or "missing")..
             " | last click: "..lastClick)
+        if type(ns.data) == "table" then
+            print("NativeUI Price History | "..tostring(ns.data.market).." | snapshot: "..tostring(ns.data.updated and date("%d.%m %H:%M", ns.data.updated) or "unknown"))
+        end
         return
     end
     Open(msg ~= "" and msg or nil)
@@ -40,14 +43,45 @@ local function RowItemID(row)
     if Plain(id) and type(id) == "number" and id > 0 then return id end
 end
 
+local function MouseFoci()
+    local foci = GetMouseFoci and GetMouseFoci()
+    if not foci and GetMouseFocus then foci = {GetMouseFocus()} end
+    return foci or {}
+end
+
+local function HoveredBagItem()
+    for _, focus in ipairs(MouseFoci()) do
+        local node = focus
+        for i = 1, 24 do
+            if not node then break end
+            if node.GetBagID and node.GetSlotAndBagID and node.GetID then
+                local bag, slot = node:GetBagID(), node:GetID()
+                if not Plain(bag) or not Plain(slot) or type(bag) ~= "number"
+                    or type(slot) ~= "number" or slot < 1 then return end
+                local info = C_Container.GetContainerItemInfo(bag, slot)
+                if type(info) ~= "table" or (issecrettable and issecrettable(info)) then return end
+                if not Plain(info.itemID) or not info.itemID then return end
+                -- Observe safe modified clicks only. Never change a bag button's
+                -- protected scripts or accidentally advertise loot/use as a chart-only action.
+                if not IsModifiedClick() or not Plain(info.hasLoot) or info.hasLoot
+                    or (MerchantFrame and MerchantFrame:IsShown())
+                    or (CursorHasItem and CursorHasItem())
+                    or IsModifiedClick("EXPANDITEM") or IsModifiedClick("SPLITSTACK") then
+                    return nil, "bag click reserved by Blizzard; use the optional price-history keybinding"
+                end
+                return info.itemID
+            end
+            node = node.GetParent and node:GetParent()
+        end
+    end
+end
+
 local function HoveredAuctionItem()
     local ah = AuctionHouseFrame
     if not ah or not ah:IsShown() then return end
     local inside = false
     -- Read the actual mouse focus at click time, including cells/icons.
-    local foci = GetMouseFoci and GetMouseFoci()
-    if not foci and GetMouseFocus then foci = {GetMouseFocus()} end
-    for _, focus in ipairs(foci or {}) do
+    for _, focus in ipairs(MouseFoci()) do
         local node = focus
         local candidate
         for i = 1, 24 do
@@ -95,20 +129,23 @@ end
 listener:SetScript("OnEvent", function(self, event, button)
     if event == "PLAYER_LOGIN" then
         self:UnregisterEvent(event)
-        print("NativeUI Price History | "..revision.." | chart: "..(type(ns.open) == "function" and "ready" or "FAILED").." | Alt + Right Click in AH.")
+        print("NativeUI Price History | "..revision.." | chart: "..(type(ns.open) == "function" and "ready" or "FAILED").." | Alt + Right Click in AH or bags.")
         return
     end
-    if button ~= "RightButton" or not IsAltKeyDown() or InCombatLockdown() then return end
-    if not AuctionHouseFrame or not AuctionHouseFrame:IsShown() then return end
-    local success, item = pcall(HoveredAuctionItem)
+    if button ~= "RightButton" or not IsAltKeyDown() or IsControlKeyDown() or IsShiftKeyDown() or InCombatLockdown() then return end
+    local success, item, reason = pcall(function()
+        local bagItem, bagReason = HoveredBagItem()
+        if bagItem or bagReason then return bagItem, bagReason end
+        return HoveredAuctionItem()
+    end)
     if not success then
         lastClick = "error: "..tostring(item)
         print("NativeUI Price History | "..lastClick)
         return
     end
     if not item then
-        lastClick = "no auction item under mouse"
-        print("NativeUI Price History | "..lastClick)
+        lastClick = reason or "no supported item under mouse"
+        if reason then print("NativeUI Price History | "..lastClick) end
         return
     end
     lastClick = tostring(item)
