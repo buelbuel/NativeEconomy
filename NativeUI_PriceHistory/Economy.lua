@@ -90,10 +90,20 @@ function E.StyleWindow(f)
 end
 
 -- The same native portrait and metal border templates as Combined Backpack.
-function E.Inset(parent)
-    local f=CreateFrame("Frame",nil,parent,"InsetFrameTemplate")
-    f:EnableMouse(false)
-    return f
+function E.StyleChart(plot)
+    -- Use the window's native background directly. No marble, black inset,
+    -- extra border or separate texture behind the chart.
+    plot:SetFrameLevel(plot:GetParent():GetFrameLevel()+2)
+end
+function E.AxisMoney(v)
+    if not E.Number(v) then return "—" end
+    v=math.floor(v+0.5)
+    local g,s,c=math.floor(v/10000),math.floor(v/100)%100,v%100
+    local out={}
+    if g>0 then out[#out+1]=g.."|TInterface\\MoneyFrame\\UI-GoldIcon:0:0:2:0|t" end
+    if s>0 then out[#out+1]=s.."|TInterface\\MoneyFrame\\UI-SilverIcon:0:0:2:0|t" end
+    if c>0 or #out==0 then out[#out+1]=c.."|TInterface\\MoneyFrame\\UI-CopperIcon:0:0:2:0|t" end
+    return table.concat(out," ")
 end
 
 local function AddPrices(tooltip,data)
