@@ -13,20 +13,8 @@ BINDING_NAME_NATIVEUI_PRICEHISTORY_OPEN = "NativeUI: Show hovered item's price h
 
 local periods = {{"24h", 86400, true}, {"7d", 604800}, {"30d", 2592000}, {"90d", 7776000}}
 local index, itemID, frame = 2
-local function Money(copper)
-    if copper >= 10000 then return string.format("%.2fg", copper / 10000) end
-    if copper >= 100 then return string.format("%.2fs", copper / 100) end
-    return tostring(math.floor(copper)).."c"
-end
-
-local function ExactMoney(copper)
-    local g = math.floor(copper / 10000)
-    local silver = math.floor(copper / 100) % 100
-    local c = copper % 100
-    if g > 0 then return string.format("%dg %02ds %02dc", g, silver, c) end
-    if silver > 0 then return string.format("%ds %02dc", silver, c) end
-    return tostring(c).."c"
-end
+local Money = ns.economy.Money
+local ExactMoney = Money
 
 local function HideHover(plot)
     plot:SetScript("OnUpdate", nil)
@@ -102,7 +90,7 @@ local function InitHover(plot, parent)
     plot.marker:SetColorTexture(1,0.85,0.4,1)
     plot.marker:SetSize(7,7)
     plot.hover = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    plot.hover:SetPoint("TOPLEFT", plot, "BOTTOMLEFT", -58, -27)
+    plot.hover:SetPoint("TOPLEFT", plot, "BOTTOMLEFT", -92, -27)
     plot.hover:SetWidth(440)
     plot.hover:SetJustifyH("LEFT")
     plot:SetScript("OnEnter", function(self)
@@ -131,7 +119,7 @@ end
 
 local function CreateWindow()
     local f = CreateFrame("Frame", "NativeUIPriceHistoryFrame", UIParent, "BackdropTemplate")
-    f:SetSize(480, 386)
+    f:SetSize(540, 386)
     f:SetPoint("CENTER")
     f:SetFrameStrata("FULLSCREEN_DIALOG")
     f:SetClampedToScreen(true)
@@ -143,13 +131,14 @@ local function CreateWindow()
     f:SetBackdrop({bgFile="Interface\\DialogFrame\\UI-DialogBox-Background",
         edgeFile="Interface\\DialogFrame\\UI-DialogBox-Border", edgeSize=24,
         insets={left=6,right=6,top=6,bottom=6}})
-    f:SetBackdropColor(0.06,0.06,0.06,0.98)
+    f:SetBackdropColor(0.06,0.06,0.06,1)
+    ns.economy.StyleWindow(f)
     local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
     close:SetPoint("TOPRIGHT", -5, -5)
     close:SetScript("OnClick", function() f:Hide() end)
     tinsert(UISpecialFrames, f:GetName())
     f.title = Label(f, "GameFontNormalLarge", "TOPLEFT", f, "TOPLEFT", 18, -18)
-    f.title:SetWidth(330)
+    f.title:SetWidth(380)
     local wealth = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
     wealth:SetSize(80, 22)
     wealth:SetPoint("TOPRIGHT", -36, -12)
@@ -157,7 +146,7 @@ local function CreateWindow()
     wealth:SetScript("OnClick", function() if ns.openWealth then ns.openWealth() end end)
     f.title:SetJustifyH("LEFT")
     f.subtitle = Label(f, "GameFontHighlightSmall", "TOPLEFT", f.title, "BOTTOMLEFT", 0, -8)
-    f.subtitle:SetWidth(440)
+    f.subtitle:SetWidth(500)
     f.subtitle:SetJustifyH("LEFT")
     f.buttons = {}
     for i, p in ipairs(periods) do
@@ -192,7 +181,7 @@ local function CreateWindow()
     end)
     refresh:SetScript("OnLeave", function() GameTooltip:Hide() end)
     local plot = CreateFrame("Frame", nil, f)
-    plot:SetPoint("TOPLEFT", 78, -105)
+    plot:SetPoint("TOPLEFT", 112, -105)
     plot:SetPoint("BOTTOMRIGHT", -24, 110)
     InitHover(plot, f)
     f.plot = plot
@@ -208,11 +197,11 @@ local function CreateWindow()
         f.xlabels[i] = plot:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     end
     f.status = Label(f, "GameFontHighlightSmall", "BOTTOMLEFT", f, "BOTTOMLEFT", 18, 62)
-    f.status:SetWidth(444)
+    f.status:SetWidth(504)
     f.status:SetJustifyH("LEFT")
     f.status:SetWordWrap(true)
     local source = CreateFrame("EditBox", nil, f, "InputBoxTemplate")
-    source:SetSize(430, 20)
+    source:SetSize(490, 20)
     source:SetPoint("BOTTOMLEFT", 21, 14)
     source:SetAutoFocus(false)
     source:SetFontObject(ChatFontNormal)
