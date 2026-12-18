@@ -370,7 +370,7 @@ end
 local function RegisterSettings(category,layout)
     if layout then
         layout:AddInitializer(CreateSettingsListSectionHeaderInitializer("Data by Umbral Market — https://umbralmarket.com/forever"))
-        layout:AddInitializer(CreateSettingsListSectionHeaderInitializer("Alt + Right Click an auction result or a supported bag item."))
+        layout:AddInitializer(CreateSettingsListSectionHeaderInitializer("Alt + Right Click an auction, bag or profession item."))
     end
     local setting=Settings.RegisterProxySetting(category,"NativeUI_PriceHistory_DefaultPeriod",
         Settings.VarType.Number,"Default period",2,function() return periods[store.period] and store.period or 2 end,
@@ -380,7 +380,7 @@ local function RegisterSettings(category,layout)
         for i,p in ipairs(periods) do options:Add(i,p[1]) end
         return options:GetData()
     end,"Choose the initial chart period. Download prices using the companion.")
-    for _, option in ipairs({{"tooltip","AH prices in item tooltips"},{"wealth","Track wealth and liquid gold"},{"crafting","Show crafting estimates"}}) do
+    for _, option in ipairs({{"tooltip","AH prices in item tooltips"},{"wealth","Track wealth and liquid gold"},{"crafting","Show recipe list profit"}}) do
         local key,label=option[1],option[2]
         local proxy=Settings.RegisterProxySetting(category,"NativeUI_PriceHistory_"..key,
             Settings.VarType.Boolean,label,true,
