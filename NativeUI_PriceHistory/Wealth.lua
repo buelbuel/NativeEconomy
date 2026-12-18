@@ -108,7 +108,7 @@ local function Save()
 end
 
 local function Render()
-    if not window or not window:IsShown() or not db then return end
+    if not window or not window:IsVisible() or not db then return end
     local t=Totals()
     if not t then return end
     local f=window
@@ -198,37 +198,29 @@ function ns.openWealth()
     if not E.Enabled("wealth") then print("NativeUI | Wealth tracking is disabled in Settings.");return end
     if not db or InCombatLockdown() then return end
     if not window then
-        local f=E.Panel("NativeUIWealthFrame","Wealth",600,390)
+        local f=E.Page("wealth")
         window=f
-        f:SetFrameStrata("FULLSCREEN_DIALOG")
-        f.summary=E.Text(f,"GameFontNormal",18,-48,564)
-        f.bags=E.Text(f,nil,18,-70,564)
-        f.coverage=E.Text(f,nil,18,-92,564)
+        f.summary=E.Text(f,"GameFontNormal",18,-18,564)
+        f.bags=E.Text(f,nil,18,-42,564)
+        f.coverage=E.Text(f,nil,18,-64,564)
         f.modeButtons={
-            net=E.Button(f,"Net worth",18,-138,104,function() selected="net";Render() end),
-            gold=E.Button(f,"Liquid gold",126,-138,104,function() selected="gold";Render() end)
+            net=E.Button(f,"Net worth",18,-108,104,function() selected="net";Render() end),
+            gold=E.Button(f,"Liquid gold",126,-108,104,function() selected="gold";Render() end)
         }
         f.periodButtons={}
         for i,p in ipairs(periods) do
             local v=p
-            f.periodButtons[v]=E.Button(f,p==1 and "24h" or p.."d",245+(i-1)*65,-138,61,function() period=v;Render() end)
+            f.periodButtons[v]=E.Button(f,p==1 and "24h" or p.."d",245+(i-1)*65,-108,61,function() period=v;Render() end)
         end
-        E.Button(f,"Refresh",480,-12,80,function()
-            if InCombatLockdown() then return end
-            ScanBags()
-            if bankOpen then ScanBank() end
-            -- Do not query or overwrite auction data without a confirmed owned-auctions update.
-            Save();Render()
-        end)
         f.plot=CreateFrame("Frame",nil,f)
-        f.plot:SetPoint("TOPLEFT",18,-172);f.plot:SetPoint("BOTTOMRIGHT",-18,63)
+        f.plot:SetPoint("TOPLEFT",18,-140);f.plot:SetPoint("BOTTOMRIGHT",-18,68)
         local bg=f.plot:CreateTexture(nil,"BACKGROUND");bg:SetAllPoints();bg:SetColorTexture(0,0,0,0.4)
         f.lines,f.dots={},{}
         f.plot:EnableMouse(true)
         f.plot.marker=f.plot:CreateTexture(nil,"OVERLAY",nil,2)
         f.plot.marker:SetSize(8,8);f.plot.marker:SetColorTexture(1,1,1,1);f.plot.marker:Hide()
-        f.axis=E.Text(f,nil,18,-333,564)
-        f.hover=E.Text(f,nil,18,-348,564)
+        f.axis=E.Text(f,nil,18,-350,564)
+        f.hover=E.Text(f,nil,18,-370,564)
         local function HideHover(plot)
             plot:SetScript("OnUpdate",nil)
             plot.marker:Hide();f.hover:SetText("")
@@ -258,15 +250,10 @@ function ns.openWealth()
         f.plot:SetScript("OnHide",HideHover)
     end
     ScanBags();Save()
-    window:Show();window:Raise();Render()
+    E.Activate("wealth");Render()
 end
-function NativeUI_ToggleWealth()
-    if window and window:IsShown() then window:Hide();return end
-    ns.openWealth()
-end
-BINDING_NAME_NATIVEUI_WEALTH_TOGGLE="NativeUI: Toggle wealth"
 function ns.wealthRefresh()
-    if not E.Enabled("wealth") then if window then window:Hide() end;return end
+    if not E.Enabled("wealth") then if E.IsActive("wealth") and ns.showMarket then ns.showMarket() end;return end
     Queue("bags")
 end
 
