@@ -272,13 +272,7 @@ func run() error {
  switch c.faction {case "horde","alliance","neutral":default:return errors.New("invalid faction")}
  if _,err:=os.Stat(filepath.Join(c.addon,"NativeUI_PriceHistory.toc"));err!=nil{return fmt.Errorf("not the installed NativeUI_PriceHistory folder: %w",err)}
  ctx,stop:=signal.NotifyContext(context.Background(),os.Interrupt);defer stop()
- for {
-  err:=syncPrices(ctx,c)
-  if !c.watch{return err}
-  if err!=nil {log.Printf("sync failed (previous prices kept): %v",err)}
-  timer:=time.NewTimer(time.Hour)
-  select {case <-ctx.Done():timer.Stop();return nil;case <-timer.C:}
- }
+ return watchPrices(ctx,c)
 }
 func main(){
  if err:=run();err!=nil{
