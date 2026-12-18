@@ -14,9 +14,12 @@ function E.Money(v)
     if not E.Number(v) then return "—" end
     v=math.floor(v+0.5)
     local g,s,c=math.floor(v/10000),math.floor(v/100)%100,v%100
-    if g>0 then return string.format("%dg %02ds %02dc",g,s,c) end
-    if s>0 then return string.format("%ds %02dc",s,c) end
-    return c.."c"
+    local gold="|TInterface\\MoneyFrame\\UI-GoldIcon:0:0:2:0|t"
+    local silver="|TInterface\\MoneyFrame\\UI-SilverIcon:0:0:2:0|t"
+    local copper="|TInterface\\MoneyFrame\\UI-CopperIcon:0:0:2:0|t"
+    if g>0 then return string.format("%d%s %02d%s %02d%s",g,gold,s,silver,c,copper) end
+    if s>0 then return string.format("%d%s %02d%s",s,silver,c,copper) end
+    return c..copper
 end
 function E.Signed(v)
     if not plain(v) or type(v)~="number" then return "—" end
@@ -59,6 +62,43 @@ local function TooltipItemID(tooltip,data)
     end
 end
 
+-- Only use quantities from the actual tooltip owner, not a character's
+-- total inventory count or an unrelated auction.
+local function TooltipStack(tooltip,id)
+    local owner=tooltip.GetOwner and tooltip:GetOwner()
+    for i=1,16 do
+        if not owner then break end
+        if owner.GetBagID and owner.GetID then
+            local bag,slot=owner:GetBagID(),owner:GetID()
+            if plain(bag) and type(bag)=="number" and E.Number(slot) and slot>=1 then
+                local info=C_Container.GetContainerItemInfo(bag,slot)
+                if E.Table(info) and E.Number(info.itemID) and info.itemID==id and E.Number(info.stackCount) then
+                    return info.stackCount
+                end
+            end
+        end
+        if owner.GetRowData then
+            local row=owner:GetRowData()
+            if E.Table(row) and E.Table(row.itemKey) and E.Number(row.itemKey.itemID)
+                and row.itemKey.itemID==id and E.Number(row.quantity) and row.auctionID then
+                return row.quantity
+            end
+        end
+        owner=owner.GetParent and owner:GetParent()
+    end
+end
+
+function E.StyleWindow(f)
+    f:SetFrameStrata("FULLSCREEN_DIALOG")
+    f:SetToplevel(true)
+    local bg=f:CreateTexture(nil,"BACKGROUND",nil,-8)
+    bg:SetPoint("TOPLEFT",6,-6)
+    bg:SetPoint("BOTTOMRIGHT",-6,6)
+    bg:SetColorTexture(0.055,0.055,0.055,1)
+    f:HookScript("OnMouseDown",function(self) self:Raise() end)
+    f:HookScript("OnShow",function(self) self:Raise() end)
+end
+
 local function AddPrices(tooltip,data)
     if not E.Enabled("tooltip") or InCombatLockdown() or
         (tooltip~=GameTooltip and tooltip~=ItemRefTooltip) then return end
@@ -72,6 +112,10 @@ local function AddPrices(tooltip,data)
     local price=E.Price(id)
     local median=Median7(id)
     tooltip:AddDoubleLine("AH latest / unit",price and E.Money(price) or "Not listed",0.85,0.75,0.42,1,1,1)
+    local count=TooltipStack(tooltip,id)
+    if count and count>1 then
+        tooltip:AddDoubleLine("AH latest / x"..count,price and E.Money(price*count) or "Not listed",0.85,0.75,0.42,1,1,1)
+    end
     if median then tooltip:AddDoubleLine("7d median of daily lows",E.Money(median),0.65,0.65,0.65,1,1,1) end
     if time()-ns.data.updated>7200 then
         tooltip:AddLine("AH snapshot older than 2 hours",0.9,0.5,0.2)
@@ -117,7 +161,8 @@ function E.Panel(name,title,width,height)
     f:SetBackdrop({bgFile="Interface\\DialogFrame\\UI-DialogBox-Background",
         edgeFile="Interface\\DialogFrame\\UI-DialogBox-Border",edgeSize=24,
         insets={left=6,right=6,top=6,bottom=6}})
-    f:SetBackdropColor(0.06,0.06,0.06,0.98)
+    f:SetBackdropColor(0.06,0.06,0.06,1)
+    E.StyleWindow(f)
     local close=CreateFrame("Button",nil,f,"UIPanelCloseButton")
     close:SetPoint("TOPRIGHT",-5,-5)
     close:SetScript("OnClick",function() f:Hide() end)
