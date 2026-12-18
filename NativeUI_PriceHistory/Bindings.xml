@@ -2,4 +2,7 @@
     <Binding name="NATIVEUI_PRICEHISTORY_OPEN" category="ADDONS">
         NativeUI_OpenPriceHistory()
     </Binding>
+    <Binding name="NATIVEUI_WEALTH_TOGGLE" category="ADDONS">
+        NativeUI_ToggleWealth()
+    </Binding>
 </Bindings>
