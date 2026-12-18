@@ -86,8 +86,17 @@ local function Save()
     local key=math.floor(now/900)
     local point={at=now,gold=totals.gold,net=ns.data and totals.net or nil,
         partial=not totals.complete,market=market}
-    if #history>0 and math.floor(history[#history].at/900)==key and history[#history].market==market then
-        history[#history]=point
+    local previous=history[#history]
+    if previous and previous.market==market and math.floor(previous.at/900)==key then
+        if previous.gold==point.gold and previous.net==point.net and previous.partial==point.partial then return end
+        -- Preserve the first observation and the most recent changed value
+        -- in each minute. This captures transactions without unbounded growth.
+        if #history>=2 and math.floor(previous.at/60)==math.floor(now/60)
+            and math.floor(history[#history-1].at/60)==math.floor(now/60) then
+            history[#history]=point
+        else
+            history[#history+1]=point
+        end
     else history[#history+1]=point end
     local first=1
     while history[first] and history[first].at<now-90*86400 do first=first+1 end
@@ -104,6 +113,8 @@ local function Render()
     if not t then return end
     local f=window
     local function seen(v) return v and date("%d.%m %H:%M",v.at) or "not visited" end
+    for mode,b in pairs(f.modeButtons) do b:SetEnabled(mode~=selected) end
+    for days,b in pairs(f.periodButtons) do b:SetEnabled(days~=period) end
     f.summary:SetText("Liquid gold: "..E.Money(t.gold).."    |    Net worth"..(t.complete and "" or " (partial)")..": "..(ns.data and E.Money(t.net) or "no prices"))
     f.bags:SetText("Bags: "..E.Money(t.bag).."    Bank: "..(db.bank and E.Money(t.bank) or "unknown").."    AH: "..(db.auctions and E.Money(t.ah) or "unknown"))
     f.coverage:SetText("Bank: "..seen(db.bank).."  |  Auctions: "..seen(db.auctions).."\n"..
@@ -120,18 +131,27 @@ local function Render()
     local bucket={}
     for _,p in ipairs(db.history) do
         if p.at>=start and p.at<=now and (selected=="gold" or p.market==market) and E.Number(p[selected]) then
-            bucket[math.floor(p.at/step)]=p
+            local k=math.floor(p.at/step)
+            local b=bucket[k]
+            if not b then b={first=p,last=p};bucket[k]=b
+            else b.last=p end
         end
     end
+    local keys={}
+    for k in pairs(bucket) do keys[#keys+1]=k end
+    table.sort(keys)
     local points={}
-    for _,p in pairs(bucket) do points[#points+1]=p end
-    table.sort(points,function(a,b)return a.at<b.at end)
+    for _,k in ipairs(keys) do
+        local b=bucket[k]
+        points[#points+1]=b.first
+        if b.last~=b.first then points[#points+1]=b.last end
+    end
     local low,high
     for _,p in ipairs(points) do low=low and math.min(low,p[selected]) or p[selected];high=high and math.max(high,p[selected]) or p[selected] end
     if not low then f.axis:SetText("No recorded history yet.");return end
     local pad=math.max(1,(high-low)*0.1,high*0.015)
     low,high=math.max(0,low-pad),high+pad
-    f.axis:SetText(E.Money(low).." – "..E.Money(high).."  |  "..date("%d.%m",start).." – "..date("%d.%m",now).."  |  "..#points.." samples")
+    f.axis:SetText((selected=="gold" and "Liquid gold" or "Net worth").."  |  "..E.Money(low).." – "..E.Money(high).."  |  "..#points.." samples")
     local w,h=f.plot:GetWidth(),f.plot:GetHeight()
     if w<=0 or h<=0 then return end
     f.plot.samples,f.plot.start,f.plot.finish,f.plot.low,f.plot.high=points,start,now,low,high
@@ -144,11 +164,12 @@ local function Render()
         f.dots[i]=dot
         dot:SetSize(4,4);dot:SetColorTexture(1,partial and 0.45 or 0.8,0.2,1)
         dot:ClearAllPoints();dot:SetPoint("CENTER",f.plot,"BOTTOMLEFT",x,y);dot:Show()
-        if prev and not partial and not prev[4] and p.at-prev[3]<=step*2.5 then
+        if prev and p.at-prev[3]<=step*2.5 then
             used=used+1
             local line=f.lines[used] or f.plot:CreateLine(nil,"ARTWORK")
             f.lines[used]=line
-            line:SetColorTexture(0.9,0.7,0.25,1);line:SetThickness(1.5)
+            if partial or prev[4] then line:SetColorTexture(0.85,0.45,0.2,0.65) else line:SetColorTexture(0.9,0.7,0.25,1) end
+            line:SetThickness(1.5)
             line:SetStartPoint("BOTTOMLEFT",prev[1],prev[2]);line:SetEndPoint("BOTTOMLEFT",x,y);line:Show()
         end
         prev={x,y,p.at,partial}
@@ -179,12 +200,22 @@ function ns.openWealth()
         f.summary=E.Text(f,"GameFontNormal",18,-48,504)
         f.bags=E.Text(f,nil,18,-70,504)
         f.coverage=E.Text(f,nil,18,-92,504)
-        E.Button(f,"Net worth",18,-138,104,function() selected="net";Render() end)
-        E.Button(f,"Liquid gold",126,-138,104,function() selected="gold";Render() end)
+        f.modeButtons={
+            net=E.Button(f,"Net worth",18,-138,104,function() selected="net";Render() end),
+            gold=E.Button(f,"Liquid gold",126,-138,104,function() selected="gold";Render() end)
+        }
+        f.periodButtons={}
         for i,p in ipairs(periods) do
             local v=p
-            E.Button(f,p==1 and "24h" or p.."d",245+(i-1)*65,-138,61,function() period=v;Render() end)
+            f.periodButtons[v]=E.Button(f,p==1 and "24h" or p.."d",245+(i-1)*65,-138,61,function() period=v;Render() end)
         end
+        E.Button(f,"Refresh",420,-12,80,function()
+            if InCombatLockdown() then return end
+            ScanBags()
+            if bankOpen then ScanBank() end
+            -- Do not query or overwrite auction data without a confirmed owned-auctions update.
+            Save();Render()
+        end)
         f.plot=CreateFrame("Frame",nil,f)
         f.plot:SetPoint("TOPLEFT",18,-172);f.plot:SetPoint("BOTTOMRIGHT",-18,83)
         local bg=f.plot:CreateTexture(nil,"BACKGROUND");bg:SetAllPoints();bg:SetColorTexture(0,0,0,0.4)
