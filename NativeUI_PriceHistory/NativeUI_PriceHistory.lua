@@ -118,41 +118,28 @@ local function Label(parent, template, point, relative, relativePoint, x, y)
 end
 
 local function CreateWindow()
-    local f = ns.economy.Page("market")
-    f.title = Label(f, "GameFontNormalLarge", "TOPLEFT", f, "TOPLEFT", 18, -18)
-    f.title:SetWidth(300)
+    local f = ns.economy.Panel("NativeUIItemInspectorFrame","Item inspector",560,410)
+    ns.economy.Position(f,"inspector")
+    f.title:SetWidth(510)
     f.title:SetJustifyH("LEFT")
     f.subtitle = Label(f, "GameFontHighlightSmall", "TOPLEFT", f.title, "BOTTOMLEFT", 0, -8)
-    f.subtitle:SetWidth(564)
+    f.subtitle:SetWidth(524)
     f.subtitle:SetJustifyH("LEFT")
     f.buttons = {}
     for i, p in ipairs(periods) do
         local button = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
         button:SetSize(65, 22)
-        button:SetPoint("TOPLEFT", 18 + (i-1)*69, -65)
+        button:SetPoint("TOPLEFT", 18 + (i-1)*69, -88)
         button:SetText(p[1])
         local n = i
         button:SetScript("OnClick", function() index = n; f.Render() end)
         f.buttons[i] = button
     end
-    local itemInput=CreateFrame("EditBox",nil,f,"InputBoxTemplate")
-    itemInput:SetSize(174,22)
-    itemInput:SetPoint("TOPRIGHT",-82,-14)
-    itemInput:SetAutoFocus(false)
-    itemInput:SetFontObject(ChatFontNormal)
-    itemInput:SetScript("OnEscapePressed",function(self) self:ClearFocus() end)
-    local function FindItem()
-        local value=itemInput:GetText()
-        local id=ItemID(value)
-        if id then itemInput:ClearFocus();NativeUI_OpenPriceHistory(id)
-        else print("NativeUI | Enter an item ID or paste an item link.") end
-    end
-    itemInput:SetScript("OnEnterPressed",FindItem)
-    local find=ns.economy.Button(f,"View",0,0,60,FindItem)
-    find:ClearAllPoints();find:SetPoint("TOPRIGHT",-18,-14)
-    f.itemInput=itemInput
+    f.owned=Label(f,"GameFontHighlightSmall","TOPLEFT",f,"TOPLEFT",18,-63)
+    f.owned:SetWidth(524)
+    f.owned:SetJustifyH("LEFT")
     local plot = CreateFrame("Frame", nil, f)
-    plot:SetPoint("TOPLEFT", 112, -105)
+    plot:SetPoint("TOPLEFT", 112, -128)
     plot:SetPoint("BOTTOMRIGHT", -24, 110)
     InitHover(plot, f)
     f.plot = plot
@@ -168,7 +155,7 @@ local function CreateWindow()
         f.xlabels[i] = plot:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     end
     f.status = Label(f, "GameFontHighlightSmall", "BOTTOMLEFT", f, "BOTTOMLEFT", 18, 62)
-    f.status:SetWidth(564)
+    f.status:SetWidth(524)
     f.status:SetJustifyH("LEFT")
     f.status:SetWordWrap(true)
     -- Keep attribution on the source action, not in a permanent footer.
@@ -227,27 +214,34 @@ local function Render()
     f.copy:SetEnabled(itemID~=nil)
     if not itemID then
         f.title:SetText("Item prices")
-        f.subtitle:SetText("Alt + right-click an item, or enter its ID / link above.")
+        f.subtitle:SetText("Alt + right-click an item, to inspect it.")
         f.status:SetText("")
         return
     end
     local name = C_Item.GetItemNameByID and C_Item.GetItemNameByID(itemID) or C_Item.GetItemInfo(itemID)
     if issecretvalue and issecretvalue(name) then name = nil end
     f.title:SetText(name or ("Item "..itemID))
-    f.itemInput:SetText(tostring(itemID))
     f.source.url = "https://umbralmarket.com/forever/item/"..itemID
     f.source:SetText(f.source.url)
     f.source:ClearFocus()
     f.source:Hide()
     local data = ns.data
     if not data or data.version ~= 1 then
-        f.subtitle:SetText("No downloaded data")
-        f.status:SetText("No data imported. Restart the companion, wait for a successful sync, then /reload.")
+        f.subtitle:SetText("No market prices loaded")
+        f.owned:SetText("")
+        f.status:SetText("Load downloaded prices from Economy after syncing the companion.")
         return
     end
-    local current = data.current[itemID]
+    local current = ns.economy.Price(itemID)
+    local median = ns.economy.Median7(itemID)
     local age = math.max(0, math.floor((time() - data.updated) / 60))
-    f.subtitle:SetText(data.market.."  •  Latest: "..(current and ExactMoney(current) or "not listed").."  •  "..age.."m old")
+    f.subtitle:SetText("Latest: "..(current and ExactMoney(current) or "not listed").."  |  7d median: "..ExactMoney(median))
+    local owned
+    if C_Item.GetItemCount then
+        local n=C_Item.GetItemCount(itemID,false,false,false)
+        if ns.economy.Number(n) then owned=n end
+    end
+    f.owned:SetText((owned and ("In bags: "..owned.."  |  Value: "..ExactMoney(current and current*owned).."  |  ") or "")..age.."m old")
     local period = periods[index]
     local stamps = period[3] and data.hours or data.days
     local series = period[3] and data.hourly[itemID] or (not period[3] and data.daily[itemID])
@@ -265,7 +259,7 @@ local function Render()
     for value in series:gmatch("[^,]+") do
         n = n + 1
         local stamp, price = stamps[n], tonumber(value)
-        if stamp and stamp >= start and stamp <= finish then
+        if stamp and stamp >= start and (period[3] and stamp <= finish or not period[3] and stamp < finish) then
             local sampleStamp = period[3] and stamp or stamp + 43200
             local sample = {sampleStamp, price and price > 0 and price or false}
             samples[#samples+1] = sample
@@ -368,8 +362,8 @@ local function OpenChart(value)
     end
     itemID=id
     if not frame then frame=CreateWindow(); frame.Render=Render end
-    ns.economy.RememberItem(id)
-    ns.economy.Activate("market")
+    frame:Show()
+    frame:Raise()
     Render()
 end
 
@@ -405,14 +399,6 @@ if type(store.period)=="number" and periods[store.period] then index=store.perio
 if registered then UI.settings.PriceHistory=RegisterSettings end
 UI.initialized.PriceHistory=true
 ns.open = OpenChart
-function ns.showMarket()
-    if InCombatLockdown() then return end
-    itemID=itemID or ItemID(ns.economy.RememberedItem())
-    if not frame then frame=CreateWindow();frame.Render=Render end
-    ns.economy.Activate("market")
-    Render()
-end
-
 -- A reload requested from the chart returns to the same item and period.
 local reopenItem, reopenPeriod = ItemID(store.reopenItem), store.reopenPeriod
 store.reopenItem, store.reopenPeriod = nil, nil
