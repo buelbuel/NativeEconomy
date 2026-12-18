@@ -3,7 +3,7 @@ local UI = NativeUI
 local store = UI.Register("PriceHistory")
 if not store then return end
 BINDING_HEADER_NATIVEUI_PRICEHISTORY = "NativeUI Price History"
-BINDING_NAME_NATIVEUI_PRICEHISTORY_OPEN = "Show hovered item's price history"
+BINDING_NAME_NATIVEUI_PRICEHISTORY_OPEN = "NativeUI: Show hovered item's price history"
 
 local periods = {{"24h", 86400, true}, {"7d", 604800}, {"30d", 2592000}, {"90d", 7776000}}
 local index, itemID, frame = 2
