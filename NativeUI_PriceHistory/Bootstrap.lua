@@ -1,5 +1,5 @@
 local _, ns = ...
-local revision = "preview 11"
+local revision = "preview 12"
 local lastClick = "none"
 
 local function Open(value)
@@ -76,7 +76,7 @@ local function HoveredBagItem()
                     or (MerchantFrame and MerchantFrame:IsShown())
                     or (CursorHasItem and CursorHasItem())
                     or IsModifiedClick("EXPANDITEM") or IsModifiedClick("SPLITSTACK") then
-                    return nil, "bag click reserved by Blizzard; use Market item ID / link entry instead"
+                    return nil, "bag click reserved by Blizzard; use /nph with an item ID or link instead"
                 end
                 return info.itemID
             end
