@@ -2,7 +2,7 @@
 ## Title: Economy
 ## Notes: Wealth, market prices and crafting estimates. Data by Umbral Market: https://umbralmarket.com/forever
 ## Author: masHugac
-## Version: 3.0.0-preview.13
+## Version: 3.0.0-preview.14
 ## IconTexture: Interface\Icons\INV_Misc_Coin_01
 ## Group: NativeUI
 ## AddonCompartmentFunc: NativeUI_ToggleEconomy
@@ -11,6 +11,7 @@
 Bootstrap.lua
 Data.lua
 Economy.lua
+Scanner.lua
 Wealth.lua
 Crafting.lua
 NativeUI_PriceHistory.lua
