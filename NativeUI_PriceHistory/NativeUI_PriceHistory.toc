@@ -2,7 +2,7 @@
 ## Title: Price History
 ## Notes: Price charts only. Data by Umbral Market: https://umbralmarket.com/forever
 ## Author: masHugac
-## Version: 3.0.0-preview.5
+## Version: 3.0.0-preview.6
 ## IconTexture: Interface\Icons\INV_Misc_Coin_01
 ## Group: NativeUI
 ## Dependencies: NativeUI
