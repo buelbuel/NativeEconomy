@@ -1,5 +1,5 @@
 local _, ns = ...
-local revision = "preview 13"
+local revision = "preview 14"
 local lastClick = "none"
 
 local function Open(value)
@@ -29,6 +29,7 @@ SlashCmdList.NATIVEUIPRICEHISTORY = function(msg)
             " | data: "..(type(ns.data) == "table" and "loaded" or "missing")..
             " | last click: "..lastClick)
         print("NativeUI Price History | tooltip: "..tostring(ns.economy and ns.economy.tooltipHook or "not initialized").." | enabled: "..tostring(ns.economy and ns.economy.Enabled("tooltip")))
+        if ns.economy and ns.economy.PriceStatus then print("NativeUI | "..ns.economy.PriceStatus()) end
         if type(ns.data) == "table" then
             print("NativeUI Price History | "..tostring(ns.data.market).." | snapshot: "..tostring(ns.data.updated and date("%d.%m %H:%M", ns.data.updated) or "unknown"))
         end
