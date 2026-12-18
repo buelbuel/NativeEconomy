@@ -1,7 +1,8 @@
 local _, ns = ...
 local UI = NativeUI
 -- Keep the chart and its commands usable even with an older NativeUI core.
-local store = UI.Register("PriceHistory")
+local ok, store = pcall(UI.Register, "PriceHistory")
+if not ok then store = nil end
 local registered = store ~= nil
 if not store then
     store = {}
@@ -34,10 +35,9 @@ end
 
 local function CreateWindow()
     local f = CreateFrame("Frame", "NativeUIPriceHistoryFrame", UIParent, "BackdropTemplate")
-    f:Hide()
     f:SetSize(480, 340)
     f:SetPoint("CENTER")
-    f:SetFrameStrata("DIALOG")
+    f:SetFrameStrata("FULLSCREEN_DIALOG")
     f:SetClampedToScreen(true)
     f:SetMovable(true)
     f:EnableMouse(true)
@@ -100,7 +100,6 @@ local function CreateWindow()
     f.source = source
     f.credit = Label(f, "GameFontDisableSmall", "BOTTOMLEFT", source, "TOPLEFT", 0, 4)
     f.credit:SetText("Data by Umbral Market • Blizzard Battle.net API • copy item URL below")
-    f:Hide()
     return f
 end
 
@@ -223,7 +222,7 @@ local function Render()
     if count == 1 then f.status:SetText(f.status:GetText().." • not enough for a line") end
 end
 
-function NativeUI_OpenPriceHistory(value)
+local function OpenChart(value)
     if InCombatLockdown() then
         print("NativeUI | Open Price History after combat.")
         return
@@ -244,15 +243,12 @@ function NativeUI_OpenPriceHistory(value)
         return
     end
     itemID=id
-    UI.Try("PriceHistory", "open chart", function()
-        if not frame then frame=CreateWindow(); frame.Render=Render end
-        frame:Show()
-        Render()
-    end)
+    if not frame then frame=CreateWindow(); frame.Render=Render end
+    frame:Show()
+    frame:Raise()
+    Render()
 end
 
-SLASH_NATIVEUIPRICEHISTORY1="/nph"
-SlashCmdList.NATIVEUIPRICEHISTORY=NativeUI_OpenPriceHistory
 local function RegisterSettings(category,layout)
     if layout then
         layout:AddInitializer(CreateSettingsListSectionHeaderInitializer("Data by Umbral Market — https://umbralmarket.com/forever"))
@@ -270,56 +266,6 @@ end
 if type(store.period)=="number" and periods[store.period] then index=store.period end
 if registered then UI.settings.PriceHistory=RegisterSettings end
 UI.initialized.PriceHistory=true
+ns.open = OpenChart
 
 
--- Forever's browse rows are recycled by ScrollBox. Bind once per row,
--- resolve the current row data at click time, and preserve every other click.
-local bound = setmetatable({}, {__mode="k"})
-local attached
-local function BindBrowseRow(row)
-    if bound[row] or not row.GetRowData or row:IsProtected() then return end
-    local original = row:GetScript("OnClick")
-    if not original then return end
-    bound[row] = true
-    row:SetScript("OnClick", function(self, button, ...)
-        if button == "RightButton" and IsAltKeyDown() and not InCombatLockdown() then
-            local data = self:GetRowData()
-            if data and not (issecrettable and issecrettable(data)) then
-                local key = data.itemKey
-                if key and not (issecrettable and issecrettable(key)) then
-                    local id = ItemID(key.itemID)
-                    if id then NativeUI_OpenPriceHistory(id); return end
-                end
-            end
-        end
-        original(self, button, ...)
-    end)
-end
-
-local function AttachBrowseRows()
-    if attached or InCombatLockdown() then return end
-    local ah = AuctionHouseFrame
-    local browse = ah and ah.BrowseResultsFrame
-    local list = browse and browse.ItemList
-    local scroll = list and list.ScrollBox
-    if not scroll or not ScrollUtil or not ScrollUtil.AddInitializedFrameCallback then return end
-    -- Wait until Blizzard has initialized the view (the browse tab may not
-    -- have been shown yet if the player starts on another tab).
-    if not list.isInitialized then return end
-    scroll:ForEachFrame(BindBrowseRow)
-    ScrollUtil.AddInitializedFrameCallback(scroll, function(_, row)
-        BindBrowseRow(row)
-    end, list, false)
-    attached = true
-end
-
-local events = CreateFrame("Frame")
-events:RegisterEvent("AUCTION_HOUSE_SHOW")
-events:RegisterEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
-events:RegisterEvent("AUCTION_HOUSE_BROWSE_RESULTS_ADDED")
-events:RegisterEvent("PLAYER_REGEN_ENABLED")
-events:SetScript("OnEvent", function()
-    if attached then return end
-    UI.Try("PriceHistory", "attach auction rows", AttachBrowseRows)
-    if attached then events:UnregisterAllEvents() end
-end)
