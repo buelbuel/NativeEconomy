@@ -1,5 +1,5 @@
 local _, ns = ...
-local revision = "preview 12"
+local revision = "preview 13"
 local lastClick = "none"
 
 local function Open(value)
@@ -85,6 +85,65 @@ local function HoveredBagItem()
     end
 end
 
+local function HoveredProfessionItem()
+    local p=ProfessionsFrame
+    local page=p and p.CraftingPage
+    local form=page and page.SchematicForm
+    if not p or not p:IsShown() or not form or not form:IsVisible() then return end
+    for _,focus in ipairs(MouseFoci()) do
+        local node=focus
+        for i=1,24 do
+            if not node then break end
+            if node==form.OutputIcon then
+                if GameTooltip and GameTooltip:IsShown() and GameTooltip.GetOwner and GameTooltip:GetOwner()==node then
+                    local _,link=GameTooltip:GetItem()
+                    if Plain(link) and link then return link end
+                end
+                local schema=form.recipeSchematic
+                if type(schema)=="table" and not (issecrettable and issecrettable(schema))
+                    and Plain(schema.outputItemID) and type(schema.outputItemID)=="number" and schema.outputItemID>0 then
+                    return schema.outputItemID
+                end
+                return
+            end
+            if node.GetReagentSlotSchematic and node.GetReagent then
+                local reagent=node:GetReagent()
+                if type(reagent)=="table" and not (issecrettable and issecrettable(reagent))
+                    and Plain(reagent.itemID) and type(reagent.itemID)=="number" and reagent.itemID>0 then
+                    return reagent.itemID
+                end
+                return
+            end
+            if node==form or node==p then break end
+            node=node.GetParent and node:GetParent()
+        end
+        -- Flyouts and item icons use the native item tooltip; only accept
+        -- the tooltip belonging to the actual hovered profession control.
+        local owner=GameTooltip and GameTooltip:IsShown() and GameTooltip:GetOwner()
+        if owner then
+            local within=false
+            local ancestor=focus
+            for i=1,24 do
+                if not ancestor then break end
+                if ancestor==owner then within=true;break end
+                ancestor=ancestor.GetParent and ancestor:GetParent()
+            end
+            if within then
+                ancestor=owner
+                for i=1,24 do
+                    if not ancestor then break end
+                    if ancestor==p then
+                        local _,link=GameTooltip:GetItem()
+                        if Plain(link) and link then return link end
+                        break
+                    end
+                    ancestor=ancestor.GetParent and ancestor:GetParent()
+                end
+            end
+        end
+    end
+end
+
 local function HoveredAuctionItem()
     local ah = AuctionHouseFrame
     if not ah or not ah:IsShown() then return end
@@ -138,14 +197,14 @@ end
 listener:SetScript("OnEvent", function(self, event, button)
     if event == "PLAYER_LOGIN" then
         self:UnregisterEvent(event)
-        print("NativeUI Price History | "..revision.." | chart: "..(type(ns.open) == "function" and "ready" or "FAILED").." | Alt + Right Click in AH or bags.")
+        print("NativeUI Price History | "..revision.." | chart: "..(type(ns.open) == "function" and "ready" or "FAILED").." | Alt + Right Click in AH, bags or professions.")
         return
     end
     if button ~= "RightButton" or not IsAltKeyDown() or IsControlKeyDown() or IsShiftKeyDown() or InCombatLockdown() then return end
     local success, item, reason = pcall(function()
         local bagItem, bagReason = HoveredBagItem()
         if bagItem or bagReason then return bagItem, bagReason end
-        return HoveredAuctionItem()
+        return HoveredProfessionItem() or HoveredAuctionItem()
     end)
     if not success then
         lastClick = "error: "..tostring(item)
