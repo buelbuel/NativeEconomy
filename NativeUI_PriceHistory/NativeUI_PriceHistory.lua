@@ -19,6 +19,102 @@ local function Money(copper)
     return tostring(math.floor(copper)).."c"
 end
 
+local function ExactMoney(copper)
+    local g = math.floor(copper / 10000)
+    local silver = math.floor(copper / 100) % 100
+    local c = copper % 100
+    if g > 0 then return string.format("%dg %02ds %02dc", g, silver, c) end
+    if silver > 0 then return string.format("%ds %02dc", silver, c) end
+    return tostring(c).."c"
+end
+
+local function HideHover(plot)
+    plot:SetScript("OnUpdate", nil)
+    plot.crossX:Hide()
+    plot.crossY:Hide()
+    plot.marker:Hide()
+    plot.hover:Hide()
+    plot.lastSample = nil
+end
+
+local function UpdateHover(plot, elapsed)
+    plot.elapsed = (plot.elapsed or 0) + elapsed
+    if plot.elapsed < 0.033 then return end
+    plot.elapsed = 0
+    local width, height = plot:GetWidth(), plot:GetHeight()
+    local left = plot:GetLeft()
+    if not left or width <= 0 or height <= 0 or not plot.samples then return end
+    local mouseX = GetCursorPosition()
+    local x = math.max(0, math.min(width, mouseX / plot:GetEffectiveScale() - left))
+    local fraction = x / width
+    local stamp = plot.start + fraction * (plot.finish - plot.start)
+    local best, distance
+    for _, sample in ipairs(plot.samples) do
+        local d = math.abs(sample[1] - stamp)
+        if not distance or d < distance then best, distance = sample, d end
+    end
+    -- Do not snap over a missing interval. Daily buckets are labelled by
+    -- their UTC calendar day, not the hour of an individual auction.
+    if not best or distance > (plot.hourly and 1800 or 43200) then
+        plot.crossX:Hide()
+        plot.crossY:Hide()
+        plot.marker:Hide()
+        plot.hover:SetText((plot.hourly and date("%d.%m.%Y %H:%M", math.floor(stamp)) or date("!%d.%m.%Y UTC", math.floor(stamp))).."  |  No sample")
+        plot.hover:Show()
+        plot.lastSample = nil
+        return
+    end
+    if plot.lastSample == best then return end
+    plot.lastSample = best
+    local sx = (best[1] - plot.start) / (plot.finish - plot.start) * width
+    plot.crossX:ClearAllPoints()
+    plot.crossX:SetPoint("BOTTOM", plot, "BOTTOMLEFT", sx, 0)
+    plot.crossX:SetHeight(height)
+    plot.crossX:Show()
+    local when = plot.hourly and date("%d.%m.%Y %H:%M", best[1]) or date("!%d.%m.%Y (UTC day)", best[1])
+    if not best[2] then
+        plot.crossY:Hide()
+        plot.marker:Hide()
+        plot.hover:SetText(when.."  |  No listings")
+    else
+        local sy = (best[2] - plot.low) / (plot.high - plot.low) * height
+        plot.crossY:ClearAllPoints()
+        plot.crossY:SetPoint("LEFT", plot, "BOTTOMLEFT", 0, sy)
+        plot.crossY:SetWidth(width)
+        plot.crossY:Show()
+        plot.marker:ClearAllPoints()
+        plot.marker:SetPoint("CENTER", plot, "BOTTOMLEFT", sx, sy)
+        plot.marker:Show()
+        plot.hover:SetText(when.."  |  "..ExactMoney(best[2]).." / unit")
+    end
+    plot.hover:Show()
+end
+
+local function InitHover(plot, parent)
+    plot:EnableMouse(true)
+    plot.crossX = plot:CreateTexture(nil, "OVERLAY")
+    plot.crossX:SetColorTexture(1,1,1,0.35)
+    plot.crossX:SetWidth(1)
+    plot.crossY = plot:CreateTexture(nil, "OVERLAY")
+    plot.crossY:SetColorTexture(1,1,1,0.25)
+    plot.crossY:SetHeight(1)
+    plot.marker = plot:CreateTexture(nil, "OVERLAY", nil, 1)
+    plot.marker:SetColorTexture(1,0.85,0.4,1)
+    plot.marker:SetSize(7,7)
+    plot.hover = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    plot.hover:SetPoint("TOPLEFT", plot, "BOTTOMLEFT", -58, -27)
+    plot.hover:SetWidth(440)
+    plot.hover:SetJustifyH("LEFT")
+    plot:SetScript("OnEnter", function(self)
+        self.elapsed = 1
+        self:SetScript("OnUpdate", UpdateHover)
+        UpdateHover(self, 0)
+    end)
+    plot:SetScript("OnLeave", HideHover)
+    plot:SetScript("OnHide", HideHover)
+    HideHover(plot)
+end
+
 local function ItemID(value)
     if issecretvalue and issecretvalue(value) then return end
     if type(value) == "number" then return value > 0 and value <= 2147483647 and value == math.floor(value) and value or nil end
@@ -35,7 +131,7 @@ end
 
 local function CreateWindow()
     local f = CreateFrame("Frame", "NativeUIPriceHistoryFrame", UIParent, "BackdropTemplate")
-    f:SetSize(480, 340)
+    f:SetSize(480, 386)
     f:SetPoint("CENTER")
     f:SetFrameStrata("FULLSCREEN_DIALOG")
     f:SetClampedToScreen(true)
@@ -68,9 +164,29 @@ local function CreateWindow()
         button:SetScript("OnClick", function() index = n; f.Render() end)
         f.buttons[i] = button
     end
+    local refresh = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    refresh:SetSize(145, 22)
+    refresh:SetPoint("TOPRIGHT", -18, -65)
+    refresh:SetText("Reload data")
+    refresh:SetScript("OnClick", function()
+        if InCombatLockdown() then
+            print("NativeUI | Reload data after combat.")
+        else
+            print("NativeUI | Reloading downloaded data. In the companion, press Enter to request a sync.")
+            ReloadUI()
+        end
+    end)
+    refresh:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:SetText("Reload downloaded data")
+        GameTooltip:AddLine("Press Enter in the companion to request an update, then reload here.",1,1,1,true)
+        GameTooltip:Show()
+    end)
+    refresh:SetScript("OnLeave", function() GameTooltip:Hide() end)
     local plot = CreateFrame("Frame", nil, f)
     plot:SetPoint("TOPLEFT", 78, -105)
-    plot:SetPoint("BOTTOMRIGHT", -24, 84)
+    plot:SetPoint("BOTTOMRIGHT", -24, 110)
+    InitHover(plot, f)
     f.plot = plot
     f.grid, f.ylabels, f.xlabels, f.lines, f.dots = {}, {}, {}, {}, {}
     for i=1,5 do
@@ -83,7 +199,7 @@ local function CreateWindow()
     for i=1,3 do
         f.xlabels[i] = plot:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     end
-    f.status = Label(f, "GameFontHighlightSmall", "BOTTOMLEFT", f, "BOTTOMLEFT", 18, 60)
+    f.status = Label(f, "GameFontHighlightSmall", "BOTTOMLEFT", f, "BOTTOMLEFT", 18, 62)
     f.status:SetWidth(444)
     f.status:SetJustifyH("LEFT")
     f.status:SetWordWrap(true)
@@ -104,6 +220,8 @@ local function CreateWindow()
 end
 
 local function ClearPlot(f)
+    HideHover(f.plot)
+    f.plot.samples = nil
     for _, list in ipairs({f.grid,f.ylabels,f.xlabels,f.lines,f.dots}) do
         for _, region in ipairs(list) do region:Hide() end
     end
@@ -127,7 +245,9 @@ local function Render()
         f.status:SetText("No data imported. Restart the companion, wait for a successful sync, then /reload.")
         return
     end
-    f.subtitle:SetText(data.market.."  •  Snapshot "..date("%d.%m %H:%M", data.updated))
+    local current = data.current[itemID]
+    local age = math.max(0, math.floor((time() - data.updated) / 60))
+    f.subtitle:SetText(data.market.."  •  Latest: "..(current and ExactMoney(current) or "not listed").."  •  "..age.."m old")
     local period = periods[index]
     local stamps = period[3] and data.hours or data.days
     local series = period[3] and data.hourly[itemID] or (not period[3] and data.daily[itemID])
@@ -140,14 +260,17 @@ local function Render()
     -- Daily timestamps refer to midnight UTC. Include today's bucket.
     if not period[3] then start = math.floor(now / 86400)*86400 - period[2] + 86400 end
     local finish = period[3] and now or math.floor(now / 86400)*86400 + 86400
-    local points, low, high, count = {}, nil, nil, 0
+    local points, samples, low, high, count = {}, {}, nil, nil, 0
     local n = 0
     for value in series:gmatch("[^,]+") do
         n = n + 1
         local stamp, price = stamps[n], tonumber(value)
         if stamp and stamp >= start and stamp <= finish then
+            local sampleStamp = period[3] and stamp or stamp + 43200
+            local sample = {sampleStamp, price and price > 0 and price or false}
+            samples[#samples+1] = sample
             if price and price > 0 then
-                points[#points+1] = {stamp, price}
+                points[#points+1] = sample
                 low = low and math.min(low,price) or price
                 high = high and math.max(high,price) or price
                 count = count + 1
@@ -157,15 +280,16 @@ local function Render()
         end
     end
     if not low then f.status:SetText("No listings recorded in this period."); return end
-    local current = data.current[itemID]
-    local stale = time() - data.updated > 7200 and "  •  data older than 2h" or ""
+    local stale = time() - data.updated > 7200 and "  •  stale" or ""
     local metric = period[3] and "Hourly lowest" or "Daily lowest"
-    f.status:SetText(metric.." / unit  •  "..count.." points  •  Latest: "..
-        (current and Money(current) or "not listed")..stale)
+    f.status:SetText(metric.." / unit  •  "..count.." points  •  Snapshot "..date("%d.%m %H:%M", data.updated)..stale)
     local w,h = f.plot:GetWidth(),f.plot:GetHeight()
     if w <= 0 or h <= 0 then return end
     local pad = math.max(1, (high-low)*0.08, high*0.015)
     low, high = math.max(0,low-pad), high+pad
+    f.plot.samples, f.plot.start, f.plot.finish = samples, start, finish
+    f.plot.low, f.plot.high, f.plot.hourly = low, high, period[3]
+    if f.plot:IsMouseOver() then f.plot.elapsed=1; f.plot:SetScript("OnUpdate", UpdateHover) end
     for i=1,5 do
         local y = h*(i-1)/4
         local line,label = f.grid[i],f.ylabels[i]
