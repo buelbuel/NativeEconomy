@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0-alpha.3 — 2026-12-18
+
+- **Auction Scans:** Fixed scans being cancelled by normal item-cache update events generated while reading auction results.
+- **Price Freshness:** Umbral Market current prices are no longer displayed after 60 minutes. Historical charts remain available, and local auction scans can still provide current prices.
+
 ## 0.1.0-alpha.2 — 2026-12-18
 
 First CurseForge release.

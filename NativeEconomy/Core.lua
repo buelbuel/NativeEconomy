@@ -41,9 +41,11 @@ local function Quote(id,now)
     local slot=id%128
     local q=quotes[slot]
     local day=math.floor(now/86400)
-    if not q or q.id~=id or q.day~=day then
+    local _,priceAt,priceSource=E.Latest()
+    if not q or q.id~=id or q.day~=day or q.priceAt~=priceAt or q.priceSource~=priceSource then
         local price=E.Price(id)
-        q={id=id,day=day,price=price,unit=price and E.Money(price) or "Not listed"}
+        q={id=id,day=day,priceAt=priceAt,priceSource=priceSource,
+            price=price,unit=price and E.Money(price) or "Not listed"}
         quotes[slot]=q
     end
     return q

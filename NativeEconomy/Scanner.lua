@@ -22,16 +22,13 @@ local function Notify()
     ns.scanStatusChanged()
 end
 local function Finish(reason)
-    if request then
-        if request.timeout then request.timeout:Cancel() end
-        if request.settle then request.settle:Cancel() end
-    end
+    if request and request.timeout then request.timeout:Cancel() end
     request=nil;job=nil;message=reason
     Notify()
 end
 function E.ScanState()
     if job then return false,"Scanning…",string.format("%d / %d auctions",job.index,job.total),true end
-    if request then return false,"Requesting…",request.settle and "Waiting for stable auction results" or "Waiting for auction house" end
+    if request then return false,"Requesting…","Waiting for auction house" end
     if InCombatLockdown() then return false,"Scan AH","Unavailable in combat" end
     if not AH or not AH.ReplicateItems or not AH.GetReplicateItemInfo or not AH.GetNumReplicateItems then return false,"Scan AH","Full scan API unavailable" end
     if not AuctionHouseFrame or not AuctionHouseFrame:IsShown() then return false,"Scan AH","Open faction auction house" end
@@ -44,15 +41,13 @@ end
 function E.StartScan()
     local allowed=E.ScanState()
     if not allowed then return end
-    request={market=E.Market(),started=time()}
+    request={market=E.Market()}
     local token=request
-    NativeEconomyCharacterDB.lastScanAttempt=token.started
+    NativeEconomyCharacterDB.lastScanAttempt=time()
     message=nil
     Notify()
     token.timeout=C_Timer.NewTimer(45,function()
-        if request~=token then return end
-        token.timeout=nil
-        if not job then Finish("No stable scan response; previous prices kept") end
+        if request==token then Finish("No scan response; previous prices kept") end
     end)
     local ok,err=pcall(AH.ReplicateItems)
     if not ok and request==token then Finish("Scan request failed: "..tostring(err)) end
@@ -182,28 +177,18 @@ function ns.scanEvent(name)
         if not request then return end
         local token=request
         if not AtFactionHouse() or E.Market()~=token.market then Finish("Market changed; scan discarded");return end
-        if time()-token.started>=45 then Finish("Scan results did not settle; previous prices kept");return end
-        -- Coalesce repeated result updates. Discard only unpublished work.
-        -- Never request another replication or relax the per-frame budget.
-        local notify=job or not token.settle
-        job=nil
-        if token.settle then token.settle:Cancel() end
-        token.settle=C_Timer.NewTimer(0.5,function()
-            if request~=token then return end
-            token.settle=nil
-            if InCombatLockdown() or not AuctionHouseFrame or not AuctionHouseFrame:IsShown()
-                or not AtFactionHouse() or E.Market()~=token.market then
-                Finish("Scan interrupted; previous prices kept");return
-            end
-            local count=AH.GetNumReplicateItems()
-            if not E.Number(count) or count<=0 then Finish("Empty scan; previous prices kept");return end
-            local j={market=token.market,at=time(),total=count,index=0,items=0,prices={}}
-            j.run=function() RunBatch(j) end
-            job=j
-            Notify()
-            j.run()
-        end)
-        if notify then Notify() end
+        local count=AH.GetNumReplicateItems()
+        if not E.Number(count) or count<=0 then Finish("Empty scan; previous prices kept");return end
+        -- GetReplicateItemInfo emits this event again as individual item data
+        -- is cached. Once the initial list is accepted, those notifications
+        -- must not cancel or restart the scan.
+        if token.timeout then token.timeout:Cancel();token.timeout=nil end
+        request=nil
+        local j={market=token.market,at=time(),total=count,index=0,items=0,prices={}}
+        j.run=function() RunBatch(j) end
+        job=j
+        Notify()
+        j.run()
     elseif (name=="AUCTION_HOUSE_CLOSED" or name=="PLAYER_REGEN_DISABLED") and (job or request) then
         Finish("Scan interrupted; previous prices kept")
     elseif name=="AUCTION_HOUSE_SHOW" then

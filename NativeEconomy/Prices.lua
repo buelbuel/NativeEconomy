@@ -57,12 +57,13 @@ function E.ResolvePrices(market)
     online=ns.data and ns.data.version==1 and ns.data.market==market and ns.data or nil
     local latest=scans and scans.hours[#scans.hours]
     local previous=prices
-    if latest and (not online or latest.at>=online.updated) then
+    local onlineFresh=online and type(online.updated)=="number" and time()-online.updated<3600
+    if latest and (not onlineFresh or latest.at>=online.updated) then
         prices,updated,source=latest.prices,latest.at,"AH scan"
         -- The companion can only change on reload. Retain its encoded
         -- series, but release the superseded in-memory unit-price map.
         if online then online.current=nil end
-    elseif online then
+    elseif onlineFresh and online.current then
         prices,updated,source=online.current,online.updated,"Umbral Market"
     else
         prices,updated,source=nil,nil,nil
@@ -71,11 +72,16 @@ function E.ResolvePrices(market)
     E.ClearQuotes()
     return previous~=prices
 end
-function E.Latest() return prices,updated,source end
-function E.HasPrices() return prices~=nil end
+function E.Latest()
+    -- Historical Umbral data remains available to charts, but a provider
+    -- snapshot is never a current price after its first 60 minutes.
+    if source=="Umbral Market" and updated and time()-updated>=3600 then return end
+    return prices,updated,source
+end
+function E.HasPrices() return E.Latest()~=nil end
 local secret=issecretvalue
 function E.Price(id)
-    if not prices or (secret and secret(id)) or type(id)~="number" or id<=0 then return end
+    if not E.Latest() or (secret and secret(id)) or type(id)~="number" or id<=0 then return end
     -- The index contains only validated buyouts or plain SavedVariables.
     local p=prices[id]
     if type(p)=="number" and p>0 then return p end
