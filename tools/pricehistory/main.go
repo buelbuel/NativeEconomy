@@ -259,9 +259,14 @@ func run() error {
  flag.StringVar(&c.region,"region","eu","eu or us")
  flag.StringVar(&c.ruleset,"ruleset","normal","normal, pvp, rp, rppvp")
  flag.StringVar(&c.faction,"faction","horde","horde, alliance, neutral")
- flag.BoolVar(&c.watch,"watch",false,"sync once an hour until stopped")
+ flag.BoolVar(&c.watch,"watch",len(os.Args)==1,"sync once an hour until stopped")
  flag.Parse()
- if c.addon=="" {return errors.New("-addon is required")}
+ if c.addon=="" {
+  var err error
+  c.addon,err=findAddon()
+  if err!=nil{return err}
+ }
+ log.Printf("Addon: %s",c.addon)
  if c.region!="eu" && c.region!="us" {return errors.New("invalid region")}
  switch c.ruleset {case "normal","pvp","rp","rppvp":default:return errors.New("invalid ruleset")}
  switch c.faction {case "horde","alliance","neutral":default:return errors.New("invalid faction")}
@@ -275,4 +280,10 @@ func run() error {
   select {case <-ctx.Done():timer.Stop();return nil;case <-timer.C:}
  }
 }
-func main(){if err:=run();err!=nil{log.Fatal(err)}}
+func main(){
+ if err:=run();err!=nil{
+  log.Print(err)
+  if len(os.Args)==1 { fmt.Print("Press Enter to close. "); fmt.Scanln() }
+  os.Exit(1)
+ }
+}
