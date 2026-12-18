@@ -109,6 +109,9 @@ local function Render()
     f.coverage:SetText("Bank: "..seen(db.bank).."  |  Auctions: "..seen(db.auctions).."\n"..
         t.unknown.." unpriced units; "..t.expired.." cached expired listings excluded. Bound items and mail excluded.")
     f.note:SetText("Estimated market value, not guaranteed sale proceeds. Cached bank/AH values can be stale; partial samples are marked.")
+    f.plot.samples=nil
+    f.plot.marker:Hide()
+    f.hover:SetText("")
     for _,r in ipairs(f.lines) do r:Hide() end
     for _,r in ipairs(f.dots) do r:Hide() end
     local now=Now()
@@ -131,6 +134,7 @@ local function Render()
     f.axis:SetText(E.Money(low).." – "..E.Money(high).."  |  "..date("%d.%m",start).." – "..date("%d.%m",now).."  |  "..#points.." samples")
     local w,h=f.plot:GetWidth(),f.plot:GetHeight()
     if w<=0 or h<=0 then return end
+    f.plot.samples,f.plot.start,f.plot.finish,f.plot.low,f.plot.high=points,start,now,low,high
     local prev,used=nil,0
     for i,p in ipairs(points) do
         local x=(p.at-start)/(now-start)*w
@@ -185,8 +189,39 @@ function ns.openWealth()
         f.plot:SetPoint("TOPLEFT",18,-172);f.plot:SetPoint("BOTTOMRIGHT",-18,83)
         local bg=f.plot:CreateTexture(nil,"BACKGROUND");bg:SetAllPoints();bg:SetColorTexture(0,0,0,0.4)
         f.lines,f.dots={},{}
+        f.plot:EnableMouse(true)
+        f.plot.marker=f.plot:CreateTexture(nil,"OVERLAY",nil,2)
+        f.plot.marker:SetSize(8,8);f.plot.marker:SetColorTexture(1,1,1,1);f.plot.marker:Hide()
         f.axis=E.Text(f,nil,18,-333,504)
-        f.note=E.Text(f,"GameFontDisableSmall",18,-358,504)
+        f.hover=E.Text(f,nil,18,-348,504)
+        f.note=E.Text(f,"GameFontDisableSmall",18,-367,504)
+        local function HideHover(plot)
+            plot:SetScript("OnUpdate",nil)
+            plot.marker:Hide();f.hover:SetText("")
+        end
+        local function Hover(plot,elapsed)
+            plot.elapsed=(plot.elapsed or 0)+elapsed
+            if plot.elapsed<0.05 then return end
+            plot.elapsed=0
+            local w,h=plot:GetWidth(),plot:GetHeight()
+            if not plot.samples or w<=0 or h<=0 or not plot:GetLeft() then return end
+            local mouseX=GetCursorPosition()
+            local x=math.max(0,math.min(w,mouseX/plot:GetEffectiveScale()-plot:GetLeft()))
+            local stamp=plot.start+x/w*(plot.finish-plot.start)
+            local best,distance
+            for _,p in ipairs(plot.samples) do
+                local d=math.abs(p.at-stamp)
+                if not distance or d<distance then best,distance=p,d end
+            end
+            if not best then return end
+            local sx=(best.at-plot.start)/(plot.finish-plot.start)*w
+            local sy=(best[selected]-plot.low)/(plot.high-plot.low)*h
+            plot.marker:ClearAllPoints();plot.marker:SetPoint("CENTER",plot,"BOTTOMLEFT",sx,sy);plot.marker:Show()
+            f.hover:SetText(date("%d.%m.%Y %H:%M",best.at).."  |  "..E.Money(best[selected])..(selected=="net" and best.partial and " (partial)" or ""))
+        end
+        f.plot:SetScript("OnEnter",function(self) self.elapsed=1;self:SetScript("OnUpdate",Hover);Hover(self,0) end)
+        f.plot:SetScript("OnLeave",HideHover)
+        f.plot:SetScript("OnHide",HideHover)
     end
     ScanBags();Save()
     window:Show();window:Raise();Render()
