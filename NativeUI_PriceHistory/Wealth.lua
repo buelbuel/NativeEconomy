@@ -12,13 +12,14 @@ local function ReadBag(id,out)
     for slot=1,slots do
         local info=C_Container.GetContainerItemInfo(id,slot)
         if E.Table(info) and E.Number(info.itemID) and E.Number(info.stackCount)
-            and info.isBound==false then
+            and not (issecretvalue and issecretvalue(info.isBound)) and info.isBound==false then
             out[info.itemID]=(out[info.itemID] or 0)+info.stackCount
         end
     end
     return true
 end
 local function ScanBags()
+    if InCombatLockdown() then return end
     local items={}
     local last=NUM_TOTAL_BAG_FRAMES or NUM_BAG_FRAMES or 4
     for id=0,last do if not ReadBag(id,items) then return end end
@@ -27,7 +28,7 @@ end
 local function ScanBank()
     if not bankOpen then return end
     local items={}
-    local tabs=C_Bank and C_Bank.FetchPurchasedBankTabIDs and C_Bank.FetchPurchasedBankTabIDs(Enum.BankType.Character)
+    local tabs=C_Bank and C_Bank.FetchPurchasedBankTabIDs and Enum.BankType and C_Bank.FetchPurchasedBankTabIDs(Enum.BankType.Character)
     if E.Table(tabs) and #tabs>0 then
         for _,id in ipairs(tabs) do if not ReadBag(id,items) then return end end
     elseif BANK_CONTAINER then
@@ -44,7 +45,7 @@ local function ScanAuctions()
     if not E.Table(rows) then return end
     local active={}
     for _,a in ipairs(rows) do
-        if E.Table(a) and a.status==Enum.AuctionStatus.Active and E.Table(a.itemKey)
+        if E.Table(a) and not (issecretvalue and issecretvalue(a.status)) and a.status==Enum.AuctionStatus.Active and E.Table(a.itemKey)
             and E.Number(a.itemKey.itemID) and E.Number(a.quantity) then
             active[#active+1]={id=a.itemKey.itemID,quantity=a.quantity,
                 expires=E.Number(a.timeLeftSeconds) and Now()+a.timeLeftSeconds or nil}
@@ -72,6 +73,7 @@ local function Totals()
     end
     local ah,ahMissing=Value(auctions)
     local complete=ns.data and db.bank and db.auctions and missing+bankMissing+ahMissing==0 and expired==0
+        and Now()-db.bank.at<3600 and Now()-db.auctions.at<3600
     return {gold=gold,bag=bag,bank=bank,ah=ah,net=gold+bag+bank+ah,
         unknown=missing+bankMissing+ahMissing,complete=not not complete,expired=expired}
 end
@@ -102,7 +104,7 @@ local function Render()
     if not t then return end
     local f=window
     local function seen(v) return v and date("%d.%m %H:%M",v.at) or "not visited" end
-    f.summary:SetText("Liquid gold: "..E.Money(t.gold).."    |    Estimated net worth: "..(ns.data and E.Money(t.net) or "no prices"))
+    f.summary:SetText("Liquid gold: "..E.Money(t.gold).."    |    Net worth"..(t.complete and "" or " (partial)")..": "..(ns.data and E.Money(t.net) or "no prices"))
     f.bags:SetText("Bags: "..E.Money(t.bag).."    Bank: "..(db.bank and E.Money(t.bank) or "unknown").."    AH: "..(db.auctions and E.Money(t.ah) or "unknown"))
     f.coverage:SetText("Bank: "..seen(db.bank).."  |  Auctions: "..seen(db.auctions).."\n"..
         t.unknown.." unpriced units; "..t.expired.." cached expired listings excluded. Bound items and mail excluded.")
@@ -200,9 +202,9 @@ for _,name in ipairs({"PLAYER_LOGIN","PLAYER_MONEY","BAG_UPDATE_DELAYED","BANKFR
     "OWNED_AUCTIONS_UPDATED","PLAYER_REGEN_ENABLED"}) do pcall(event.RegisterEvent,event,name) end
 event:SetScript("OnEvent",function(self,name)
     if name=="PLAYER_LOGIN" then
-        NativeUIPriceEconomyDB=NativeUIPriceEconomyDB or {}
+        if type(NativeUIPriceEconomyDB)~="table" then NativeUIPriceEconomyDB={} end
         local root=NativeUIPriceEconomyDB
-        root.markets=root.markets or {}
+        if type(root.markets)~="table" then root.markets={} end
         market=ns.data and ns.data.market or "unknown"
         root.markets[market]=root.markets[market] or {history={}}
         db=root.markets[market]
