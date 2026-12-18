@@ -85,12 +85,15 @@ end
 function E.StyleWindow(f)
     f:SetFrameStrata("FULLSCREEN_DIALOG")
     f:SetToplevel(true)
-    local bg=f:CreateTexture(nil,"BACKGROUND",nil,-8)
-    bg:SetPoint("TOPLEFT",6,-6)
-    bg:SetPoint("BOTTOMRIGHT",-6,6)
-    bg:SetColorTexture(0.055,0.055,0.055,1)
     f:HookScript("OnMouseDown",function(self) self:Raise() end)
     f:HookScript("OnShow",function(self) self:Raise() end)
+end
+
+-- The same native portrait and metal border templates as Combined Backpack.
+function E.Inset(parent)
+    local f=CreateFrame("Frame",nil,parent,"InsetFrameTemplate")
+    f:EnableMouse(false)
+    return f
 end
 
 local function AddPrices(tooltip,data)
@@ -144,28 +147,29 @@ events:SetScript("OnEvent",function(self)
 end)
 
 function E.Panel(name,title,width,height)
-    local f=CreateFrame("Frame",name,UIParent,"BackdropTemplate")
+    local f=CreateFrame("Frame",name,UIParent,"PortraitFrameFlatTemplate")
     f:SetSize(width,height)
     f:SetPoint("CENTER")
-    f:SetFrameStrata("DIALOG")
     f:SetClampedToScreen(true)
     f:SetMovable(true)
     f:EnableMouse(true)
     f:RegisterForDrag("LeftButton")
     f:SetScript("OnDragStart",f.StartMoving)
     f:SetScript("OnDragStop",f.StopMovingOrSizing)
-    f:SetBackdrop({bgFile="Interface\\DialogFrame\\UI-DialogBox-Background",
-        edgeFile="Interface\\DialogFrame\\UI-DialogBox-Border",edgeSize=24,
-        insets={left=6,right=6,top=6,bottom=6}})
-    f:SetBackdropColor(0.06,0.06,0.06,1)
+    f:SetBorder("HeldBagLayout")
+    f:SetPortraitTextureSizeAndOffset(36,-4,1)
+    f:SetTitleOffsets(35,24)
+    f:SetPortraitToAsset("Interface\\Icons\\INV_Misc_Coin_01")
+    -- Retain the bag palette, with a mostly opaque body for overlapping charts.
+    if PANEL_BACKGROUND_COLOR then
+        local r,g,b=PANEL_BACKGROUND_COLOR:GetRGB()
+        f:SetBackgroundColor(CreateColor(r,g,b,0.97))
+    end
+    f:SetTitle(title)
+    f.title=f:GetTitleText()
+    f.CloseButton:SetScript("OnClick",function() f:Hide() end)
     E.StyleWindow(f)
-    local close=CreateFrame("Button",nil,f,"UIPanelCloseButton")
-    close:SetPoint("TOPRIGHT",-5,-5)
-    close:SetScript("OnClick",function() f:Hide() end)
     tinsert(UISpecialFrames,name)
-    f.title=f:CreateFontString(nil,"OVERLAY","GameFontNormalLarge")
-    f.title:SetPoint("TOPLEFT",18,-18)
-    f.title:SetText(title)
     f:Hide()
     return f
 end
