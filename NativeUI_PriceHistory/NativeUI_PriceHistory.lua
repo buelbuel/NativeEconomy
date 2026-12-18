@@ -306,7 +306,10 @@ local function AttachBrowseRows()
     -- Wait until Blizzard has initialized the view (the browse tab may not
     -- have been shown yet if the player starts on another tab).
     if not list.isInitialized then return end
-    ScrollUtil.AddInitializedFrameCallback(scroll, BindBrowseRow, nil, true)
+    scroll:ForEachFrame(BindBrowseRow)
+    ScrollUtil.AddInitializedFrameCallback(scroll, function(_, row)
+        BindBrowseRow(row)
+    end, list, false)
     attached = true
 end
 
