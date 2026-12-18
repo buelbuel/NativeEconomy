@@ -119,7 +119,7 @@ local function Render()
     f.bags:SetText("Bags: "..E.Money(t.bag).."    Bank: "..(db.bank and E.Money(t.bank) or "unknown").."    AH: "..(db.auctions and E.Money(t.ah) or "unknown"))
     f.coverage:SetText("Bank: "..seen(db.bank).."  |  Auctions: "..seen(db.auctions).."\n"..
         t.unknown.." unpriced units; "..t.expired.." cached expired listings excluded. Bound items and mail excluded.")
-    f.note:SetText("Estimated market value, not guaranteed sale proceeds. Cached bank/AH values can be stale; partial samples are marked.")
+    f.note:SetText("Faded lines bridge gaps between real samples; no prices are invented. Orange points mark partial valuations.")
     f.plot.samples=nil
     f.plot.marker:Hide()
     f.hover:SetText("")
@@ -164,11 +164,15 @@ local function Render()
         f.dots[i]=dot
         dot:SetSize(4,4);dot:SetColorTexture(1,partial and 0.45 or 0.8,0.2,1)
         dot:ClearAllPoints();dot:SetPoint("CENTER",f.plot,"BOTTOMLEFT",x,y);dot:Show()
-        if prev and p.at-prev[3]<=step*2.5 then
+        if prev then
             used=used+1
             local line=f.lines[used] or f.plot:CreateLine(nil,"ARTWORK")
             f.lines[used]=line
-            if partial or prev[4] then line:SetColorTexture(0.85,0.45,0.2,0.65) else line:SetColorTexture(0.9,0.7,0.25,1) end
+            -- Bridge every gap, but keep unobserved intervals visually distinct.
+            if p.at-prev[3]>step*2.5 then
+                line:SetColorTexture(0.85,0.65,0.35,0.45)
+            elseif partial or prev[4] then line:SetColorTexture(0.85,0.45,0.2,0.85)
+            else line:SetColorTexture(0.9,0.7,0.25,1) end
             line:SetThickness(1.5)
             line:SetStartPoint("BOTTOMLEFT",prev[1],prev[2]);line:SetEndPoint("BOTTOMLEFT",x,y);line:Show()
         end
@@ -257,6 +261,11 @@ function ns.openWealth()
     ScanBags();Save()
     window:Show();window:Raise();Render()
 end
+function NativeUI_ToggleWealth()
+    if window and window:IsShown() then window:Hide();return end
+    ns.openWealth()
+end
+BINDING_NAME_NATIVEUI_WEALTH_TOGGLE="NativeUI: Toggle wealth"
 function ns.wealthRefresh()
     if not E.Enabled("wealth") then if window then window:Hide() end;return end
     Queue("bags")
