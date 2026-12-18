@@ -120,9 +120,7 @@ end
 local function CreateWindow()
     local f = ns.economy.Panel("NativeUIItemInspectorFrame","Item inspector",560,410)
     ns.economy.Position(f,"inspector")
-    f.title:SetWidth(510)
-    f.title:SetJustifyH("LEFT")
-    f.subtitle = Label(f, "GameFontHighlightSmall", "TOPLEFT", f.title, "BOTTOMLEFT", 0, -8)
+    f.subtitle = Label(f, "GameFontHighlightSmall", "TOPLEFT", f, "TOPLEFT", 18, -38)
     f.subtitle:SetWidth(524)
     f.subtitle:SetJustifyH("LEFT")
     f.buttons = {}
@@ -141,6 +139,10 @@ local function CreateWindow()
     local plot = CreateFrame("Frame", nil, f)
     plot:SetPoint("TOPLEFT", 112, -128)
     plot:SetPoint("BOTTOMRIGHT", -24, 110)
+    local inset=ns.economy.Inset(f)
+    inset:SetPoint("TOPLEFT",plot,"TOPLEFT",-5,5)
+    inset:SetPoint("BOTTOMRIGHT",plot,"BOTTOMRIGHT",5,-5)
+    inset:SetFrameLevel(f:GetFrameLevel());plot:SetFrameLevel(f:GetFrameLevel()+2)
     InitHover(plot, f)
     f.plot = plot
     f.grid, f.ylabels, f.xlabels, f.lines, f.dots = {}, {}, {}, {}, {}
@@ -221,6 +223,11 @@ local function Render()
     local name = C_Item.GetItemNameByID and C_Item.GetItemNameByID(itemID) or C_Item.GetItemInfo(itemID)
     if issecretvalue and issecretvalue(name) then name = nil end
     f.title:SetText(name or ("Item "..itemID))
+    if C_Item.GetItemIconByID then
+        local icon=C_Item.GetItemIconByID(itemID)
+        if ns.economy.Number(icon) and icon>0 then f:SetPortraitToAsset(icon)
+        else f:SetPortraitToAsset("Interface\\Icons\\INV_Misc_Coin_01") end
+    end
     f.source.url = "https://umbralmarket.com/forever/item/"..itemID
     f.source:SetText(f.source.url)
     f.source:ClearFocus()
