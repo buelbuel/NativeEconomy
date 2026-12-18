@@ -1,0 +1,223 @@
+local _,ns=...
+local E=ns.economy
+local db,market,window,bankOpen,auctionOpen
+local bags,dirty,queued={}, {}, false
+local selected,period= "net", 7
+local periods={1,7,30,90}
+local function Now() return time() end
+local function ReadBag(id,out)
+    if not E.Number(id) and id~=BANK_CONTAINER then return false end
+    local slots=C_Container.GetContainerNumSlots(id)
+    if not E.Number(slots) then return false end
+    for slot=1,slots do
+        local info=C_Container.GetContainerItemInfo(id,slot)
+        if E.Table(info) and E.Number(info.itemID) and E.Number(info.stackCount)
+            and info.isBound==false then
+            out[info.itemID]=(out[info.itemID] or 0)+info.stackCount
+        end
+    end
+    return true
+end
+local function ScanBags()
+    local items={}
+    local last=NUM_TOTAL_BAG_FRAMES or NUM_BAG_FRAMES or 4
+    for id=0,last do if not ReadBag(id,items) then return end end
+    bags=items
+end
+local function ScanBank()
+    if not bankOpen then return end
+    local items={}
+    local tabs=C_Bank and C_Bank.FetchPurchasedBankTabIDs and C_Bank.FetchPurchasedBankTabIDs(Enum.BankType.Character)
+    if E.Table(tabs) and #tabs>0 then
+        for _,id in ipairs(tabs) do if not ReadBag(id,items) then return end end
+    elseif BANK_CONTAINER then
+        if not ReadBag(BANK_CONTAINER,items) then return end
+        local n=NUM_BANKBAGSLOTS or 7
+        local first=(NUM_TOTAL_BAG_FRAMES or NUM_BAG_FRAMES or 4)+1
+        for id=first,first+n-1 do if not ReadBag(id,items) then return end end
+    else return end
+    db.bank={items=items,at=Now()}
+end
+local function ScanAuctions()
+    if not auctionOpen then return end
+    local rows=C_AuctionHouse.GetOwnedAuctions()
+    if not E.Table(rows) then return end
+    local active={}
+    for _,a in ipairs(rows) do
+        if E.Table(a) and a.status==Enum.AuctionStatus.Active and E.Table(a.itemKey)
+            and E.Number(a.itemKey.itemID) and E.Number(a.quantity) then
+            active[#active+1]={id=a.itemKey.itemID,quantity=a.quantity,
+                expires=E.Number(a.timeLeftSeconds) and Now()+a.timeLeftSeconds or nil}
+        end
+    end
+    db.auctions={rows=active,at=Now()}
+end
+local function Value(items)
+    local sum,unknown=0,0
+    for id,n in pairs(items or {}) do
+        local p=E.Price(id)
+        if p then sum=sum+p*n else unknown=unknown+n end
+    end
+    return sum,unknown
+end
+local function Totals()
+    local gold=GetMoney()
+    if not E.Number(gold) then return end
+    local bag,missing=Value(bags)
+    local bank,bankMissing=Value(db.bank and db.bank.items)
+    local auctions,expired={},0
+    for _,a in ipairs(db.auctions and db.auctions.rows or {}) do
+        if a.expires and a.expires<=Now() then expired=expired+1
+        else auctions[a.id]=(auctions[a.id] or 0)+a.quantity end
+    end
+    local ah,ahMissing=Value(auctions)
+    local complete=ns.data and db.bank and db.auctions and missing+bankMissing+ahMissing==0 and expired==0
+    return {gold=gold,bag=bag,bank=bank,ah=ah,net=gold+bag+bank+ah,
+        unknown=missing+bankMissing+ahMissing,complete=not not complete,expired=expired}
+end
+local function Save()
+    if not db or not E.Enabled("wealth") then return end
+    local totals=Totals()
+    if not totals then return end
+    local now=Now()
+    local history=db.history
+    local key=math.floor(now/900)
+    local point={at=now,gold=totals.gold,net=ns.data and totals.net or nil,
+        partial=not totals.complete,market=market}
+    if #history>0 and math.floor(history[#history].at/900)==key and history[#history].market==market then
+        history[#history]=point
+    else history[#history+1]=point end
+    local first=1
+    while history[first] and history[first].at<now-90*86400 do first=first+1 end
+    if first>1 then
+        local out={}
+        for i=first,#history do out[#out+1]=history[i] end
+        db.history=out
+    end
+end
+
+local function Render()
+    if not window or not window:IsShown() or not db then return end
+    local t=Totals()
+    if not t then return end
+    local f=window
+    local function seen(v) return v and date("%d.%m %H:%M",v.at) or "not visited" end
+    f.summary:SetText("Liquid gold: "..E.Money(t.gold).."    |    Estimated net worth: "..(ns.data and E.Money(t.net) or "no prices"))
+    f.bags:SetText("Bags: "..E.Money(t.bag).."    Bank: "..(db.bank and E.Money(t.bank) or "unknown").."    AH: "..(db.auctions and E.Money(t.ah) or "unknown"))
+    f.coverage:SetText("Bank: "..seen(db.bank).."  |  Auctions: "..seen(db.auctions).."\n"..
+        t.unknown.." unpriced units; "..t.expired.." cached expired listings excluded. Bound items and mail excluded.")
+    f.note:SetText("Estimated market value, not guaranteed sale proceeds. Cached bank/AH values can be stale; partial samples are marked.")
+    for _,r in ipairs(f.lines) do r:Hide() end
+    for _,r in ipairs(f.dots) do r:Hide() end
+    local now=Now()
+    local start=now-period*86400
+    local step=period==1 and 900 or period==7 and 3600 or period==30 and 21600 or 86400
+    local bucket={}
+    for _,p in ipairs(db.history) do
+        if p.at>=start and p.at<=now and (selected=="gold" or p.market==market) and E.Number(p[selected]) then
+            bucket[math.floor(p.at/step)]=p
+        end
+    end
+    local points={}
+    for _,p in pairs(bucket) do points[#points+1]=p end
+    table.sort(points,function(a,b)return a.at<b.at end)
+    local low,high
+    for _,p in ipairs(points) do low=low and math.min(low,p[selected]) or p[selected];high=high and math.max(high,p[selected]) or p[selected] end
+    if not low then f.axis:SetText("No recorded history yet.");return end
+    local pad=math.max(1,(high-low)*0.1,high*0.015)
+    low,high=math.max(0,low-pad),high+pad
+    f.axis:SetText(E.Money(low).." – "..E.Money(high).."  |  "..date("%d.%m",start).." – "..date("%d.%m",now).."  |  "..#points.." samples")
+    local w,h=f.plot:GetWidth(),f.plot:GetHeight()
+    if w<=0 or h<=0 then return end
+    local prev,used=nil,0
+    for i,p in ipairs(points) do
+        local x=(p.at-start)/(now-start)*w
+        local y=(p[selected]-low)/(high-low)*h
+        local partial=selected=="net" and p.partial
+        local dot=f.dots[i] or f.plot:CreateTexture(nil,"OVERLAY")
+        f.dots[i]=dot
+        dot:SetSize(4,4);dot:SetColorTexture(1,partial and 0.45 or 0.8,0.2,1)
+        dot:ClearAllPoints();dot:SetPoint("CENTER",f.plot,"BOTTOMLEFT",x,y);dot:Show()
+        if prev and not partial and not prev[4] and p.at-prev[3]<=step*2.5 then
+            used=used+1
+            local line=f.lines[used] or f.plot:CreateLine(nil,"ARTWORK")
+            f.lines[used]=line
+            line:SetColorTexture(0.9,0.7,0.25,1);line:SetThickness(1.5)
+            line:SetStartPoint("BOTTOMLEFT",prev[1],prev[2]);line:SetEndPoint("BOTTOMLEFT",x,y);line:Show()
+        end
+        prev={x,y,p.at,partial}
+    end
+end
+local function Flush()
+    queued=false
+    if not db or not E.Enabled("wealth") or InCombatLockdown() then return end
+    local work=dirty;dirty={}
+    if work.bags then ScanBags() end
+    if work.bank then ScanBank() end
+    if work.auctions then ScanAuctions() end
+    Save();Render()
+end
+local function Queue(key)
+    if key then dirty[key]=true end
+    if not db or not E.Enabled("wealth") or queued or InCombatLockdown() then return end
+    queued=true
+    C_Timer.After(0.5,Flush)
+end
+function ns.openWealth()
+    if not E.Enabled("wealth") then print("NativeUI | Wealth tracking is disabled in Settings.");return end
+    if not db or InCombatLockdown() then return end
+    if not window then
+        local f=E.Panel("NativeUIWealthFrame","Wealth",540,410)
+        window=f
+        f:SetFrameStrata("FULLSCREEN_DIALOG")
+        f.summary=E.Text(f,"GameFontNormal",18,-48,504)
+        f.bags=E.Text(f,nil,18,-70,504)
+        f.coverage=E.Text(f,nil,18,-92,504)
+        E.Button(f,"Net worth",18,-138,104,function() selected="net";Render() end)
+        E.Button(f,"Liquid gold",126,-138,104,function() selected="gold";Render() end)
+        for i,p in ipairs(periods) do
+            local v=p
+            E.Button(f,p==1 and "24h" or p.."d",245+(i-1)*65,-138,61,function() period=v;Render() end)
+        end
+        f.plot=CreateFrame("Frame",nil,f)
+        f.plot:SetPoint("TOPLEFT",18,-172);f.plot:SetPoint("BOTTOMRIGHT",-18,83)
+        local bg=f.plot:CreateTexture(nil,"BACKGROUND");bg:SetAllPoints();bg:SetColorTexture(0,0,0,0.4)
+        f.lines,f.dots={},{}
+        f.axis=E.Text(f,nil,18,-333,504)
+        f.note=E.Text(f,"GameFontDisableSmall",18,-358,504)
+    end
+    ScanBags();Save()
+    window:Show();window:Raise();Render()
+end
+function ns.wealthRefresh()
+    if not E.Enabled("wealth") then if window then window:Hide() end;return end
+    Queue("bags")
+end
+
+local event=CreateFrame("Frame")
+for _,name in ipairs({"PLAYER_LOGIN","PLAYER_MONEY","BAG_UPDATE_DELAYED","BANKFRAME_OPENED","BANKFRAME_CLOSED",
+    "PLAYERBANKSLOTS_CHANGED","PLAYERBANKBAGSLOTS_CHANGED","AUCTION_HOUSE_SHOW","AUCTION_HOUSE_CLOSED",
+    "OWNED_AUCTIONS_UPDATED","PLAYER_REGEN_ENABLED"}) do pcall(event.RegisterEvent,event,name) end
+event:SetScript("OnEvent",function(self,name)
+    if name=="PLAYER_LOGIN" then
+        NativeUIPriceEconomyDB=NativeUIPriceEconomyDB or {}
+        local root=NativeUIPriceEconomyDB
+        root.markets=root.markets or {}
+        market=ns.data and ns.data.market or "unknown"
+        root.markets[market]=root.markets[market] or {history={}}
+        db=root.markets[market]
+        Queue("bags")
+        -- A single low-frequency event timer records idle gold/value samples.
+        C_Timer.NewTicker(900,function() if E.Enabled("wealth") then Queue() end end)
+        return
+    end
+    if not db then return end
+    if name=="BANKFRAME_OPENED" then bankOpen=true;Queue("bank")
+    elseif name=="BANKFRAME_CLOSED" then bankOpen=false
+    elseif name=="AUCTION_HOUSE_SHOW" then auctionOpen=true
+    elseif name=="AUCTION_HOUSE_CLOSED" then auctionOpen=false
+    elseif name=="OWNED_AUCTIONS_UPDATED" then Queue("auctions")
+    elseif name=="BAG_UPDATE_DELAYED" then Queue("bags");if bankOpen then Queue("bank") end
+    elseif name=="PLAYERBANKSLOTS_CHANGED" or name=="PLAYERBANKBAGSLOTS_CHANGED" then Queue("bank")
+    else Queue() end
+end)
