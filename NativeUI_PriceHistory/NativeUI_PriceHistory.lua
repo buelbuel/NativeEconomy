@@ -173,6 +173,9 @@ local function CreateWindow()
             print("NativeUI | Reload data after combat.")
         else
             print("NativeUI | Reloading downloaded data. In the companion, press Enter to request a sync.")
+            if registered then
+                store.reopenItem, store.reopenPeriod = itemID, index
+            end
             ReloadUI()
         end
     end)
@@ -391,5 +394,21 @@ if type(store.period)=="number" and periods[store.period] then index=store.perio
 if registered then UI.settings.PriceHistory=RegisterSettings end
 UI.initialized.PriceHistory=true
 ns.open = OpenChart
+
+-- A reload requested from the chart returns to the same item and period.
+local reopenItem, reopenPeriod = ItemID(store.reopenItem), store.reopenPeriod
+store.reopenItem, store.reopenPeriod = nil, nil
+if reopenItem then
+    local login = CreateFrame("Frame")
+    login:RegisterEvent("PLAYER_LOGIN")
+    login:SetScript("OnEvent", function(self)
+        self:UnregisterAllEvents()
+        C_Timer.After(0, function()
+            if InCombatLockdown() then return end
+            if type(reopenPeriod) == "number" and periods[reopenPeriod] then index = reopenPeriod end
+            NativeUI_OpenPriceHistory(reopenItem)
+        end)
+    end)
+end
 
 
