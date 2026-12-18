@@ -200,19 +200,40 @@ local function CreateWindow()
     f.status:SetWidth(504)
     f.status:SetJustifyH("LEFT")
     f.status:SetWordWrap(true)
+    -- Keep attribution on the source action, not in a permanent footer.
+    -- LaunchURL is restricted in Forever; do not call it from addon code.
     local source = CreateFrame("EditBox", nil, f, "InputBoxTemplate")
-    source:SetSize(490, 20)
+    source:SetSize(328, 20)
     source:SetPoint("BOTTOMLEFT", 21, 14)
     source:SetAutoFocus(false)
     source:SetFontObject(ChatFontNormal)
-    source:SetScript("OnEscapePressed", source.ClearFocus)
+    source:SetScript("OnEscapePressed", function(self) self:ClearFocus(); self:Hide() end)
+    source:SetScript("OnEnterPressed", function(self) self:ClearFocus(); self:Hide() end)
     source:SetScript("OnEditFocusGained", function(self) self:HighlightText() end)
     source:SetScript("OnTextChanged", function(self, user)
-        if user then self:SetText(self.url or "") end
+        if user then self:SetText(self.url or ""); self:HighlightText() end
     end)
+    source:Hide()
     f.source = source
-    f.credit = Label(f, "GameFontDisableSmall", "BOTTOMLEFT", source, "TOPLEFT", 0, 4)
-    f.credit:SetText("Data by Umbral Market • Blizzard Battle.net API • copy item URL below")
+    local copy = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    copy:SetSize(150,22)
+    copy:SetPoint("BOTTOMRIGHT",-18,13)
+    copy:SetText("Copy market link")
+    copy:SetScript("OnClick",function()
+        source:SetText(source.url or "")
+        source:Show()
+        source:SetFocus()
+        source:HighlightText()
+    end)
+    copy:SetScript("OnEnter",function(self)
+        GameTooltip:SetOwner(self,"ANCHOR_TOP")
+        GameTooltip:SetText("Umbral Market")
+        GameTooltip:AddLine("Market data by Umbral Market / Blizzard Battle.net API.",1,1,1,true)
+        GameTooltip:AddLine("Click, then press Ctrl+C (Cmd+C on macOS) to copy the item URL.",1,1,1,true)
+        GameTooltip:Show()
+    end)
+    copy:SetScript("OnLeave",function() GameTooltip:Hide() end)
+    f:HookScript("OnHide",function() source:ClearFocus();source:Hide() end)
     return f
 end
 
@@ -236,6 +257,7 @@ local function Render()
     f.source.url = "https://umbralmarket.com/forever/item/"..itemID
     f.source:SetText(f.source.url)
     f.source:ClearFocus()
+    f.source:Hide()
     local data = ns.data
     if not data or data.version ~= 1 then
         f.subtitle:SetText("No downloaded data")
