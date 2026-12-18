@@ -117,11 +117,20 @@ local function Render()
     f.gold:SetText(E.Money(t.gold))
     f.netLabel:SetText(t.complete and "Net worth" or "Net worth (partial)")
     local parts={t.gold,loaded and t.bag or nil,loaded and db.bank and t.bank or nil,loaded and db.auctions and t.ah or nil}
+    local sum=0
+    for i=1,4 do sum=sum+(parts[i] or 0) end
+    local offset=0
     for i,row in ipairs(f.assets) do
         local v=parts[i]
         row.value:SetText(E.Money(v))
-        row.bar:SetWidth(math.max(0.01,120*(v or 0)/math.max(1,t.net)))
+        local width=sum>0 and f.distribution:GetWidth()*(v or 0)/sum or 0
+        row.segment:ClearAllPoints()
+        row.segment:SetPoint("TOPLEFT",f.distribution,"TOPLEFT",offset,0)
+        row.segment:SetWidth(math.max(0.01,width))
+        row.segment:SetShown(width>0)
+        offset=offset+width
     end
+    f.distribution:SetAlpha(loaded and 1 or 0.4)
     f.coverage:SetText(t.unknown.." unpriced units  |  Bank: "..(db.bank and date("%d.%m %H:%M",db.bank.at) or "not visited")..
         "  |  AH: "..(db.auctions and date("%d.%m %H:%M",db.auctions.at) or "not visited"))
     f.status:SetText(E.PriceStatus())
@@ -221,7 +230,7 @@ function ns.openWealth()
     if not E.Enabled("wealth") then print("NativeUI | Wealth tracking is disabled in Settings.");return end
     if not db or InCombatLockdown() then return end
     if not window then
-        local f=E.Panel("NativeUIEconomyFrame","Economy",600,525)
+        local f=E.Panel("NativeUIEconomyFrame","Economy",600,495)
         window=f
         E.Position(f,"dashboard")
         f.netLabel=E.Text(f,"GameFontHighlightSmall",20,-52,275)
@@ -229,26 +238,32 @@ function ns.openWealth()
         f.net=E.Text(f,"GameFontNormalLarge",20,-70,275)
         f.gold=E.Text(f,"GameFontHighlightLarge",310,-70,265)
         f.assets={}
+        f.distribution=CreateFrame("Frame",nil,f)
+        f.distribution:SetSize(560,12);f.distribution:SetPoint("TOPLEFT",20,-108)
+        local bg=f.distribution:CreateTexture(nil,"BACKGROUND")
+        bg:SetAllPoints();bg:SetColorTexture(0.16,0.16,0.16,1)
+        local colors={{0.83,0.65,0.30},{0.40,0.67,0.87},{0.62,0.49,0.79},{0.38,0.72,0.49}}
         for i,name in ipairs({"Gold","Inventory","Bank","Auctions"}) do
-            local y=-106-(i-1)*21
-            E.Text(f,nil,20,y,110):SetText(name)
-            local bar=CreateFrame("Frame",nil,f)
-            bar:SetSize(120,7);bar:SetPoint("TOPLEFT",135,y-4)
-            local bg=bar:CreateTexture(nil,"BACKGROUND");bg:SetAllPoints();bg:SetColorTexture(0.2,0.2,0.2,1)
-            local fill=bar:CreateTexture(nil,"ARTWORK");fill:SetPoint("LEFT");fill:SetHeight(7);fill:SetColorTexture(0.75,0.59,0.28,1)
-            local value=E.Text(f,nil,275,y,300)
-            f.assets[i]={bar=fill,value=value}
+            local x=20+(i-1)*142
+            local color=colors[i]
+            local segment=f.distribution:CreateTexture(nil,"ARTWORK")
+            segment:SetHeight(12);segment:SetColorTexture(unpack(color));segment:Hide()
+            local swatch=f:CreateTexture(nil,"ARTWORK")
+            swatch:SetSize(8,8);swatch:SetPoint("TOPLEFT",x,-134);swatch:SetColorTexture(unpack(color))
+            E.Text(f,"GameFontHighlightSmall",x+13,-131,124):SetText(name)
+            local value=E.Text(f,"GameFontHighlightSmall",x,-148,138)
+            f.assets[i]={segment=segment,value=value}
         end
-        f.coverage=E.Text(f,"GameFontDisableSmall",20,-194,560)
-        E.Text(f,"GameFontNormal",20,-222,220):SetText("Wealth history")
+        f.coverage=E.Text(f,"GameFontDisableSmall",20,-170,560)
+        E.Text(f,"GameFontNormal",20,-195,220):SetText("Wealth history")
         f.periodButtons={}
         for i,p in ipairs(periods) do
             local v=p
-            f.periodButtons[v]=E.Button(f,p==1 and "24h" or p.."d",326+(i-1)*64,-217,60,function() period=v;Render() end)
+            f.periodButtons[v]=E.Button(f,p==1 and "24h" or p.."d",326+(i-1)*64,-190,60,function() period=v;Render() end)
         end
-        E.Text(f,nil,20,-246,560):SetText("|cffffc740Net worth|r     |cff8fc7ffLiquid gold|r")
+        E.Text(f,nil,20,-219,560):SetText("|cffffc740Net worth|r     |cff8fc7ffLiquid gold|r")
         f.plot=CreateFrame("Frame",nil,f)
-        f.plot:SetPoint("TOPLEFT",124,-267);f.plot:SetPoint("BOTTOMRIGHT",-22,85)
+        f.plot:SetPoint("TOPLEFT",124,-240);f.plot:SetPoint("BOTTOMRIGHT",-22,85)
         local bg=f.plot:CreateTexture(nil,"BACKGROUND");bg:SetAllPoints();bg:SetColorTexture(0,0,0,0.35)
         f.lines,f.dots,f.markers,f.grid,f.ylabels={},{},{},{},{}
         for i=1,4 do
@@ -261,10 +276,10 @@ function ns.openWealth()
             local marker=f.plot:CreateTexture(nil,"OVERLAY",nil,2)
             marker:SetSize(7,7);marker:SetColorTexture(1,1,1,1);marker:Hide();f.markers[key]=marker
         end
-        f.dates=E.Text(f,"GameFontDisableSmall",124,-445,450)
-        f.hover=E.Text(f,nil,20,-463,560)
-        f.status=E.Text(f,"GameFontDisableSmall",20,-500,355)
-        local load=E.Button(f,"Load downloaded prices",395,-493,185,E.LoadDownloadedPrices)
+        f.dates=E.Text(f,"GameFontDisableSmall",124,-415,450)
+        f.hover=E.Text(f,nil,20,-433,560)
+        f.status=E.Text(f,"GameFontDisableSmall",20,-470,355)
+        local load=E.Button(f,"Load downloaded prices",395,-463,185,E.LoadDownloadedPrices)
         load:SetScript("OnEnter",function(self)
             GameTooltip:SetOwner(self,"ANCHOR_TOP");GameTooltip:SetText("Load downloaded prices")
             GameTooltip:AddLine("Reloads the UI to import the companion's download.",1,1,1,true);GameTooltip:Show()
