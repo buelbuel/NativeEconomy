@@ -185,7 +185,7 @@ function E.Panel(name,title,key,width)
     f:SetBorder("HeldBagLayout")
     f:SetPortraitTextureSizeAndOffset(36,-4,1)
     f:SetTitleOffsets(35,-24)
-    f:SetPortraitToAsset("Interface\\Icons\\INV_Misc_Coin_01")
+    f:SetPortraitToAsset(E.icon)
     -- Retain the bag palette, with a mostly opaque body for overlapping charts.
     if PANEL_BACKGROUND_COLOR then
         local r,g,b=PANEL_BACKGROUND_COLOR:GetRGB()
@@ -272,6 +272,7 @@ function NativeUI_ToggleEconomy() E.Toggle() end
 function ns.initEconomy()
     if type(NativeUIPriceEconomyDB)~="table" then NativeUIPriceEconomyDB={} end
     if type(NativeUIPriceEconomyDB.options)~="table" then NativeUIPriceEconomyDB.options={} end
+    E.icon=C_AddOns.GetAddOnMetadata("NativeUI_PriceHistory","IconTexture")
     E.ResolvePrices()
     InstallTooltips()
     local state=UIState()

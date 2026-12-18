@@ -3,25 +3,25 @@ local E = ns.economy
 
 function ns.initBagButtons()
     local bag, search = ContainerFrameCombinedBags, BagItemSearchBox
-    local tools = CreateFrame("Frame", nil, bag)
-    tools:SetSize(48,22)
-    tools:Hide()
-
+    local tools
     local function Button(x, atlas, label, action)
         local button = CreateFrame("Button", nil, tools, "SquareIconButtonTemplate")
         button:SetSize(22,22)
         button:SetPoint("LEFT", x,0)
-        button:SetAtlas(atlas)
+        if atlas then button:SetAtlas(atlas) else button:SetIcon(E.icon) end
         button:SetTooltipInfo(label)
         button:SetOnClickHandler(action)
     end
-    Button(0, "coin-gold", "Economy", E.Toggle)
-    Button(26, "auctionhouse-icon-favorite", "Watchlist", ns.toggleWatchlist)
-
     local function Layout()
         if not bag:IsShown() or search:GetParent() ~= bag or not search:IsShown() or InCombatLockdown() then
-            tools:Hide()
+            if tools then tools:Hide() end
             return
+        end
+        if not tools then
+            tools = CreateFrame("Frame", nil, bag)
+            tools:SetSize(48,22)
+            Button(0, nil, "Economy", E.Toggle)
+            Button(26, "auctionhouse-icon-favorite", "Watchlist", ns.toggleWatchlist)
         end
         -- Forever anchors search at (62,-37). Mouse mode uses a fixed
         -- width and a sort button. Gamepad mode stretches to the right edge.
