@@ -13,8 +13,8 @@ end
 
 local periods = {{"24h", 86400, true}, {"7d", 604800}, {"30d", 2592000}, {"90d", 7776000}}
 local index, itemID, frame = 2
-local Money = ns.economy.Money
-local ExactMoney = Money
+local Money = ns.economy.AxisMoney
+local ExactMoney = ns.economy.Money
 
 local function HideHover(plot)
     plot:SetScript("OnUpdate", nil)
@@ -139,10 +139,7 @@ local function CreateWindow()
     local plot = CreateFrame("Frame", nil, f)
     plot:SetPoint("TOPLEFT", 112, -128)
     plot:SetPoint("BOTTOMRIGHT", -24, 110)
-    local inset=ns.economy.Inset(f)
-    inset:SetPoint("TOPLEFT",plot,"TOPLEFT",-5,5)
-    inset:SetPoint("BOTTOMRIGHT",plot,"BOTTOMRIGHT",5,-5)
-    inset:SetFrameLevel(f:GetFrameLevel());plot:SetFrameLevel(f:GetFrameLevel()+2)
+    ns.economy.StyleChart(plot)
     InitHover(plot, f)
     f.plot = plot
     f.grid, f.ylabels, f.xlabels, f.lines, f.dots = {}, {}, {}, {}, {}
@@ -283,7 +280,7 @@ local function Render()
         local fraction=(i-1)/2
         local label=f.xlabels[i]
         label:ClearAllPoints()
-        label:SetPoint("TOP", f.plot, "BOTTOMLEFT", w*fraction,-6)
+        label:SetPoint(i==1 and "TOPLEFT" or i==3 and "TOPRIGHT" or "TOP", f.plot, "BOTTOMLEFT", w*fraction,-8)
         label:SetText(date(period[3] and "%H:%M" or "!%d.%m", start+(finish-start)*fraction))
         label:Show()
     end
