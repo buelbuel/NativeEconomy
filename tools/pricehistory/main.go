@@ -40,7 +40,7 @@ type historyResponse struct {
  TS int64
  Days []int64
  Fields []string
- Items map[string][][]int64
+ Items map[string][][]json.RawMessage
 }
 type itemsResponse struct {
  Region string
@@ -131,7 +131,9 @@ func dailyPrices(r historyResponse) (map[int][]int64,error) {
   for i,row:=range rows {
    if row==nil {continue}
    if len(row)<=priceCol {return nil,fmt.Errorf("item %d: short daily row",id)}
-   if row[priceCol]>0 {values[i]=row[priceCol]}
+   var price int64
+   if err:=json.Unmarshal(row[priceCol],&price);err!=nil{return nil,fmt.Errorf("item %d: invalid daily price: %w",id,err)}
+   if price>0 {values[i]=price}
   }
   out[id]=values
  }
@@ -230,11 +232,13 @@ func syncPrices(ctx context.Context,c config) error {
  var history historyResponse
  if err:=get(ctx,"/history",url.Values{"region":{c.region},"house":{strconv.Itoa(house)}},&history);err!=nil{return err}
  if history.Region!=c.region || history.House!=house {return errors.New("wrong history market")}
+ if len(history.Items)==0 {return errors.New("empty daily history; preserving previous data")}
  daily,err:=dailyPrices(history);if err!=nil{return err}
  var items itemsResponse
  if err:=get(ctx,"/items",url.Values{"region":{c.region},"set":{selected.Set},"faction":{c.faction}},&items);err!=nil{return err}
  if items.Region!=c.region || items.House!=house || items.TS<=0 || items.TS>time.Now().Unix()+300 {return errors.New("invalid current-price market or timestamp")}
  current,err:=currentPrices(items);if err!=nil{return err}
+ if len(current)==0 {return errors.New("empty current prices; preserving previous data")}
  cachePath:=filepath.Join(c.addon,fmt.Sprintf(".hourly-%s-%d.json",c.region,house))
  cached,err:=readCache(cachePath,c.region,house);if err!=nil{return err}
  if n:=len(cached.Snapshots);n>0 && cached.Snapshots[n-1].TS>items.TS {return errors.New("provider snapshot moved backwards; preserving previous data")}
