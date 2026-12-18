@@ -141,7 +141,7 @@ local function Render()
     elseif t.unknown>0 then notes[#notes+1]=t.unknown.." unpriced units" end
     if not db.bank or Now()-db.bank.at>=3600 then notes[#notes+1]="Bank not current" end
     if not db.auctions or Now()-db.auctions.at>=3600 or t.expired>0 then notes[#notes+1]="AH not current" end
-    f.coverage:SetText(#notes>0 and table.concat(notes,"  ·  ") or "All tracked assets priced")
+    f.coverage:SetText(#notes>0 and table.concat(notes,"  ·  ").."  (?)" or "All tracked assets priced  (?)")
     f.coverage:SetTextColor(t.complete and 0.65 or 1,t.complete and 0.9 or 0.75,t.complete and 0.65 or 0.35)
     f.status:SetText(E.PriceStatus())
     for days,b in pairs(f.periodButtons) do b:SetEnabled(days~=period) end
@@ -183,7 +183,7 @@ local function Render()
     end
     if not low then f.hover:SetText("No recorded history yet.");return end
     local interval=math.max(1,(high-low)/3)
-    local power=10^math.floor(math.log10(interval))
+    local power=10^math.floor((math.log(interval)/math.log(10)))
     local normalized=interval/power
     local tick=(normalized<=1 and 1 or normalized<=2 and 2 or normalized<=5 and 5 or 10)*power
     low=math.max(0,math.floor(low/tick)*tick)
@@ -266,13 +266,14 @@ function ns.openWealth()
             local swatch=f:CreateTexture(nil,"ARTWORK")
             swatch:SetSize(8,8);swatch:SetPoint("TOPLEFT",x,-107);swatch:SetColorTexture(unpack(color))
             E.Text(f,"GameFontHighlightSmall",x+13,-104,116):SetText(name)
-            local value=E.Text(f,"GameFontHighlightSmall",x,-120,126)
+            local value=E.Text(f,"GameFontHighlightSmall",x+13,-120,116)
             f.assets[i]={segment=segment,value=value}
         end
         local coverage=CreateFrame("Frame",nil,f)
         coverage:SetSize(520,20);coverage:SetPoint("TOPLEFT",20,-139)
         coverage:EnableMouse(true)
         f.coverage=E.Text(coverage,"GameFontHighlightSmall",0,-2,520)
+        f.coverage:SetWordWrap(false)
         coverage:SetScript("OnEnter",function(self)
             local t=f.valuation
             if not t then return end
