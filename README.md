@@ -1,13 +1,13 @@
 # NativeEconomy
 
-**0.1.0-alpha.1 · WoW Forever 1.60.1 · masHugac**
+**0.1.0-alpha.2 · WoW Forever 1.60.1 · masHugac**
 
 NativeEconomy tracks gold, inventory value and auction prices. It adds a watchlist, item charts, tooltip prices and recipe estimates to Blizzard’s interface. It runs on its own with no other addon or external library required.
 
 ## Install
 
 1. Close WoW. If you have used NativeUI Economy, follow the upgrade steps below **before logging in**.
-2. Download this repository using **Code → Download ZIP**, then copy the inner `NativeEconomy` folder into the Forever installation's `Interface/AddOns` folder. The resulting path must be `Interface/AddOns/NativeEconomy/NativeEconomy.toc`.
+2. Download the addon ZIP from [Releases](https://github.com/buelbuel/NativeEconomy/releases), then copy the `NativeEconomy` folder into the Forever installation's `Interface/AddOns` folder. The resulting path must be `Interface/AddOns/NativeEconomy/NativeEconomy.toc`.
 3. Enable **NativeEconomy** at character select. Use **Settings → AddOns → NativeEconomy** to select a default chart period and toggle wealth tracking, tooltip prices and crafting estimates.
 4. Type **/ne** to open the dashboard. At a supported faction auction house, click **Scan AH** to get local prices. The optional companion can supply prices outside the AH.
 
@@ -56,3 +56,7 @@ The default chart period uses account-wide `NativeEconomyDB`. Character history,
 Report the addon version, Forever build, first Lua error and reproduction steps in the NativeEconomy repository's Issues tab when available. Keep character files private.
 
 Extracted from [NativeUI Economy at f3bc143](https://github.com/buelbuel/NativeUI/tree/f3bc1438c698383b6d1fcb66a77dd6b745d56e62/NativeUI_PriceHistory). The original project provided no separate license for this code. No new license is granted here.
+
+## Releases
+
+Download the addon from [GitHub Releases](https://github.com/buelbuel/NativeEconomy/releases). See [CHANGELOG.md](CHANGELOG.md) for user-facing changes. The addon ZIP contains only installable addon folders. The optional companion remains available separately in the repository. Release notes use the latest changelog entry and can be copied directly to CurseForge.

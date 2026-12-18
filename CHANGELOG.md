@@ -1,0 +1,18 @@
+# Changelog
+
+## 0.1.0-alpha.2 — 2026-12-18
+
+First CurseForge release.
+
+- **Auction Scans:** Manual faction auction house scans with locally stored market prices.
+- **Price History:** Historical item prices, daily lows and seven-day medians.
+- **Wealth Tracking:** Gold, inventory, bank and active auction valuations with historical charts.
+- **Item Tooltips and Inspector:** Current unit and stack prices, estimates and historical charts.
+- **Watchlist:** Price tracking based on Blizzard's native auction house favorites.
+- **Crafting:** Profitability estimates in the native profession interface.
+- **Performance:** Incremental auction scan and chart processing, bounded history caches and compact price storage.
+- **Fix:** Repeated auction result updates no longer immediately abort an active scan; incomplete scans retain the previous prices.
+
+The addon is standalone. The optional Windows companion provides additional market prices and history from [Umbral Market](https://umbralmarket.com/forever).
+
+[Optional companion on GitHub](https://github.com/buelbuel/NativeEconomy)
