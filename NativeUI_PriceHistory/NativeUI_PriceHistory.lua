@@ -124,7 +124,7 @@ local function Render()
     local data = ns.data
     if not data or data.version ~= 1 then
         f.subtitle:SetText("No downloaded data")
-        f.status:SetText("Run the companion, then /reload.")
+        f.status:SetText("No data imported. Restart the companion, wait for a successful sync, then /reload.")
         return
     end
     f.subtitle:SetText(data.market.."  •  Snapshot "..date("%d.%m %H:%M", data.updated))
@@ -252,7 +252,7 @@ end
 local function RegisterSettings(category,layout)
     if layout then
         layout:AddInitializer(CreateSettingsListSectionHeaderInitializer("Data by Umbral Market — https://umbralmarket.com/forever"))
-        layout:AddInitializer(CreateSettingsListSectionHeaderInitializer("Alt + Right Click an auction browse result."))
+        layout:AddInitializer(CreateSettingsListSectionHeaderInitializer("Alt + Right Click an auction result or a supported bag item."))
     end
     local setting=Settings.RegisterProxySetting(category,"NativeUI_PriceHistory_DefaultPeriod",
         Settings.VarType.Number,"Default period",2,function() return periods[store.period] and store.period or 2 end,
