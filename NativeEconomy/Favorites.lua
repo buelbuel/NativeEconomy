@@ -107,12 +107,19 @@ function ns.favoriteEvent(event, id)
             if not E.Table(row) then return end
             local key, token = CopyKey(row.itemKey)
             if not key or not AH.IsFavoriteItem(key) then return end
-            confirmed[token] = key
+            confirmed[token] = {key=key, quantity=row.totalQuantity}
         end
-        local changed = false
-        for token, key in pairs(confirmed) do
-            changed = Remember(token, key) or changed
+        local now, cache = time(), NativeEconomyCharacterDB.favorites
+        -- A missing result clears availability, never membership.
+        for token,entry in pairs(cache) do
+            if not confirmed[token] then entry.available,entry.availableAt = nil,nil end
         end
-        if changed then ns.favoritesChanged() end
+        for token, row in pairs(confirmed) do
+            Remember(token, row.key)
+            local entry = cache[token]
+            entry.available = E.Number(row.quantity) and row.quantity or nil
+            entry.availableAt = now
+        end
+        ns.favoritesChanged()
     end
 end

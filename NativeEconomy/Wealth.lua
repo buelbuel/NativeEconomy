@@ -5,6 +5,7 @@ local lastBag=NUM_TOTAL_BAG_FRAMES or NUM_BAG_FRAMES
 local bags,contents,dirtyBags,delta={},{},{},{}
 local dirty,queued,ticker={},false
 local valuation={}
+local initialGold
 local function ReadBag(id,out)
     if not E.Number(id) and id~=BANK_CONTAINER then return false end
     local slots=C_Container.GetContainerNumSlots(id)
@@ -22,6 +23,7 @@ end
 -- Merge all changed bags before invalidating prices. Moving stacks between
 -- bags or sorting the backpack does not change the character's holdings.
 local function ScanBags()
+    local changed
     for id in pairs(dirtyBags) do
         local items={}
         if ReadBag(id,items) then
@@ -38,9 +40,11 @@ local function ScanBags()
             local total=(bags[item] or 0)+n
             bags[item]=total>0 and total or nil
             valuation.bag=nil
+            changed=true
         end
     end
     wipe(delta)
+    return changed
 end
 local function Same(a,b)
     if not a then return false end
@@ -62,22 +66,60 @@ local function ScanBank()
     else return end
     if not db.bank or not Same(db.bank.items,items) then valuation.bank=nil end
     db.bank={items=items,at=time()}
+    return true
 end
 local function ScanAuctions()
     if not auctionOpen then return end
     local rows=C_AuctionHouse.GetOwnedAuctions()
     if not E.Table(rows) then return end
-    local active,now={},time()
+    local active,sold,now={},{},time()
     for _,a in ipairs(rows) do
-        if E.Table(a) and not (issecretvalue and issecretvalue(a.status)) and a.status==Enum.AuctionStatus.Active and E.Table(a.itemKey)
-            and E.Number(a.itemKey.itemID) and E.Number(a.quantity) then
-            active[#active+1]={id=a.itemKey.itemID,quantity=a.quantity,
+        if E.Table(a) and not issecretvalue(a.status) and E.Table(a.itemKey)
+            and E.Number(a.itemKey.itemID) and E.Number(a.quantity)
+            and (a.status==Enum.AuctionStatus.Active or a.status==Enum.AuctionStatus.Sold) then
+            local list=a.status==Enum.AuctionStatus.Active and active or sold
+            list[#list+1]={id=a.itemKey.itemID,quantity=a.quantity,
+                auctionID=E.Number(a.auctionID) and a.auctionID or nil,
+                bid=E.Number(a.bidAmount) and a.bidAmount or nil,
+                buyout=E.Number(a.buyoutAmount) and a.buyoutAmount or nil,
                 expires=E.Number(a.timeLeftSeconds) and now+a.timeLeftSeconds or nil}
         end
     end
-    db.auctions={rows=active,at=now}
+    -- Keep the original active-only rows for valuation and older clients.
+    db.auctions={rows=active,sold=sold,at=now}
     valuation.expires=nil
+    return true
 end
+
+function E.Holdings()
+    return E.Enabled("wealth") and bags or nil,db.bank,db.auctions
+end
+
+function E.CacheTime(cache)
+    return cache and date("%d.%m %H:%M",cache.at) or "Not visited"
+end
+
+function E.OwnedTooltip(owner,id,count)
+    local _,bank,auctions=E.Holdings()
+    local stored=bank and (bank.items[id] or 0)
+    local listed=auctions and 0
+    if auctions then
+        local now=time()
+        for _,a in ipairs(auctions.rows) do
+            if a.id==id and (not a.expires or a.expires>now) then listed=listed+a.quantity end
+        end
+    end
+    GameTooltip:SetOwner(owner,"ANCHOR_TOP")
+    GameTooltip:SetText((E.ItemInfo(id)))
+    GameTooltip:AddDoubleLine("Inventory",tostring(count or "—"),1,1,1,unpack(E.colors.inventory))
+    GameTooltip:AddDoubleLine("Bank · "..E.CacheTime(bank),tostring(stored or "—"),1,1,1,unpack(E.colors.bank))
+    GameTooltip:AddDoubleLine("Auctions · "..E.CacheTime(auctions),tostring(listed or "—"),1,1,1,unpack(E.colors.auctions))
+    local total=(count or stored or listed) and ((count or 0)+(stored or 0)+(listed or 0))
+    GameTooltip:AddDoubleLine("Known total",tostring(total or "—"))
+    GameTooltip:AddLine("Bank counts exclude bound items. Sold auctions are excluded.",0.7,0.7,0.7,true)
+    GameTooltip:Show()
+end
+
 local function Value(items,location,missingItems)
     local sum,unknown=0,0
     if not items then return 0,0 end
@@ -201,10 +243,11 @@ end
 local function Flush()
     queued=false
     if not db or not E.Enabled("wealth") or InCombatLockdown() then return end
-    if next(dirtyBags) then ScanBags() end
-    if dirty.bank then ScanBank() end
-    if dirty.auctions then ScanAuctions() end
+    local items=next(dirtyBags) and ScanBags()
+    if dirty.bank then items=ScanBank() or items end
+    local auctions=dirty.auctions and ScanAuctions()
     wipe(dirty)
+    if items or auctions then ns.holdingsChanged(items,auctions) end
     local now=time()
     local t=Totals(now)
     if not t then return end
@@ -218,6 +261,51 @@ local function Queue(key)
     queued=true
     C_Timer.After(0.5,Flush)
 end
+local function AssetTooltip(owner)
+    local t,key=window.valuation,owner.key
+    if not t then return end
+    local cache=key=="bank" and db.bank or key=="ah" and db.auctions or nil
+    local value=t[key]
+    GameTooltip:SetOwner(owner,"ANCHOR_TOP")
+    GameTooltip:SetText(owner.title)
+    if key=="gold" then
+        GameTooltip:AddDoubleLine("On hand",E.Money(value))
+        if initialGold then GameTooltip:AddDoubleLine("Since login",E.Signed(value-initialGold)) end
+    elseif key~="bag" and not cache then
+        GameTooltip:AddLine(key=="bank" and "Visit the bank to cache items." or "Open your auctions at the AH.")
+    else
+        if cache then GameTooltip:AddDoubleLine("Last checked",E.CacheTime(cache)) end
+        local items=key=="bag" and bags or key=="ah" and t.auctions or cache.items
+        local units,kinds=0,0
+        -- Only keep the five largest contributions, and only while hovered.
+        local top={}
+        for id,n in pairs(items) do
+            units,kinds=units+n,kinds+1
+            local price=E.Price(id)
+            if price then
+                local amount=price*n
+                local pos=#top+1
+                while pos>1 and top[pos-1].amount<amount do pos=pos-1 end
+                if pos<=5 then
+                    top[5]=nil
+                    table.insert(top,pos,{id=id,n=n,amount=amount})
+                end
+            end
+        end
+        GameTooltip:AddDoubleLine("Items / units",kinds.." / "..units)
+        GameTooltip:AddDoubleLine("Unpriced units",tostring(t[key.."Missing"]))
+        GameTooltip:AddDoubleLine("Market value",E.Money(E.HasPrices() and value))
+        for _,item in ipairs(top) do
+            GameTooltip:AddDoubleLine(E.ItemInfo(item.id).." ×"..item.n,E.Money(item.amount),1,1,1,unpack(E.colors.gold))
+        end
+        GameTooltip:AddLine(key=="ah" and "Active listings at market prices" or "Unbound items only",0.7,0.7,0.7)
+    end
+    if value and t.net>0 and E.HasPrices() and (key=="gold" or key=="bag" or cache) then
+        GameTooltip:AddDoubleLine("Share of net worth",string.format("%.1f%%",100*value/t.net))
+    end
+    GameTooltip:Show()
+end
+
 function ns.openWealth()
     if not E.Enabled("wealth") then print("NativeEconomy | Wealth tracking is disabled in Settings.");return end
     if not db or InCombatLockdown() then return end
@@ -245,7 +333,14 @@ function ns.openWealth()
             label:SetTextColor(unpack(color))
             local value=E.Text(f,"GameFontHighlightSmall",x,-115,126)
             value:SetWordWrap(false)
-            f.assets[i]={segment=segment,value=value,color=color,key=keys[i]}
+            local hover=CreateFrame("Frame",nil,f)
+            hover:SetPoint("TOPLEFT",x,-96)
+            hover:SetSize(128,36)
+            hover.key,hover.title=keys[i],name
+            hover:EnableMouse(true)
+            hover:SetScript("OnEnter",AssetTooltip)
+            hover:SetScript("OnLeave",GameTooltip_Hide)
+            f.assets[i]={hover=hover,segment=segment,value=value,color=color,key=keys[i]}
         end
         local coverage=CreateFrame("Frame",nil,f)
         coverage:SetSize(260,24);coverage:SetPoint("TOPRIGHT",-20,-48)
@@ -279,9 +374,8 @@ function ns.openWealth()
                 end
             end
             GameTooltip:AddLine(" ")
-            local function seen(v) return v and date("%d.%m %H:%M",v.at) or "Not visited" end
-            GameTooltip:AddDoubleLine("Bank last checked",seen(db.bank),1,1,1,0.8,0.8,0.8)
-            GameTooltip:AddDoubleLine("AH last checked",seen(db.auctions),1,1,1,0.8,0.8,0.8)
+            GameTooltip:AddDoubleLine("Bank last checked",E.CacheTime(db.bank),1,1,1,0.8,0.8,0.8)
+            GameTooltip:AddDoubleLine("AH last checked",E.CacheTime(db.auctions),1,1,1,0.8,0.8,0.8)
             if t.expired>0 then GameTooltip:AddLine(t.expired.." expired cached auctions excluded.",1,0.7,0.3,true) end
             GameTooltip:AddLine("Bound items, equipment and mail are not included.",0.75,0.75,0.75,true)
             GameTooltip:Show()
@@ -307,7 +401,7 @@ function ns.openWealth()
         end)
         load:SetScript("OnLeave",function() GameTooltip:Hide() end)
     end
-    if next(dirtyBags) then ScanBags() end
+    if next(dirtyBags) and ScanBags() then ns.holdingsChanged(true) end
     local now=time()
     local t=Totals(now)
     window:Show()
@@ -339,10 +433,16 @@ end
 function ns.wealthPricesChanged()
     -- A new market price cannot change auction quantities or expiry times.
     valuation.bag,valuation.bank,valuation.ah,valuation.unknown=nil,nil,nil,nil
+    if window and window:IsVisible() then
+        for _,asset in ipairs(window.assets) do
+            if GameTooltip:GetOwner()==asset.hover then GameTooltip:Hide(); break end
+        end
+    end
     Queue()
     if window and window:IsVisible() then return Reprice end
 end
 function ns.wealthRefresh()
+    ns.holdingsChanged(true,true)
     if not E.Enabled("wealth") then
         if window then window:Hide() end
         if ticker then ticker:Cancel();ticker=nil end
@@ -357,6 +457,8 @@ end
 
 function ns.wealthEvent(name,bag)
     if name=="PLAYER_LOGIN" then
+        initialGold=GetMoney()
+        if not E.Number(initialGold) then initialGold=nil end
         local root=NativeEconomyCharacterDB
         if type(root.markets)~="table" then root.markets={} end
         -- Wealth history remains visible when the companion data file is

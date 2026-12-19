@@ -1,131 +1,335 @@
 local _, ns = ...
 local E = ns.economy
-local window, dirty = nil, true
+local window, tab, selected, timer
+local sections = {"Watchlist", "Items", "Auctions"}
+-- One virtualized list for all three tabs. Widths include cell padding.
+local layouts = {
+    {{"Price","price",132}, {"Name","name",230}, {"Available","available",106}},
+    {{"Price","price",120}, {"Name","name",204}, {"Bags","bag",72}, {"Bank","bank",72}},
+    {{"Item","name",176}, {"Bid","bid",110}, {"Buyout","buyout",114}, {"Time","expires",68}},
+}
+local selection, sortKey, descending = {}, {"price","name","expires"}, {}
+local dirty, stalePrices = true, false
+local pending = {}
 
-local function SelectItem(entry)
-    local db = NativeEconomyCharacterDB
-    db.watchSelection = entry.token
-    window.scroll:ForEachFrame(function(row, item)
-        row.selected:SetShown(item == entry)
-    end)
-    window.detail:ShowItem(entry.key.itemID, entry)
+local function TimeLeft(at)
+    if not at then return "—" end
+    local left = at-time()
+    if left<=0 then return "0m" end
+    if left>=3600 then return math.floor(left/3600).."h" end
+    return math.ceil(left/60).."m"
 end
 
-local function SetupRow(row, entry)
-    if not row.icon then
-        row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
-        row:GetHighlightTexture():SetAlpha(0.35)
-        row.selected = row:CreateTexture(nil, "BACKGROUND")
-        row.selected:SetAllPoints()
-        row.selected:SetTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight")
-        row.selected:SetBlendMode("ADD")
-        row.icon = row:CreateTexture(nil, "ARTWORK")
-        row.icon:SetSize(32,32)
-        row.icon:SetPoint("LEFT", 4,0)
-        row.label = E.Text(row, "GameFontHighlightSmall", 44,-6, 178)
-        row.label:SetWordWrap(false)
-        row.price = E.Text(row, "GameFontHighlightSmall", 44,-22, 178)
-        row:SetScript("OnClick", function(self)
-            local item = self:GetElementData()
-            if item.token ~= NativeEconomyCharacterDB.watchSelection then SelectItem(item) end
-        end)
+local function SelectItem(entry)
+    selected = entry
+    selection[tab] = entry.token
+    if tab==1 then NativeEconomyCharacterDB.watchSelection = entry.token end
+    window.scroll:ForEachFrame(function(row, item)
+        row.selected:SetShown(item==entry)
+    end)
+    window.detail:ShowItem(entry.id,entry)
+end
+
+local function HoverRow(row)
+    local item = row:GetElementData()
+    if not item then return end
+    GameTooltip:SetOwner(row,"ANCHOR_RIGHT")
+    GameTooltip:SetItemByID(item.id)
+    if item.availableAt then
+        GameTooltip:AddLine("Availability · "..date("%d.%m %H:%M",item.availableAt),0.7,0.7,0.7)
     end
-    local id = entry.key.itemID
-    local name, icon = E.ItemInfo(id, entry)
-    row.icon:SetTexture(icon)
-    row.label:SetText(name)
-    E.Value(row.price, E.Price(id), E.colors.gold)
-    row.selected:SetShown(entry.token == NativeEconomyCharacterDB.watchSelection)
+    if item.sold then GameTooltip:AddLine("Sold · excluded from net worth",0.3,1,0.3) end
+    GameTooltip:Show()
+end
+
+local function SetupRow(row, item)
+    if not row.cells then
+        row.stripe = row:CreateTexture(nil,"BACKGROUND")
+        row.stripe:SetAllPoints()
+        row.selected = row:CreateTexture(nil,"ARTWORK")
+        row.selected:SetAllPoints()
+        row.selected:SetAtlas("auctionhouse-ui-row-select")
+        row.selected:SetBlendMode("ADD")
+        local highlight = row:CreateTexture(nil,"HIGHLIGHT")
+        highlight:SetAllPoints()
+        highlight:SetAtlas("auctionhouse-ui-row-highlight")
+        highlight:SetBlendMode("ADD")
+        row.icon = row:CreateTexture(nil,"OVERLAY")
+        row.icon:SetSize(15,15)
+        row.star = row:CreateTexture(nil,"OVERLAY")
+        row.star:SetSize(15,15)
+        row.star:SetPoint("RIGHT",-5,0)
+        row.star:SetAtlas("auctionhouse-icon-favorite")
+        row.cells = {}
+        for i=1,4 do
+            local cell = row:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
+            cell:SetWordWrap(false)
+            row.cells[i] = cell
+        end
+        row:SetScript("OnClick",function(self) SelectItem(self:GetElementData()) end)
+        row:SetScript("OnEnter",HoverRow)
+        row:SetScript("OnLeave",GameTooltip_Hide)
+        row:SetScript("OnHide",function(self) if GameTooltip:GetOwner()==self then GameTooltip:Hide() end end)
+    end
+    row.stripe:SetAtlas(item.index%2==1 and "auctionhouse-rowstripe-1" or "auctionhouse-rowstripe-2")
+    row.selected:SetShown(item==selected)
+    row.star:SetShown(tab==1)
+    if item.uncached and C_Item.IsItemDataCachedByID(item.id) then
+        item.name,item.icon = E.ItemInfo(item.id)
+        item.uncached = nil
+    end
+    if item.uncached and not pending[item.id] then
+        pending[item.id] = true
+        window:RegisterEvent("ITEM_DATA_LOAD_RESULT")
+        C_Item.RequestLoadItemDataByID(item.id)
+    end
+    row.icon:SetTexture(item.icon)
+    local x = 0
+    for i,column in ipairs(layouts[tab]) do
+        local key,width = column[2],column[3]
+        local cell = row.cells[i]
+        local value = item[key]
+        local offset,pad = 6,6
+        if key=="name" then
+            row.icon:SetPoint("LEFT",x+6,0)
+            offset = 26
+            if item.quantity and item.quantity>1 then value = value.." ×"..item.quantity end
+            if item.sold then value = "|cff33ff33Sold:|r "..value end
+        elseif key=="price" then
+            value = E.Money(E.Price(item.id))
+        elseif key=="buyout" or key=="bid" then
+            value = item.sold and key=="bid" and "Incoming" or E.Money(value)
+        elseif key=="expires" then
+            value = TimeLeft(value)
+        else
+            if key=="available" then pad = 28 end
+            value = value and BreakUpLargeNumbers(value) or "—"
+        end
+        cell:SetPoint("LEFT",x+offset,0)
+        cell:SetWidth(width-offset-pad)
+        cell:SetJustifyH(key=="name" and "LEFT" or "RIGHT")
+        cell:SetText(value)
+        cell:SetAlpha(item.sold and 0.75 or 1)
+        cell:Show()
+        x = x+width
+    end
+    row.cells[4]:SetShown(tab~=1)
+end
+
+local function Sort(items)
+    local key,reverse = sortKey[tab],descending[tab]
+    table.sort(items,function(a,b)
+        local l,r = a[key],b[key]
+        if l~=r then
+            if l==nil then return false end
+            if r==nil then return true end
+            if reverse then return l>r end
+            return l<r
+        end
+        if a.name~=b.name then return a.name<b.name end
+        return a.token<b.token
+    end)
+    for i,item in ipairs(items) do item.index=i end
+    local x = 0
+    for i,header in ipairs(window.headers) do
+        local column = layouts[tab][i]
+        header:SetShown(column~=nil)
+        if column then
+            header:SetPoint("TOPLEFT",20+x,-46)
+            header:SetWidth(column[3])
+            header:SetText(column[1])
+            header.arrow:SetShown(column[2]==key)
+            header.arrow:SetTexCoord(0,1,reverse and 1 or 0,reverse and 0 or 1)
+            x = x+column[3]
+        end
+    end
 end
 
 local function Populate()
-    local db = NativeEconomyCharacterDB
-    local items = {}
-    for _, entry in pairs(db.favorites) do items[#items+1] = entry end
-    table.sort(items, function(a,b)
-        local left, right = a.name or "", b.name or ""
-        if left == right then return a.token < b.token end
-        return left < right
-    end)
-    local selected = db.favorites[db.watchSelection] or items[1]
-    window.empty:SetShown(not selected)
-    window.scroll:SetShown(selected ~= nil)
-    window.bar:SetShown(selected ~= nil)
-    if not selected then
-        window:SetSize(420, 128)
-        window:SetTitle("NativeEconomy · Watchlist")
-        window:SetPortraitAtlasRaw("auctionhouse-icon-favorite")
-        window.detail:Hide()
-        window.scroll:SetDataProvider(CreateDataProvider())
-    else
-        window:SetSize(828, 424)
-        window.scroll:SetDataProvider(CreateDataProvider(items), true)
-        SelectItem(selected)
-        window.scroll:ScrollToElementData(selected, ScrollBoxConstants.AlignNearest, 0, true)
+    if timer then timer:Cancel(); timer=nil end
+    window:UnregisterEvent("ITEM_DATA_LOAD_RESULT")
+    wipe(pending)
+    local items, choice = {}, nil
+    local bags,bank,auctions = E.Holdings()
+    local now, earliest = time(), nil
+    local function Add(id,token,source)
+        local name,icon = E.ItemInfo(id,source)
+        local entry = {id=id,token=token,name=name,icon=icon}
+        if sortKey[tab]=="price" then entry.price=E.Price(id) end
+        if not (source and source.name) and not C_Item.IsItemDataCachedByID(id) then entry.uncached=true end
+        items[#items+1] = entry
+        if token==selection[tab] then choice=entry end
+        return entry
     end
-    dirty = false
+    if tab==1 then
+        for token,fav in pairs(NativeEconomyCharacterDB.favorites) do
+            local item = Add(fav.key.itemID,token,fav)
+            item.available,item.availableAt = fav.available,fav.availableAt
+        end
+        window.note:SetText("Availability from the last Favorites search at the auction house.")
+        window.empty:SetText("Open Favorites at the auction house to cache your list.")
+    elseif tab==2 then
+        local function Holding(id)
+            local item = Add(id,id)
+            item.bag = bags and (bags[id] or 0)
+            item.bank = bank and (bank.items[id] or 0)
+        end
+        if bags then for id in pairs(bags) do Holding(id) end end
+        if bank then
+            for id in pairs(bank.items) do if not bags or not bags[id] then Holding(id) end end
+        end
+        window.note:SetText("Unbound items · Bank: "..E.CacheTime(bank))
+        window.empty:SetText(bags and "No unbound items cached. Visit your bank to refresh." or "Enable wealth tracking to update items.")
+    else
+        local function Listings(rows,sold)
+            if not rows then return end
+            for index,a in ipairs(rows) do
+                if not a.expires or a.expires>now then
+                    local item = Add(a.id,tostring(a.auctionID or -index))
+                    item.quantity,item.bid,item.buyout = a.quantity,a.bid,a.buyout
+                    item.expires,item.sold = a.expires,sold
+                    if a.expires and (not earliest or a.expires<earliest) then earliest=a.expires end
+                end
+            end
+        end
+        if auctions then
+            Listings(auctions.rows,false)
+            Listings(auctions.sold,true)
+        end
+        window.note:SetText("Your auctions · Last checked: "..E.CacheTime(auctions))
+        window.empty:SetText("No listings cached. Open your auctions at the auction house.")
+    end
+    if not E.Enabled("wealth") and tab~=1 then window.note:SetText("Wealth tracking disabled · Cached data only") end
+    Sort(items)
+    selected = choice or items[1]
+    window.empty:SetShown(not selected)
+    window.scroll:SetDataProvider(CreateDataProvider(items),true)
+    if selected then
+        SelectItem(selected)
+        window.scroll:ScrollToElementData(selected,ScrollBoxConstants.AlignNearest,0,true)
+    else
+        window.detail:Hide()
+        window:SetTitle("NativeEconomy · "..sections[tab])
+        window:SetPortraitToAsset(E.icon)
+    end
+    dirty, stalePrices = false, false
+    if earliest then
+        local function Tick()
+            local left = earliest-time()
+            if left<=0 then timer=nil; Populate(); return end
+            window.scroll:ForEachFrame(function(row,item) row.cells[4]:SetText(TimeLeft(item.expires)) end)
+            timer=C_Timer.NewTimer(math.min(60,left),Tick)
+        end
+        timer=C_Timer.NewTimer(math.min(60,math.max(1,earliest-now)),Tick)
+    end
 end
 
 local function CreateWindow()
-    local f = E.Panel("NativeEconomyWatchlistFrame", "NativeEconomy · Watchlist", "watchlist", 828)
-    f.empty = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    f.empty:SetPoint("CENTER", 0,-10)
-    f.empty:SetTextColor(unpack(E.colors.missing))
-    f.empty:SetText("No cached favorites. Open Favorites at the auction house.")
-    f.scroll = CreateFrame("Frame", nil, f, "WowScrollBoxList")
-    f.scroll:SetPoint("TOPLEFT", 20,-40)
-    f.scroll:SetPoint("BOTTOMLEFT", 20,20)
-    f.scroll:SetWidth(226)
-    f.bar = CreateFrame("EventFrame", nil, f, "MinimalScrollBar")
-    f.bar:SetPoint("TOPLEFT", f.scroll, "TOPRIGHT", 6,0)
-    f.bar:SetPoint("BOTTOMLEFT", f.scroll, "BOTTOMRIGHT", 6,0)
+    local f = E.Panel("NativeEconomyWatchlistFrame","NativeEconomy","watchlist",1080)
+    f:SetHeight(480)
+    f:SetScale(math.min(1,(UIParent:GetWidth()-20)/1080,(UIParent:GetHeight()-30)/520))
+    f.tabs = CreateFrame("Frame",nil,f,"TabSystemTemplate")
+    f.tabs:SetPoint("TOPLEFT",f,"BOTTOMLEFT",14,3)
+    f.tabs.minTabWidth = 100
+    for _,name in ipairs(sections) do f.tabs:AddTab(name) end
+    f.tabs:SetTabSelectedCallback(function(id)
+        tab, f.section = id, sections[id]
+        Populate()
+    end)
+    f.headers = {}
+    for i=1,4 do
+        local h = CreateFrame("Button",nil,f,"ColumnDisplayButtonShortTemplate")
+        h.arrow = h:CreateTexture(nil,"OVERLAY")
+        h.arrow:SetAtlas("auctionhouse-ui-sortarrow",true)
+        h.arrow:SetPoint("RIGHT",-5,0)
+        h:SetScript("OnClick",function()
+            local key = layouts[tab][i][2]
+            descending[tab] = key==sortKey[tab] and not descending[tab]
+            sortKey[tab] = key
+            Populate()
+        end)
+        f.headers[i] = h
+    end
+    f.scroll = CreateFrame("Frame",nil,f,"WowScrollBoxList")
+    f.scroll:SetPoint("TOPLEFT",20,-66)
+    f.scroll:SetPoint("BOTTOMLEFT",20,46)
+    f.scroll:SetWidth(468)
+    local bg = f:CreateTexture(nil,"BACKGROUND")
+    bg:SetAllPoints(f.scroll)
+    bg:SetAtlas("auctionhouse-background-index")
+    local bar = CreateFrame("EventFrame",nil,f,"MinimalScrollBar")
+    bar:SetPoint("TOPLEFT",f.scroll,"TOPRIGHT",5,0)
+    bar:SetPoint("BOTTOMLEFT",f.scroll,"BOTTOMRIGHT",5,0)
     local view = CreateScrollBoxListLinearView()
-    view:SetElementExtent(40)
-    view:SetElementInitializer("Button", SetupRow)
-    ScrollUtil.InitScrollBoxListWithScrollBar(f.scroll, f.bar, view)
-    f.detail = E.Inspector(f, NativeEconomyCharacterDB.watchPeriod or E.DefaultDays(), function(days)
+    view:SetElementExtent(21)
+    view:SetElementInitializer("Button",SetupRow)
+    ScrollUtil.InitScrollBoxListWithScrollBar(f.scroll,bar,view)
+    f.note = E.Text(f,"GameFontDisableSmall",20,-445,480)
+    f.empty = E.Text(f,"GameFontHighlight",540,-232,500)
+    f.empty:SetJustifyH("CENTER")
+    f.detail = E.Inspector(f,NativeEconomyCharacterDB.watchPeriod or E.DefaultDays(),function(days)
         NativeEconomyCharacterDB.watchPeriod = days
     end)
+    local loaded
+    f:SetScript("OnEvent",function(_,_,id,success)
+        if not E.Number(id) or not pending[id] then return end
+        pending[id]=nil
+        loaded = loaded or success
+        if next(pending) then return end
+        f:UnregisterEvent("ITEM_DATA_LOAD_RESULT")
+        if loaded then
+            loaded = nil
+            Populate()
+        end
+    end)
+    f:SetScript("OnHide",function()
+        f:UnregisterEvent("ITEM_DATA_LOAD_RESULT")
+        if next(pending) then dirty=true end
+        if timer then timer:Cancel(); timer=nil end
+        if tab==3 then dirty=true end
+    end)
+    selection[1] = NativeEconomyCharacterDB.watchSelection
     return f
 end
 
-local stalePrices
-local function UpdatePrice(row, entry)
-    E.Value(row.price, E.Price(entry.key.itemID), E.colors.gold)
-end
 local function RefreshDetail()
-    if not window.detail:IsVisible() then return end
+    if not window:IsVisible() then return end
+    if dirty then Populate(); return end
     if stalePrices then
-        window.scroll:ForEachFrame(UpdatePrice)
-        stalePrices = nil
+        window.scroll:ForEachFrame(function(row,item)
+            row.cells[1]:SetText(E.Money(E.Price(item.id)))
+        end)
+        stalePrices=false
     end
-    local entry = NativeEconomyCharacterDB.favorites[NativeEconomyCharacterDB.watchSelection]
-    if entry then window.detail:ShowItem(entry.key.itemID, entry) end
+    if selected then window.detail:ShowItem(selected.id,selected) end
 end
 
 function ns.toggleWatchlist()
     if window and window:IsShown() then window:Hide(); return end
     if InCombatLockdown() then return end
-    if not window then window = CreateWindow() end
+    if not window then window=CreateWindow() end
     window:Show()
-    if dirty then Populate()
-    elseif window.detail:IsShown() then
-        RefreshDetail()
-    end
+    if not tab then window.tabs:SetTab(1)
+    else RefreshDetail() end
 end
 
+local function Invalidate()
+    dirty=true
+    if window:IsVisible() then Populate() end
+end
 function ns.favoritesChanged()
-    dirty = true
-    if window and window:IsVisible() then Populate() end
+    if tab==1 then Invalidate() end
 end
-
+function ns.holdingsChanged(items,auctions)
+    if tab==2 and items or tab==3 and auctions then Invalidate() end
+end
 function ns.watchPricesChanged(changed)
     if not window then return end
-    -- Sorting and rebuilding the provider is only for membership changes.
-    stalePrices = stalePrices or changed
-    if window.detail:IsVisible() then return RefreshDetail end
+    if changed and tab~=3 then
+        if sortKey[tab]=="price" then dirty=true else stalePrices=true end
+    end
+    if window:IsVisible() and selected then return RefreshDetail end
 end
-
 function ns.watchInventoryChanged()
     if window and window.detail:IsVisible() then window.detail:UpdateOwned() end
 end

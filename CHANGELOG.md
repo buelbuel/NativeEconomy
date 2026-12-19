@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.0-alpha.5 — 2026-12-19
+
+- Open the backpack star for a larger window with **Watchlist**, **Items** and **Auctions** tabs. Sort auction-style columns and select a row to inspect its chart. Watchlist availability comes from the last complete Favorites search.
+- Browse unbound inventory and cached bank quantities, plus active and sold auction listings. Sold listings stay out of net worth.
+- Hover **Owned Quantity** for a location breakdown. Hover the four values below the wealth bar for gold changes, item counts and the largest contributors to each estimate.
+- Charts show a solid average and dashed median for each series over the selected period. Faint lines connect gaps without counting missing values as observations.
+
+Visit the bank and open your auctions at the AH to refresh cached details. Existing history and settings carry over. The optional companion is unchanged.
+
 ## 0.1.0-alpha.4 — 2026-12-19
 
 - **Auction scans** now check the faction auction house again before saving results. A complete local scan takes priority over an older or equally timed Umbral snapshot, even when the companion is configured for another faction.
