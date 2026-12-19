@@ -50,6 +50,17 @@ local function CopyLink(parent)
     return box
 end
 
+local function InventoryTooltip(owner)
+    local view = owner:GetParent()
+    local count, price = view.count, E.Price(view.itemID)
+    GameTooltip:SetOwner(owner, "ANCHOR_TOP")
+    GameTooltip:SetText((E.ItemInfo(view.itemID)))
+    GameTooltip:AddDoubleLine("Inventory quantity", tostring(count or "—"), 1,1,1, unpack(E.colors.inventory))
+    GameTooltip:AddDoubleLine("Price per unit", E.Money(price), 1,1,1, unpack(E.colors.gold))
+    GameTooltip:AddDoubleLine("Inventory value", E.Money(count and price and count*price), 1,1,1, unpack(E.colors.inventory))
+    GameTooltip:Show()
+end
+
 local function UpdateOwned(view)
     local count = C_Item.GetItemCount(view.itemID, false, false, false)
     if not E.Number(count) then count = nil end
@@ -57,6 +68,7 @@ local function UpdateOwned(view)
     view.owned:SetText(count or "—")
     view.owned:SetTextColor(unpack(count and E.colors.inventory or E.colors.missing))
     E.Value(view.value, count and view.price and count*view.price, E.colors.inventory)
+    if GameTooltip:GetOwner() == view.valueHover then InventoryTooltip(view.valueHover) end
 end
 
 local function PriceChart(view)
@@ -99,12 +111,17 @@ function E.Inspector(panel, days, onPeriod)
     view.latest = E.Text(view, "GameFontHighlightLarge", 20, -56, 250)
     view.median = E.Text(view, "GameFontHighlightLarge", 288, -56, 250)
     view.owned = E.Text(view, "GameFontHighlightSmall", 20, -115, 250)
-    local hover = CreateFrame("Frame", nil, view)
-    hover:SetPoint("TOPLEFT", 20, -96)
-    hover:SetSize(250, 36)
-    hover:EnableMouse(true)
-    hover:SetScript("OnEnter", function(self) E.OwnedTooltip(self, view.itemID, view.count) end)
-    hover:SetScript("OnLeave", GameTooltip_Hide)
+    local function Hover(x, show)
+        local hover = CreateFrame("Frame", nil, view)
+        hover:SetPoint("TOPLEFT", x, -96)
+        hover:SetSize(250, 36)
+        hover:EnableMouse(true)
+        hover:SetScript("OnEnter", show)
+        hover:SetScript("OnLeave", GameTooltip_Hide)
+        return hover
+    end
+    Hover(20, function(self) E.OwnedTooltip(self, view.itemID, view.count) end)
+    view.valueHover = Hover(288, InventoryTooltip)
     view.value = E.Text(view, "GameFontHighlightSmall", 288, -115, 250)
     view.status = E.Text(view, "GameFontHighlightSmall", 20, 35-panel:GetHeight(), 340)
     view.link = CopyLink(view)

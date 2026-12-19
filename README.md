@@ -1,6 +1,6 @@
 # NativeEconomy
 
-**0.1.0-alpha.5 · WoW Forever 1.60.1 · masHugac**
+**0.1.0-alpha.6 · WoW Forever 1.60.1 · masHugac**
 
 NativeEconomy tracks gold, inventory value and auction prices. It adds a watchlist, item charts, tooltip prices and recipe estimates to Blizzard’s interface. It runs on its own with no other addon or external library required.
 
@@ -24,7 +24,7 @@ The old `/nph` alias is available when free. All three windows remember their po
 
 **Pricing.** Scans are manual and limited to recognized faction capitals with an identifiable market. There is a 15-minute request cooldown. Keep the AH open until the scan finishes. Combat, closing the AH or incomplete results leave the last complete snapshot available. Every view uses the newest complete snapshot for the active market. A local scan wins a timestamp tie. Umbral Market current prices expire after 60 minutes; older provider data remains available only for historical charts. A missing listing stays unknown. Prices are minimum listed buyouts per unit, not completed sales. Different variants can share a base item price.
 
-**Charts.** The Inspector and Watchlist show the latest unit price, seven-day median of observed daily lows, bag quantity and estimated value. **24h** shows observations over the last day. **7d**, **30d** and **90d** show daily lows in UTC. Hover for exact values. The solid average and dashed median use all recorded values in the selected period for each line. Faint connectors bridge gaps without adding observations. Hover **Owned Quantity** for inventory, cached unbound bank items, active auction quantities and their known total. Copy Market Link selects the Umbral Market URL. Tooltips use the hovered stack and may add the median on the next frame.
+**Charts.** The Inspector and Watchlist show the latest unit price, seven-day median of observed daily lows, bag quantity and estimated value. **24h** shows observations over the last day. **7d**, **30d** and **90d** show daily lows in UTC. Hover for exact values. The solid average and dashed median use all recorded values in the selected period for each line. Faint connectors bridge gaps without adding observations. Hover **Owned Quantity** for inventory, cached unbound bank items, active auction quantities and their known total. Hover **Inventory Value** for the carried quantity, price per unit and estimated total. The quantity remains visible without a current price. Copy Market Link selects the Umbral Market URL. Tooltips use the hovered stack and may add the median on the next frame.
 
 **Wealth.** Net worth includes gold, unbound bag and bank items and active owned auctions. Equipment, mail, unpriced items, sold auctions and guild or account banks are excluded. Visit the bank and the AH owned-auctions tab to refresh those values. Hover Gold for the change since login. Hover Inventory, Bank or Auctions for counts, unpriced units and up to five items contributing the most value. Hover the estimate status for missing prices and stale caches. Gold and net worth are recorded per character and market, keeping the first and latest changed observation in each 15-minute interval. History is pruned daily to about 90 days. Existing imported observations and recorded reasons are retained with the character data. There is no separate AHPrice file importer.
 

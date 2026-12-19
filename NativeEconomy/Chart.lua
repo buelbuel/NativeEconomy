@@ -227,10 +227,14 @@ local function Paint(plot, series, start, finish, wealthStep, request)
         label:SetText(date(format, stamp))
         label:Show()
     end
-    -- Solid average and dashed median in each series' color.
+    -- Keep both guides one physical pixel high at any UI scale.
+    local pixel = PixelUtil.GetPixelToUIUnitFactor()/plot:GetEffectiveScale()
     local used = 0
     local function Guide(value, parts, color)
         local y = (value-base)/plot.range*h
+        -- Mix the series color with neutral gray so observations stand out.
+        local r,g,b = unpack(color)
+        r,g,b = 0.4+0.45*r, 0.4+0.45*g, 0.4+0.45*b
         for n=1,parts do
             used = used+1
             local line = plot.guides[used]
@@ -238,9 +242,8 @@ local function Paint(plot, series, start, finish, wealthStep, request)
                 line = plot:CreateTexture(nil, "BACKGROUND", nil, 2)
                 plot.guides[used] = line
             end
-            line:SetColorTexture(unpack(color))
-            line:SetAlpha(parts==1 and 0.55 or 0.9)
-            line:SetSize(parts==1 and w or w/parts*0.55, parts==1 and 1 or 2)
+            line:SetColorTexture(r,g,b,parts==1 and 0.50 or 0.62)
+            line:SetSize(parts==1 and w or w/parts*0.55, pixel)
             line:SetPoint("LEFT", plot, "BOTTOMLEFT", (n-1)*w/parts, y)
             line:Show()
         end
@@ -376,8 +379,22 @@ function E.Chart(parent, days, onPeriod)
     plot.dotCount, plot.lineCount = 0, 0
     plot.buttons, plot.lines, plot.dots, plot.markers = {}, {}, {}, {}
     plot.guides = {}
-    plot.legend = E.Text(parent,"GameFontHighlightSmall",20,-145,220)
-    plot.legend:SetText("—— Average     – – – Median")
+    -- Draw the samples instead of relying on the font's dash spacing.
+    plot.legend = CreateFrame("Frame", nil, parent)
+    plot.legend:SetPoint("TOPLEFT", 20, -140)
+    plot.legend:SetSize(200, 22)
+    local pixel = PixelUtil.GetPixelToUIUnitFactor()/plot.legend:GetEffectiveScale()
+    for i, label in ipairs({"Average", "Median"}) do
+        local x = (i-1)*100
+        local text = E.Text(plot.legend,"GameFontHighlightSmall",x+32,-5,68)
+        text:SetText(label)
+        for part=0,(i==1 and 0 or 2) do
+            local sample = plot.legend:CreateTexture(nil,"ARTWORK")
+            sample:SetColorTexture(0.8,0.8,0.8,1)
+            sample:SetSize(i==1 and 26 or 6,pixel)
+            sample:SetPoint("LEFT",x+part*10,0)
+        end
+    end
     plot.legend:Hide()
     plot.grid, plot.ylabels, plot.xlabels = {}, {}, {}
     for i, period in ipairs(E.periods) do

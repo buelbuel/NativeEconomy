@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.0-alpha.6 — 2026-12-19
+
+- Hover **Inventory Value** in the inspector or any Watchlist tab to see the carried quantity, unit price and estimated total. The count remains visible when prices are unavailable.
+- Average and median guides are now one physical pixel thick with muted colors. The legend draws a solid sample for the average and a dashed sample for the median.
+
+Existing settings and history carry over. The optional companion is unchanged.
+
 ## 0.1.0-alpha.5 — 2026-12-19
 
 - Open the backpack star for a larger window with **Watchlist**, **Items** and **Auctions** tabs. Sort auction-style columns and select a row to inspect its chart. Watchlist availability comes from the last complete Favorites search.
