@@ -231,10 +231,6 @@ function E.Position(f,key)
     if type(pos)=="table" and type(pos.x)=="number" and type(pos.y)=="number" then
         f:ClearAllPoints()
         f:SetPoint("CENTER",UIParent,"CENTER",pos.x,pos.y)
-    elseif key=="dashboard" and type(state.x)=="number" and type(state.y)=="number" then
-        -- Preserve the previous unified window's position for the dashboard.
-        f:ClearAllPoints()
-        f:SetPoint("CENTER",UIParent,"CENTER",state.x,state.y)
     elseif key=="inspector" then
         f:ClearAllPoints()
         f:SetPoint("CENTER",UIParent,"CENTER",160,0)

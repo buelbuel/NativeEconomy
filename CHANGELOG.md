@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.0-alpha.9 — 2026-12-19
+
+- **Auctions** reads Blizzard’s indexed owned results. A malformed row no longer blocks valid rows. Split sales, identical lots and active remainders can share an auction ID. Use `/ne status` to see skipped rows and incomplete refreshes.
+- Confirmed posts and notifications update holdings. Refreshes wait for the client’s throttle and yield to native results. Incoming balances use sold amounts and delivery times. Verified payments and returned items move out of pending holdings when collected.
+- **History** shows 90 days of confirmed sales, cancellations and expirations. Sort by item, quantity, type, value or date first confirmed. Missing quantities and amounts stay unknown.
+- The Combined Backpack has five shortcuts for the dashboard, Watchlist, Items, Auctions and History. Charts and hover details now use a single median guide per series.
+- Net worth stays partial until the mailbox has been checked. Full market scans skip sold lots. Removed the old `/nph` alias and alpha compatibility code.
+
+**Upgrade** — Visit the bank, Blizzard’s Auctions tab and the mailbox to populate the new cache. Wealth and price histories stay in place. The optional offline cleanup tool backs up each changed file first. The Windows companion is unchanged.
+
+This is an alpha prerelease. Live Forever verification is still required before beta.
+
 ## 0.1.0-alpha.8 — 2026-12-19
 
 - **Owned Value** replaces **Inventory Value** in the inspector and all three tabs. Both ownership fields include carried items, cached bank stacks, active auctions and confirmed returns. Hover either field for the breakdown and unit price. Bound copies count toward this estimate but stay out of dashboard net worth.

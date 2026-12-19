@@ -24,7 +24,8 @@ Enum={BankType={Character=0},AuctionStatus={Active=0,Sold=1},
     AuctionHouseNotification={AuctionSold=4,AuctionExpired=5,AuctionRemoved=1}}
 local items={[0]={},[6]={{itemID=90,stackCount=8,isBound=true}},[7]={}}
 local slots=2
-C_Bank={CanViewBank=function() return true end,
+C_Bank={CanViewBank=function() return true end,ShouldUsePlayerBagsInBank=function() return false end,
+    FetchNumPurchasedBankTabs=function() return 2 end,
     FetchPurchasedBankTabData=function() return {{ID=6},{ID=7}} end}
 C_Container={GetContainerNumSlots=function(b) return b==6 and slots or 2 end,
     GetContainerItemInfo=function(b,i) return items[b] and items[b][i] end}
@@ -36,12 +37,12 @@ function C_Item.GetItemCount(id,bank)
     return count
 end
 local rows,full={},true
-C_AuctionHouse={GetOwnedAuctions=function() return rows end,HasFullOwnedAuctionResults=function() return full end}
+C_AuctionHouse={GetNumOwnedAuctions=function() return #rows end,GetOwnedAuctionInfo=function(i) return rows[i] end,HasFullOwnedAuctionResults=function() return full end}
 local inbox,total={}
 function GetInboxNumItems() return #inbox,total or #inbox end
 function GetInboxHeaderInfo(i)
     local m=inbox[i]
-    return nil,nil,"Auction House",m.subject or "Sale",m.money or 0,0,29,m.id and 1,nil,false,false,m.reply or false
+    return nil,nil,"Auction House",m.subject or "Sale",m.money or 0,0,m.days or 30,m.id and 1,nil,false,false,m.reply or false
 end
 function GetInboxInvoiceInfo(i)
     local m=inbox[i]
@@ -56,7 +57,7 @@ end
 local function invoice(n,price,temp)
     return {kind=temp and "seller_temp_invoice" or "seller",name="Item 1",price=price,n=n,money=not temp and price-5 or 0}
 end
-local function attachment(id,n) return {subject="Auction expired: Item "..id,id=id,n=n} end
+local function attachment(id,n,cancel) return {subject=(cancel and "Auction cancelled: Item " or "Auction expired: Item ")..id,id=id,n=n} end
 local ns,db,event
 local function login()
     deadline=nil
@@ -67,12 +68,13 @@ local function login()
     ns.economy.HasPrices=function() return true end
     event=ns.wealthEvent
     event("PLAYER_LOGIN")
-    db=NativeEconomyCharacterDB.markets.m
+    db=NativeEconomyCharacterDB.markets.m.holdings
     flush()
 end
 local function expect(net,msg,partial)
     flush()
-    local t=db.history[#db.history]
+    local history=NativeEconomyCharacterDB.markets.m.history
+    local t=history[#history]
     assert(t.net==net,msg.." expected "..net..", got "..tostring(t.net).." ("..t.reason..")")
     if partial~=nil then assert(partial==t.partial,msg.." partial: "..tostring(t.partial).." "..t.reason) end
 end
@@ -92,6 +94,7 @@ local function reset()
     NativeEconomyCharacterDB={}
     login()
     event("BANKFRAME_OPENED");event("BANKFRAME_CLOSED")
+    mail()
     flush()
 end
 
@@ -130,7 +133,7 @@ event("AUCTION_CANCELED",1);event("AUCTION_CANCELED",1)
 event("AUCTION_HOUSE_AUCTIONS_EXPIRED",2);event("AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION",5,2)
 expect(1500,"duplicate cancel and expiry, returns in transit")
 login();expect(1500,"returns in transit reload")
-mail(attachment(1,2),attachment(2,3));expect(1500,"mail replaces returns")
+mail(attachment(1,2,true),attachment(2,3));expect(1500,"mail replaces returns")
 items[0][1]={itemID=1,stackCount=2,isBound=false}
 event("BAG_UPDATE",0);event("BAG_UPDATE_DELAYED");mail(attachment(2,3))
 expect(1500,"returned stack collected")
@@ -179,7 +182,7 @@ reset()
 ah(listing(66,1,4,200),listing(67,1,4,200))
 mail(invoice(4,200))
 expect(1595,"identical stacks, one verified invoice",true)
-assert(#db.auctions.rows==2 and #db.auctions.sold==0)
+assert(#db.auctions.rows==2 and #ns.economy.sales==0)
 cash=1195
 inbox={}
 event("MAIL_SHOW");event("MAIL_SUCCESS");event("PLAYER_MONEY");event("MAIL_INBOX_UPDATE")
@@ -200,7 +203,7 @@ items[0][1]={itemID=90,stackCount=1,isBound=false}
 event("BAG_UPDATE",0);event("BAG_UPDATE_DELAYED")
 ah(listing(81,90,3,200),listing(82,90,2,100))
 event("AUCTION_CANCELED",82)
-mail(attachment(90,2))
+mail(attachment(90,2,true))
 local owned,bag,bank,active,returned=ns.economy.OwnedQuantity(90)
 assert(owned==14 and bag==1 and bank==8 and active==3 and returned==2)
 items[0][1].stackCount=3
@@ -221,17 +224,16 @@ ah(potion,tea)
 local snapshot=db.auctions.at
 now=now+120
 mail(invoice(1,62))
-expect(27057,"shank proceeds and active tea",true)
-assert(db.awaitingSale and not db.auctions.sold[1].invoiced)
+expect(27094,"shank proceeds, incoming potion and active tea",false)
+assert(not ns.economy.sales[1].invoiced)
 assert(ns.economy.OwnedQuantity(2)==0 and ns.economy.OwnedQuantity(3)==260)
 assert(db.mail.at>snapshot and db.auctions.at==snapshot)
 assert(ns.economy.AuctionStatus():find("Proceeds 57",1,true))
 ah(potion,tea)
-assert(db.awaitingSale)
 cash=1057
 event("PLAYER_MONEY");mail()
-expect(27057,"shank collected once",true)
-assert(db.mail.pending==0 and db.auctions.sold[1].auctionID==91)
+expect(27094,"shank collected once",false)
+assert(db.mail.pending==0 and ns.economy.sales[1].auctionID==91)
 
 -- Newly posted bags need one owned read, unless Blizzard beat us to it.
 local queries,ready=0,true
@@ -252,13 +254,13 @@ for id=93,95 do
     event("AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION",4,id)
     rows[id-90].status=1
 end
-expect(27057,"three identical sales with distinct IDs",true)
-assert(#db.auctions.sold==4 and ns.economy.OwnedQuantity(4)==0)
+expect(27094,"three identical sales with distinct IDs",true)
+assert(#ns.economy.sales==4 and ns.economy.OwnedQuantity(4)==0)
 event("AUCTION_HOUSE_SHOW")
 event("AUCTION_HOUSE_AUCTION_CREATED",95)
 local pending=deadline
 event("OWNED_AUCTIONS_UPDATED");flush()
-assert(pending.off and queries==1 and #db.auctions.sold==4 and #db.auctions.rows==1)
+assert(pending.off and queries==1 and #ns.economy.sales==4 and #db.auctions.rows==1)
 ready=false
 event("AUCTION_HOUSE_AUCTION_CREATED",96)
 deadline.fire()
@@ -277,14 +279,188 @@ end
 ah(unpack(packs))
 -- Even an identical payment from an older sale is unrelated before delivery.
 mail(invoice(1,6205))
-expect(7200,"earlier payment",true)
-for _,a in ipairs(db.auctions.sold) do assert(not a.invoiced) end
+expect(25800,"earlier payment plus three native incoming amounts",false)
+for _,a in ipairs(ns.economy.sales) do assert(not a.invoiced) end
 cash=7200;mail()
 now=now+3001
 mail(invoice(1,6205),invoice(1,6205),invoice(1,6205))
 expect(25800,"three delivered payments exactly once",false)
-for _,a in ipairs(db.auctions.sold) do assert(a.invoiced) end
+assert(#ns.economy.sales==0 and #ns.economy.transactions==4)
 login();expect(25800,"three delivered payments after reload",false)
 cash=25800;mail()
 expect(25800,"all three collected",false)
-print("Holdings checks passed")
+
+local function sold(key,id,n,amount,left)
+    local a=listing(key,id,n,amount)
+    a.status,a.timeLeftSeconds=1,left
+    return a
+end
+local function transactions()
+    return #ns.economy.transactions
+end
+
+-- Replicate the live 13 Silk Cloth listing. A notice cannot certify that
+-- all 13 sold. Blizzard can reuse one ID for sold lots and the remainder.
+reset()
+ah(listing(101,1,13,25))
+event("AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION",4,101)
+assert(not ns.economy.sales[1].amount and not ns.economy.sales[1].quantity)
+ah(sold(101,1,12,270,120),listing(101,1,1,25))
+assert(ns.economy.OwnedQuantity(1)==1 and transactions()==1)
+expect(1370,"active remainder and net incoming",false)
+event("AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION",4,101)
+assert(ns.economy.OwnedQuantity(1)==1)
+ah(sold(101,1,12,270,120),sold(101,1,1,20,180))
+expect(1290,"split sold stack",false)
+assert(#db.auctions.rows==0 and transactions()==2)
+login()
+ah(sold(101,1,1,20,180),sold(101,1,12,270,120))
+assert(transactions()==2 and ns.economy.sales[2].quantity==12)
+now=now+120
+mail(invoice(12,275))
+assert(#ns.economy.sales==1 and transactions()==2)
+expect(1290,"first part delivered",false)
+cash=1270;mail()
+expect(1290,"first part collected",false)
+now=now+60;mail(invoice(1,25))
+cash=1290;mail()
+login()
+assert(#ns.economy.sales==0 and transactions()==2)
+expect(1290,"both collected",false)
+
+-- A bad row, missing sale ID or old cancellation cannot veto the list.
+reset()
+ah(listing(5,1,13,300))
+event("AUCTION_CANCELED",5)
+ah({status=0},listing(5,1,1,50),sold(0,2,2,25,60),sold(0,2,2,25,60))
+assert(not db.returning and #db.auctions.rows==1 and #ns.economy.sales==2)
+assert(ns.economy.OwnedStatus():find("missing item ID",1,true))
+expect(1150,"isolated bad row",true)
+ah(listing(5,1,1,50),sold(0,2,2,25,60),sold(0,2,2,25,60))
+expect(1150,"subsequent full list",false)
+assert(transactions()==3)
+full=false;ah()
+assert(ns.economy.OwnedStatus():find("still loading",1,true))
+assert(#db.auctions.rows==1)
+full=true;ah()
+assert(not db.ahIncomplete and #db.auctions.rows==0)
+ah(sold(0,2,2,25,60),sold(0,2,2,25,60))
+assert(#ns.economy.sales==2 and transactions()==3)
+
+reset()
+ah(listing(6,1,5,50))
+local old=invoice(5,50);old.days=28
+mail(old)
+assert(not db.auctions.held and #ns.economy.transactions==1)
+expect(1545,"older invoice cannot reserve a new stack",false)
+event("AUCTION_CANCELED",6);event("AUCTION_CANCELED",6)
+mail(old,attachment(1,5,true));mail(old,attachment(1,5,true))
+assert(transactions()==2)
+mail(old)
+assert(not db.returning and ns.economy.OwnedQuantity(1)==0)
+login()
+assert(transactions()==2)
+now=now+91*86400
+login()
+assert(transactions()==0)
+
+reset()
+ah(listing(7,1,3,200))
+event("AUCTION_HOUSE_AUCTIONS_EXPIRED",7)
+expect(1300,"uncollected expiry in transit")
+mail()
+expect(1000,"verified empty mailbox clears stale transit")
+assert(transactions()==1 and ns.economy.transactions[1].kind=="Expired")
+db.mail=nil
+db.returning={[33]={id=1,quantity=99,kind="expired",at=now-4000}}
+login()
+expect(1000,"expired transit",true)
+assert(NativeEconomyCharacterDB.markets.m.history[#NativeEconomyCharacterDB.markets.m.history].reason:find("Mailbox not checked",1,true))
+
+reset()
+ah(listing(8,1,4,50))
+mail(invoice(4,50))
+event("AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION",4,8)
+assert(transactions()==1 and #ns.economy.sales==0)
+expect(1045,"payment arrives before notice")
+reset()
+ah(listing(9,1,1,100))
+event("AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION",4,9)
+mail(invoice(1,100,true))
+expect(1095,"notification and temporary invoice")
+ah(sold(9,1,1,95,60))
+expect(1095,"native amount also present in mail")
+now=now+60
+mail(invoice(1,100));cash=1095;mail()
+login()
+assert(transactions()==1 and #ns.economy.sales==0)
+expect(1095,"temporary payment collected",false)
+
+reset()
+ah()
+mail(invoice(3,105,true))
+assert(transactions()==1 and not ns.economy.transactions[1].id)
+ah(sold(10,1,3,100,60))
+assert(transactions()==1 and ns.economy.sales[1].id==1)
+expect(1100,"mail first, then native row",false)
+ah(sold(10,1,3,100,60),sold(11,2,1,30,30))
+expect(1130,"distinct payment alongside temporary invoice",false)
+now=now+60
+local collected=invoice(3,105)
+collected.money=0
+cash=1100
+mail(collected);mail(collected)
+expect(1100,"zero attachment after collecting seller invoice")
+assert(#ns.economy.transactions==2 and #ns.economy.sales==1)
+ah()
+assert(transactions()==2)
+reset()
+ah()
+C_AuctionHouse.GetAuctionInfoByID=function(id)
+    assert(id==76)
+    return {itemKey={itemID=2},buyoutAmount=100000}
+end
+event("AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION",4,76)
+event("AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION",4,76)
+expect(1000,"uncached sale with ID lookup and no guessed proceeds",true)
+assert(transactions()==1 and not ns.economy.sales[1].amount)
+ah(sold(76,2,1,15,120))
+expect(1015,"verified incoming replaces notice",false)
+assert(transactions()==1)
+queries=0;ready=false
+event("AUCTION_HOUSE_SHOW")
+event("AUCTION_HOUSE_AUCTION_CREATED",77)
+deadline.fire()
+assert(queries==0)
+ready=true
+event("AUCTION_HOUSE_THROTTLED_SYSTEM_READY")
+event("AUCTION_HOUSE_THROTTLED_SYSTEM_READY")
+assert(queries==1)
+rows={listing(77,2,2,500)}
+event("OWNED_AUCTIONS_UPDATED")
+event("AUCTION_HOUSE_CLOSED")
+expect(1200,"owned results replace missing post",false)
+assert(ns.economy.OwnedQuantity(2)==2)
+reset()
+ah(sold(100,1,1,95,10))
+now=now+11
+deadline.fire()
+expect(1095,"delivery is not collection",true)
+mail(invoice(1,100))
+expect(1095,"one verified attached payment",false)
+cash=1095;mail()
+expect(1095,"payment moved into cash",false)
+login()
+assert(transactions()==1 and #ns.economy.sales==0)
+reset()
+ah(sold(101,1,nil,100,30),listing(102,2,1,75))
+assert(#ns.economy.sales==1 and not ns.economy.sales[1].quantity)
+assert(ns.economy.OwnedStatus():find("Incomplete sale details",1,true))
+expect(1200,"missing quantity isolated",true)
+ah(sold(101,1,2,100,30),listing(102,2,1,75))
+assert(transactions()==1 and ns.economy.transactions[1].quantity==2)
+expect(1200,"corrected sale updated in place",false)
+local data=NativeEconomyCharacterDB.markets.m
+assert(data.history and data.transactions and data.holdings.auctions)
+assert(not data.holdings.auctions.sold)
+print("Holdings and transaction checks passed")

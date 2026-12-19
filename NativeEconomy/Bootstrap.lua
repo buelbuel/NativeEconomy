@@ -31,12 +31,11 @@ SlashCmdList.NATIVECONOMY = function(msg)
             " | last click: "..lastClick)
         print("NativeEconomy | tooltip enabled: "..tostring(E.Enabled("tooltip")))
         print("NativeEconomy | "..E.PriceStatus())
+        print("NativeEconomy | Owned auctions · "..E.OwnedStatus())
         local db = NativeEconomyCharacterDB
         local market = E.Market() or db.lastMarket or "unknown"
         local wealth = db.markets and db.markets[market]
         local scans = E.LocalScans()
-        print("NativeEconomy | Import · account", NativeEconomyDB._sourceSHA256 and "yes" or "no",
-            "· character", db._sourceSHA256 and "yes" or "no")
         print("NativeEconomy |", market, "· wealth", wealth and #wealth.history or 0,
             "· scans", scans and #scans.hours or 0, "· days", scans and #scans.days or 0)
         if type(ns.data) == "table" then
@@ -47,21 +46,6 @@ SlashCmdList.NATIVECONOMY = function(msg)
     Open(msg)
 end
 function NativeEconomy_OpenItem(value) Open(value) end
-
--- Forever hashes registered commands in upper case. Also check pending
--- entries that have not yet been imported by the chat frame.
-local function RegisterAlias()
-    if hash_SlashCmdList["/NPH"] then return end
-    for name in pairs(SlashCmdList) do
-        local i=1
-        while _G["SLASH_"..name..i] do
-            if _G["SLASH_"..name..i]:upper()=="/NPH" then return end
-            i=i+1
-        end
-    end
-    SLASH_NATIVECONOMYALIAS1="/nph"
-    SlashCmdList.NATIVECONOMYALIAS=SlashCmdList.NATIVECONOMY
-end
 
 local function Plain(value)
     return not (issecretvalue and issecretvalue(value))
@@ -245,7 +229,7 @@ listener:SetScript("OnEvent", function(self, event, arg, _, auctionID)
         for _, name in ipairs({
             "GLOBAL_MOUSE_DOWN", "TRADE_SKILL_SHOW", "TRADE_SKILL_CLOSE",
             "PLAYER_MONEY", "BAG_UPDATE", "BAG_UPDATE_DELAYED", "BANKFRAME_OPENED", "BANKFRAME_CLOSED",
-            "PLAYERBANKSLOTS_CHANGED", "BANK_TABS_CHANGED", "OWNED_AUCTIONS_UPDATED",
+            "PLAYERBANKSLOTS_CHANGED", "BANK_TABS_CHANGED", "OWNED_AUCTIONS_UPDATED", "AUCTION_HOUSE_THROTTLED_SYSTEM_READY",
             "AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION", "AUCTION_HOUSE_SHOW_NOTIFICATION",
             "AUCTION_CANCELED", "AUCTION_HOUSE_AUCTIONS_EXPIRED", "AUCTION_HOUSE_AUCTION_CREATED",
             "MAIL_SHOW", "MAIL_INBOX_UPDATE", "MAIL_SUCCESS", "MAIL_CLOSED", "PLAYER_LOGOUT",
@@ -255,7 +239,6 @@ listener:SetScript("OnEvent", function(self, event, arg, _, auctionID)
             "ITEM_KEY_ITEM_INFO_RECEIVED",
             "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED",
         }) do self:RegisterEvent(name) end
-        RegisterAlias()
         ns.registerSettings()
     elseif event == "GLOBAL_MOUSE_DOWN" then
         OnMouseDown(arg)

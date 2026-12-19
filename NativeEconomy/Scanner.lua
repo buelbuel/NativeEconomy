@@ -53,7 +53,7 @@ function E.StartScan()
     if not ok and request==token then Finish("Scan request failed: "..tostring(err)) end
 end
 -- Stage closed samples and today's lows without editing published data.
--- This also packs pre-existing raw history, only during a requested scan.
+-- Pack the last open hour and day only when the next scan closes them.
 local function Prepare(j)
     local day=math.floor(j.at/86400)*86400
     j.hours,j.days,j.work={},{},{}
@@ -126,11 +126,12 @@ local function Process(j)
         local prices,read=j.prices,AH.GetReplicateItemInfo
         local stop=math.min(j.total,j.index+350)
         repeat
-            local _,_,count,_,_,_,_,_,_,buyout,_,_,_,_,_,_,id=read(j.index)
-            if hasanysecretvalues(buyout,count,id) or type(buyout)~="number" or buyout<0 then
+            local _,_,count,_,_,_,_,_,_,buyout,_,_,_,_,_,status,id=read(j.index)
+            if hasanysecretvalues(buyout,count,id,status) or type(buyout)~="number" or buyout<0 or type(status)~="number" then
                 Finish("Incomplete scan; previous prices kept");return
             end
-            if buyout>0 then
+            -- Replication returns numeric saleStatus. Closed lots have no current ask.
+            if buyout>0 and status==0 then
                 if type(count)~="number" or count<=0 or type(id)~="number" or id<=0 then
                     Finish("Incomplete scan; previous prices kept");return
                 end

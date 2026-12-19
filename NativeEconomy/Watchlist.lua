@@ -1,14 +1,15 @@
 local _, ns = ...
 local E = ns.economy
 local window, tab, selected, timer
-local sections = {"Watchlist", "Items", "Auctions"}
--- One virtualized list for all three tabs. Widths include cell padding.
+local sections = {"Watchlist", "Items", "Auctions", "History"}
+-- One virtualized list for all four tabs. Widths include cell padding.
 local layouts = {
     {{"Price","price",132}, {"Name","name",230}, {"Available","available",106}},
     {{"Price","price",120}, {"Name","name",204}, {"Bags","bag",72}, {"Bank","bank",72}},
     {{"Item","name",176}, {"Bid","bid",110}, {"Buyout","buyout",114}, {"Time","expires",68}},
+    {{"Item","name",156}, {"Qty","quantity",48}, {"Type","kind",80}, {"Value","amount",90}, {"Date","at",94}},
 }
-local selection, sortKey, descending = {}, {"price","name","expires"}, {[3]=true}
+local selection, sortKey, descending = {}, {"price","name","expires","at"}, {[3]=true,[4]=true}
 local dirty, stalePrices = true, false
 local pending = {}
 
@@ -27,20 +28,34 @@ local function SelectItem(entry)
     window.scroll:ForEachFrame(function(row, item)
         row.selected:SetShown(item==entry)
     end)
-    window.detail:ShowItem(entry.id,entry)
+    if entry.id then
+        window.detail:ShowItem(entry.id,entry)
+    else
+        window.detail:Hide()
+        window:SetTitle("NativeEconomy · History · "..entry.name)
+        window:SetPortraitToAsset(E.icon)
+        window.empty:SetText("The invoice contains no verified item ID.")
+    end
+    window.empty:SetShown(not entry.id)
 end
 
 local function HoverRow(row)
     local item = row:GetElementData()
     if not item then return end
     GameTooltip:SetOwner(row,"ANCHOR_RIGHT")
-    GameTooltip:SetItemByID(item.id)
+    if item.id then GameTooltip:SetItemByID(item.id) else GameTooltip:SetText(item.name) end
     if item.availableAt then
         GameTooltip:AddLine("Availability · "..date("%d.%m %H:%M",item.availableAt),0.7,0.7,0.7)
     end
     if item.sold then
         GameTooltip:AddLine("Sold · excluded from owned quantity",0.3,1,0.3)
-        GameTooltip:AddLine("Only verified mail proceeds count toward net worth.",0.8,0.8,0.8,true)
+        if item.expires then GameTooltip:AddDoubleLine("Delivery",date("%d.%m %H:%M",item.expires)) end
+        GameTooltip:AddDoubleLine("Incoming",E.Money(item.amount))
+    elseif item.at then
+        GameTooltip:AddDoubleLine("Confirmed",date("%d.%m.%Y %H:%M",item.at))
+        GameTooltip:AddDoubleLine(item.kind,E.Money(item.amount))
+    elseif item.uncertain then
+        GameTooltip:AddLine("Unverified listing · check owned auctions",1,0.7,0.3)
     end
     GameTooltip:Show()
 end
@@ -64,7 +79,7 @@ local function SetupRow(row, item)
         row.star:SetPoint("RIGHT",-5,0)
         row.star:SetAtlas("auctionhouse-icon-favorite")
         row.cells = {}
-        for i=1,4 do
+        for i=1,5 do
             local cell = row:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
             cell:SetWordWrap(false)
             row.cells[i] = cell
@@ -96,12 +111,19 @@ local function SetupRow(row, item)
         if key=="name" then
             row.icon:SetPoint("LEFT",x+6,0)
             offset = 26
-            if item.quantity and item.quantity>1 then value = value.." ×"..item.quantity end
-            if item.sold then value = "|cff33ff33Sold:|r "..value end
+            if tab==3 and item.quantity and item.quantity>1 then value = value.." ×"..item.quantity end
+            if item.sold then value = "|cff33ff33Sold:|r "..value
+            elseif item.uncertain then value = "|cffffbb44? |r"..value end
+        elseif key=="kind" then
+            value = item.kind
+        elseif key=="amount" then
+            value = E.Money(value,true)
+        elseif key=="at" then
+            value = date("%d.%m %H:%M",value)
         elseif key=="price" then
             value = E.Money(E.Price(item.id))
         elseif key=="buyout" or key=="bid" then
-            value = item.sold and key=="bid" and (item.expires and "Incoming" or "Check mail") or E.Money(value)
+            value = item.sold and key=="bid" and ((item.expires or item.amount) and "Incoming" or "Check mail") or E.Money(value)
         elseif key=="expires" then
             value = TimeLeft(value)
         else
@@ -117,6 +139,7 @@ local function SetupRow(row, item)
         x = x+width
     end
     row.cells[4]:SetShown(tab~=1)
+    row.cells[5]:SetShown(tab==4)
 end
 
 local function Sort(items)
@@ -157,10 +180,12 @@ local function Populate()
     local bags,bank,auctions = E.Holdings()
     local now, earliest = time(), nil
     local function Add(id,token,source)
-        local name,icon = E.ItemInfo(id,source)
+        local name,icon
+        if id then name,icon=E.ItemInfo(id,source)
+        else name,icon=source.name,E.icon end
         local entry = {id=id,token=token,name=name,icon=icon}
         if sortKey[tab]=="price" then entry.price=E.Price(id) end
-        if not (source and source.name) and not C_Item.IsItemDataCachedByID(id) then entry.uncached=true end
+        if id and not (source and source.name) and not C_Item.IsItemDataCachedByID(id) then entry.uncached=true end
         items[#items+1] = entry
         if token==selection[tab] then choice=entry end
         return entry
@@ -189,24 +214,35 @@ local function Populate()
         end
         window.note:SetText("Unbound bags · Bank (incl. bound): "..E.CacheTime(bank))
         window.empty:SetText(bags and "No items cached. Visit your bank to refresh." or "Enable wealth tracking to update items.")
-    else
+    elseif tab==3 then
         local function Listings(rows,sold)
             if not rows then return end
             for index,a in ipairs(rows) do
-                if not (sold and a.invoiced and not a.expires) and (not a.expires or a.expires>now) then
-                    local item = Add(a.id,tostring(a.auctionID or -index))
+                if not a.expires or a.expires>now then
+                    local item = Add(a.id,(sold and "s" or "a")..tostring(a.auctionID or a.id)..":"..index)
                     item.quantity,item.bid,item.buyout = a.quantity,a.bid,a.buyout
-                    item.expires,item.sold = a.expires,sold
+                    item.expires,item.sold,item.amount = a.expires,sold,a.amount
+                    if sold then item.buyout=a.amount
+                    else item.uncertain=auctions.held and auctions.held[a.id] end
                     if a.expires and (not earliest or a.expires<earliest) then earliest=a.expires end
                 end
             end
         end
         if auctions then
             Listings(auctions.rows,false)
-            Listings(auctions.sold,true)
         end
+        Listings(E.sales,true)
         window.note:SetText(E.AuctionStatus())
-        window.empty:SetText("No listings cached. Open your auctions at the auction house.")
+        window.empty:SetText("No current listings. Open your auctions at the auction house to refresh.")
+    else
+        for i,a in ipairs(E.transactions) do
+            if a.at>=now-90*86400 then
+                local item=Add(a.id,i,a)
+                item.quantity,item.kind,item.amount,item.at=a.quantity,a.kind,a.amount,a.at
+            end
+        end
+        window.note:SetText("Last 90 days · Date first confirmed · — means unavailable")
+        window.empty:SetText("No confirmed transactions in the last 90 days.")
     end
     if not E.Enabled("wealth") and tab~=1 then window.note:SetText("Wealth tracking disabled · Cached data only") end
     Sort(items)
@@ -246,7 +282,7 @@ local function CreateWindow()
         Populate()
     end)
     f.headers = {}
-    for i=1,4 do
+    for i=1,5 do
         local h = CreateFrame("Button",nil,f,"ColumnDisplayButtonShortTemplate")
         h.arrow = h:CreateTexture(nil,"OVERLAY")
         h.arrow:SetAtlas("auctionhouse-ui-sortarrow",true)
@@ -295,7 +331,7 @@ local function CreateWindow()
         f:UnregisterEvent("ITEM_DATA_LOAD_RESULT")
         if next(pending) then dirty=true end
         if timer then timer:Cancel(); timer=nil end
-        if tab==3 then dirty=true end
+        if tab==3 or tab==4 then dirty=true end
     end)
     selection[1] = NativeEconomyCharacterDB.watchSelection
     return f
@@ -310,15 +346,16 @@ local function RefreshDetail()
         end)
         stalePrices=false
     end
-    if selected then window.detail:ShowItem(selected.id,selected) end
+    if selected and selected.id then window.detail:ShowItem(selected.id,selected) end
 end
 
-function ns.toggleWatchlist()
-    if window and window:IsShown() then window:Hide(); return end
+function ns.toggleWatchlist(target)
+    if window and window:IsShown() and (not target or target==tab) then window:Hide(); return end
     if InCombatLockdown() then return end
     if not window then window=CreateWindow() end
     window:Show()
-    if not tab then window.tabs:SetTab(1)
+    window:Raise()
+    if target or not tab then window.tabs:SetTab(target or 1)
     else RefreshDetail() end
 end
 
@@ -331,12 +368,12 @@ function ns.favoritesChanged()
 end
 function ns.watchPricesChanged(changed)
     if not window then return end
-    if changed and tab~=3 then
+    if changed and tab and tab<=2 then
         if sortKey[tab]=="price" then dirty=true else stalePrices=true end
     end
     if window:IsVisible() and selected then return RefreshDetail end
 end
 function ns.watchHoldingsChanged(items,auctions)
-    if tab==2 and items or tab==3 and auctions then Invalidate()
+    if tab==2 and items or (tab==3 or tab==4) and auctions then Invalidate()
     elseif window and window.detail:IsVisible() then window.detail:UpdateOwned() end
 end

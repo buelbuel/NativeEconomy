@@ -32,7 +32,7 @@ local function Nearest(points, stamp, first, last)
 end
 
 -- Keep actual first, low, high and last observations in chronological
--- order per time column. No synthetic averages, no per-column tables.
+-- order per time column. No synthetic observations or per-column tables.
 local function Sample(points, first, last, s, market, start, step, values, deadline)
     local key, out = s.key, s.points
     local i = first
@@ -44,7 +44,6 @@ local function Sample(points, first, last, s, market, start, step, values, deadl
             local v = p[key]
             if v and (key == "gold" or p.market == market) then
                 values[#values+1] = v
-                s.sum = s.sum + v
                 a, b = a or p, p
                 if not low or v < low[key] then low = p end
                 if not high or v > high[key] then high = p end
@@ -67,8 +66,7 @@ end
 -- Only this draw's scratch array is partitioned. History stays chronological.
 local function Statistics(s, values, deadline, lo, hi)
     local n = #values
-    if n == 0 then s.average, s.median = nil, nil; return end
-    s.average = s.sum/n
+    if n == 0 then s.median = nil; return end
     local mid = math.floor(n/2)+1
     lo, hi = lo or 1, hi or n
     while lo < hi do
@@ -134,8 +132,8 @@ local function Hover(plot, elapsed)
         end
     end
     for _,s in ipairs(plot.series) do
-        if s.average then
-            GameTooltip:AddDoubleLine(s.label.." avg / median",E.Money(s.average,true).." / "..E.Money(s.median,true),1,1,1,unpack(s.color))
+        if s.median then
+            GameTooltip:AddDoubleLine(s.label.." median",E.Money(s.median,true),1,1,1,unpack(s.color))
         end
     end
     if best and best.partial and best.net and best.market == plot.wealthMarket then
@@ -227,10 +225,11 @@ local function Paint(plot, series, start, finish, wealthStep, request)
         label:SetText(date(format, stamp))
         label:Show()
     end
-    -- Keep both guides one physical pixel high at any UI scale.
+    -- Keep median guides one physical pixel high at any UI scale.
     local pixel = PixelUtil.GetPixelToUIUnitFactor()/plot:GetEffectiveScale()
     local used = 0
-    local function Guide(value, parts, color)
+    local function Guide(value, color)
+        local parts=20
         local y = (value-base)/plot.range*h
         -- Mix the series color with neutral gray so observations stand out.
         local r,g,b = unpack(color)
@@ -242,16 +241,15 @@ local function Paint(plot, series, start, finish, wealthStep, request)
                 line = plot:CreateTexture(nil, "BACKGROUND", nil, 2)
                 plot.guides[used] = line
             end
-            line:SetColorTexture(r,g,b,parts==1 and 0.50 or 0.62)
-            line:SetSize(parts==1 and w or w/parts*0.55, pixel)
+            line:SetColorTexture(r,g,b,0.62)
+            line:SetSize(w/parts*0.55, pixel)
             line:SetPoint("LEFT", plot, "BOTTOMLEFT", (n-1)*w/parts, y)
             line:Show()
         end
     end
     for _,s in ipairs(series) do
-        if s.average then
-            Guide(s.average,1,s.color)
-            Guide(s.median,20,s.color)
+        if s.median then
+            Guide(s.median,s.color)
         end
     end
     local i, index, dots, lines = 1, 1, 0, 0
@@ -331,11 +329,9 @@ local function Draw(plot, series, start, finish, wealthStep, history, market)
     local values = {}
     if not history then
         local s = series[1]
-        s.sum = 0
         for _,p in ipairs(s.points) do
             if p.price then
                 values[#values+1] = p.price
-                s.sum = s.sum+p.price
             end
         end
         Statistics(s,values)
@@ -349,7 +345,7 @@ local function Draw(plot, series, start, finish, wealthStep, history, market)
     local step = math.max(1, math.ceil((finish-start)/columns))
     local i, first = 1, plot.first
     local lo, hi
-    for _, s in ipairs(series) do wipe(s.points); s.sum = 0 end
+    for _, s in ipairs(series) do wipe(s.points) end
     local function Prepare()
         if request ~= plot.request or not plot:IsVisible() then return end
         local deadline = debugprofilestop()+1.1
@@ -382,18 +378,14 @@ function E.Chart(parent, days, onPeriod)
     -- Draw the samples instead of relying on the font's dash spacing.
     plot.legend = CreateFrame("Frame", nil, parent)
     plot.legend:SetPoint("TOPLEFT", 20, -140)
-    plot.legend:SetSize(200, 22)
+    plot.legend:SetSize(100, 22)
     local pixel = PixelUtil.GetPixelToUIUnitFactor()/plot.legend:GetEffectiveScale()
-    for i, label in ipairs({"Average", "Median"}) do
-        local x = (i-1)*100
-        local text = E.Text(plot.legend,"GameFontHighlightSmall",x+32,-5,68)
-        text:SetText(label)
-        for part=0,(i==1 and 0 or 2) do
-            local sample = plot.legend:CreateTexture(nil,"ARTWORK")
-            sample:SetColorTexture(0.8,0.8,0.8,1)
-            sample:SetSize(i==1 and 26 or 6,pixel)
-            sample:SetPoint("LEFT",x+part*10,0)
-        end
+    E.Text(plot.legend,"GameFontHighlightSmall",32,-5,68):SetText("Median")
+    for part=0,2 do
+        local sample = plot.legend:CreateTexture(nil,"ARTWORK")
+        sample:SetColorTexture(0.8,0.8,0.8,1)
+        sample:SetSize(6,pixel)
+        sample:SetPoint("LEFT",part*10,0)
     end
     plot.legend:Hide()
     plot.grid, plot.ylabels, plot.xlabels = {}, {}, {}

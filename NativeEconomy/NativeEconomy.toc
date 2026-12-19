@@ -1,8 +1,8 @@
 ## Interface: 16001
 ## Title: NativeEconomy
-## Notes: Wealth, favorite items, market prices and crafting estimates. Data by Umbral Market: https://umbralmarket.com/forever
+## Notes: Wealth, auction history, market prices and crafting estimates. Data by Umbral Market: https://umbralmarket.com/forever
 ## Author: masHugac
-## Version: 0.1.0-alpha.8
+## Version: 0.1.0-alpha.9
 ## IconTexture: Interface\Icons\INV_Misc_Coin_01
 ## AddonCompartmentFunc: NativeEconomy_Toggle
 ## SavedVariables: NativeEconomyDB
