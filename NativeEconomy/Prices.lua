@@ -9,9 +9,10 @@ function E.Market()
     if marketCache~=nil then return marketCache or nil end
     marketCache=false
     local faction=UnitFactionGroup("player")
-    if not E.cities[faction] then return end
+    if (issecretvalue and issecretvalue(faction)) or not E.cities[faction] then return end
     local regionID=GetCurrentRegion and GetCurrentRegion()
-    local region=regionID==3 and "EU" or regionID==1 and "US" or nil
+    if E.Number(regionID) and regionID~=1 and regionID~=3 then return end
+    local region=E.Number(regionID) and (regionID==3 and "EU" or regionID==1 and "US") or nil
     local rules
     local gr=Enum and Enum.GameRule
     if gr and gr.PvPRuleset and gr.RPRuleset and C_GameRules and C_GameRules.IsGameRuleActive then
@@ -19,6 +20,7 @@ function E.Market()
             return C_GameRules.IsGameRuleActive(gr.PvPRuleset),C_GameRules.IsGameRuleActive(gr.RPRuleset),
                 gr.HardcoreRuleset and C_GameRules.IsGameRuleActive(gr.HardcoreRuleset)
         end)
+        if ok and (hasanysecretvalues(pvp,rp,hc) or type(pvp)~="boolean" or type(rp)~="boolean") then return end
         if ok and not hc then rules=rp and (pvp and "rppvp" or "rp") or (pvp and "pvp" or "normal") end
         if ok and hc then return end
     end
@@ -26,8 +28,7 @@ function E.Market()
         marketCache=region.." / "..rules.." / "..faction:lower()
         return marketCache
     end
-    -- A missing API or a companion set to another faction must not hide
-    -- this character's local scans.
+    -- Only a recognized realm can supply missing client information.
     local realm=(GetRealmName() or ""):lower()
     local r,rule=realm:match("^forever%s+(%a+)%s+(%a+)$")
     if (r=="eu" or r=="us") and (rule=="normal" or rule=="pvp" or rule=="rp" or rule=="rppvp")
@@ -35,14 +36,6 @@ function E.Market()
         marketCache=r:upper().." / "..rule.." / "..faction:lower()
         return marketCache
     end
-    local function Matches(known)
-        if type(known)~="string" then return end
-        local r,rule,f=known:match("^(%u+) / (%a+) / (%a+)$")
-        if f==faction:lower() and (r=="EU" or r=="US") and (not region or region==r)
-            and (not rules or rules==rule) then return known end
-    end
-    marketCache=Matches(NativeEconomyCharacterDB.lastMarket) or Matches(ns.data and ns.data.market) or false
-    return marketCache or nil
 end
 -- Only the newest scan and the open UTC day need mutable, direct lookups.
 -- Older observations use small sparse blocks of ",offset:copper,..." so
@@ -63,13 +56,14 @@ function E.ResolvePrices(market)
     if expiryTimer then expiryTimer:Cancel();expiryTimer=nil end
     local root=NativeEconomyCharacterDB
     scans=market and root.localScans and root.localScans[market]
-    online=ns.data and ns.data.version==1 and ns.data.market==market and ns.data or nil
+    online=market and ns.data and ns.data.version==1 and ns.data.market==market
+        and E.Table(ns.data.daily) and E.Table(ns.data.hourly) and E.Table(ns.data.days) and E.Table(ns.data.hours) and ns.data or nil
     local latest=scans and scans.hours[#scans.hours]
     local previous=prices
     local now=time()
     local stamp=online and online.updated
     if online and type(stamp)=="number" and stamp<=now and now-stamp<3600
-        and online.current and (not latest or stamp>latest.at) then
+        and E.Table(online.current) and next(online.current) and (not latest or stamp>latest.at) then
         prices,updated,source=online.current,stamp,"Umbral Market"
     else
         -- Data.lua can only change on reload. Keep its encoded history.

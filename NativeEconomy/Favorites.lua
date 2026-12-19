@@ -4,10 +4,11 @@ local browsing, pending, waitingForInfo = false, {}, {}
 
 -- A character-local mirror. The four fields belong to the native ItemKey.
 -- Suffixes can be negative, and two favorites can share a price history.
+local keyFields={"itemLevel","itemSuffix","battlePetSpeciesID"}
 local function CopyKey(key)
     if not E.Table(key) or not E.Number(key.itemID) or key.itemID == 0 then return end
     local copy = {itemID=key.itemID}
-    for _, field in ipairs({"itemLevel", "itemSuffix", "battlePetSpeciesID"}) do
+    for _, field in ipairs(keyFields) do
         local v = key[field]
         if issecretvalue(v) or (v ~= nil and type(v) ~= "number") then return end
         copy[field] = v or 0
@@ -39,18 +40,23 @@ end
 
 -- FAVORITES_UPDATED has no payload. Verify membership directly, including
 -- items with no current listings. An absent browse row never removes a key.
+local function Favorite(key)
+    local value=AH.IsFavoriteItem(key)
+    if not issecretvalue(value) then return value end
+end
+
 local function Reconcile()
     if not AH.FavoritesAreAvailable() then return end
     local cache = NativeEconomyCharacterDB.favorites
     local changed = false
     for token, entry in pairs(cache) do
-        if AH.IsFavoriteItem(entry.key) == false then
+        if Favorite(entry.key) == false then
             cache[token] = nil
             changed = true
         end
     end
     for token, key in pairs(pending) do
-        if AH.IsFavoriteItem(key) then
+        if Favorite(key) then
             pending[token] = nil
             changed = Remember(token, key) or changed
         end
@@ -106,7 +112,7 @@ function ns.favoriteEvent(event, id)
         for _, row in ipairs(results) do
             if not E.Table(row) then return end
             local key, token = CopyKey(row.itemKey)
-            if not key or not AH.IsFavoriteItem(key) then return end
+            if not key or not Favorite(key) then return end
             confirmed[token] = {key=key, quantity=row.totalQuantity}
         end
         local now, cache = time(), NativeEconomyCharacterDB.favorites

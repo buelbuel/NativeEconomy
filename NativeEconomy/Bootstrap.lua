@@ -37,7 +37,7 @@ SlashCmdList.NATIVECONOMY = function(msg)
         print("NativeEconomy | "..E.PriceStatus())
         print("NativeEconomy | Owned auctions · "..E.OwnedStatus())
         local db = NativeEconomyCharacterDB
-        local market = E.Market() or db.lastMarket or "unknown"
+        local market = E.Market() or "unknown"
         local wealth = db.markets and db.markets[market]
         local scans = E.LocalScans()
         print("NativeEconomy |", market, "· wealth", wealth and #wealth.history or 0,
@@ -58,9 +58,9 @@ end
 local function RowItemID(row)
     if not row or not row.GetRowData then return end
     local data = row:GetRowData()
-    if type(data) ~= "table" or (issecrettable and issecrettable(data)) then return end
+    if not E.Table(data) then return end
     local key = data.itemKey
-    if type(key) ~= "table" or (issecrettable and issecrettable(key)) then return end
+    if not E.Table(key) then return end
     local id = key.itemID
     if Plain(id) and type(id) == "number" and id > 0 then return id end
 end
@@ -75,7 +75,7 @@ local function HoveredBagItem(foci)
                 if not Plain(bag) or not Plain(slot) or type(bag) ~= "number"
                     or type(slot) ~= "number" or slot < 1 then return end
                 local info = C_Container.GetContainerItemInfo(bag, slot)
-                if type(info) ~= "table" or (issecrettable and issecrettable(info)) then return end
+                if not E.Table(info) then return end
                 if not Plain(info.itemID) or not info.itemID then return end
                 -- Observe safe modified clicks only. Never change a bag button's
                 -- protected scripts or accidentally advertise loot/use as a chart-only action.
@@ -107,7 +107,7 @@ local function HoveredProfessionItem(foci)
                     if Plain(link) and link then return link end
                 end
                 local schema=form.recipeSchematic
-                if type(schema)=="table" and not (issecrettable and issecrettable(schema))
+                if E.Table(schema)
                     and Plain(schema.outputItemID) and type(schema.outputItemID)=="number" and schema.outputItemID>0 then
                     return schema.outputItemID
                 end
@@ -115,7 +115,7 @@ local function HoveredProfessionItem(foci)
             end
             if node.GetReagentSlotSchematic and node.GetReagent then
                 local reagent=node:GetReagent()
-                if type(reagent)=="table" and not (issecrettable and issecrettable(reagent))
+                if E.Table(reagent)
                     and Plain(reagent.itemID) and type(reagent.itemID)=="number" and reagent.itemID>0 then
                     return reagent.itemID
                 end
@@ -188,7 +188,7 @@ local function HoveredAuctionItem(foci)
         local _, link = GameTooltip:GetItem()
         if Plain(link) and link then return link end
         local data = GameTooltip:GetPrimaryTooltipData()
-        if type(data) == "table" and not (issecrettable and issecrettable(data))
+        if E.Table(data)
             and Plain(data.type) and data.type == Enum.TooltipDataType.Item and Plain(data.id) then
             return data.id
         end
@@ -249,7 +249,7 @@ listener:SetScript("OnEvent", function(self, event, arg, second, auctionID)
         }) do self:RegisterEvent(name) end
         ns.registerSettings()
     elseif event == "GLOBAL_MOUSE_DOWN" then
-        OnMouseDown(arg)
+        if Plain(arg) then OnMouseDown(arg) end
     elseif event == "TRADE_SKILL_SHOW" or event == "TRADE_SKILL_CLOSE" then
         ns.craftingEvent(event)
     elseif event == "AUCTION_HOUSE_SHOW" or event == "AUCTION_HOUSE_CLOSED" then

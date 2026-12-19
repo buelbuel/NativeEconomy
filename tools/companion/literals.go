@@ -1,9 +1,8 @@
 package main
 
-// Only data literals from WoW's serializer and our generated price exports.
+// Only data literals from the generated price export.
 // There is no Lua interpreter, expression evaluation or general file loader.
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"math"
@@ -192,36 +191,14 @@ func parse(data []byte, name string) (table, error) {
 	return t, nil
 }
 
-// Re-encode validated values only. Never copy input comments or executable text.
-func writeValue(b *bytes.Buffer, v any) {
-	switch x := v.(type) {
-	case table:
-		b.WriteString("{\n")
-		for k, val := range x {
-			b.WriteByte('[')
-			writeValue(b, k)
-			b.WriteString("]=")
-			writeValue(b, val)
-			b.WriteString(",\n")
-		}
-		b.WriteByte('}')
-	case string:
-		b.WriteByte('"')
-		for i := 0; i < len(x); i++ {
-			c := x[i]
-			if c < 32 {
-				fmt.Fprintf(b, "\\%03d", c)
-				continue
-			}
-			if c == '"' || c == '\\' {
-				b.WriteByte('\\')
-			}
-			b.WriteByte(c)
-		}
-		b.WriteByte('"')
-	case float64:
-		b.WriteString(strconv.FormatFloat(x, 'g', -1, 64))
-	case bool:
-		b.WriteString(strconv.FormatBool(x))
+func index(v any) bool { n, ok := v.(float64); return ok && n >= 0 && n == math.Trunc(n) }
+func (t table) child(k string) (table, error) {
+	if t[k] == nil {
+		return nil, nil
 	}
+	v, ok := t[k].(table)
+	if !ok {
+		return nil, fmt.Errorf("%s must be a table", k)
+	}
+	return v, nil
 }

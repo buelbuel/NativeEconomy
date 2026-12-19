@@ -98,7 +98,7 @@ local function SetupRow(row, item)
         item.name,item.icon = E.ItemInfo(item.id)
         item.uncached = nil
     end
-    if item.uncached and not pending[item.id] then
+    if item.uncached and not pending[item.id] and not InCombatLockdown() then
         pending[item.id] = true
         window:RegisterEvent("ITEM_DATA_LOAD_RESULT")
         C_Item.RequestLoadItemDataByID(item.id)
@@ -181,15 +181,22 @@ local function Populate()
     window:UnregisterEvent("ITEM_DATA_LOAD_RESULT")
     wipe(pending)
     local items, choice = {}, nil
+    local metadata = tab==4 and {}
     local bags,bank,auctions = E.Holdings()
     local now, earliest = time(), nil
     local function Add(id,token,source)
-        local name,icon
-        if id then name,icon=E.ItemInfo(id,source)
-        else name,icon=source.name,E.icon end
-        local entry = {id=id,token=token,name=name,icon=icon}
+        local entry = {id=id,token=token}
+        local known=metadata and metadata[id]
+        if known then
+            entry.name,entry.icon,entry.uncached=known.name,known.icon,known.uncached
+        elseif id then
+            entry.name,entry.icon=E.ItemInfo(id,source)
+            if not (source and source.name) and not C_Item.IsItemDataCachedByID(id) then entry.uncached=true end
+            if metadata then metadata[id]=entry end
+        else
+            entry.name,entry.icon=source.name,E.icon
+        end
         if sortKey[tab]=="price" then entry.price=E.Price(id) end
-        if id and not (source and source.name) and not C_Item.IsItemDataCachedByID(id) then entry.uncached=true end
         items[#items+1] = entry
         if token==selection[tab] then choice=entry end
         return entry
@@ -322,7 +329,7 @@ local function Search()
     local scans=E.LocalScans()
     local last=scans and scans.hours[#scans.hours]
     if last and last.prices~=current then Source(last.prices) end
-    if ns.data and ns.data.market==E.Market() then Source(ns.data.daily) end
+    if ns.data and ns.data.market and ns.data.market==E.Market() then Source(ns.data.daily) end
     local index,key=1,nil
     searching=results
     local token=results
@@ -461,7 +468,7 @@ local function CreateWindow()
     f:SetScript("OnEvent",function(_,_,id,success)
         if not E.Number(id) or not pending[id] then return end
         pending[id]=nil
-        loaded = loaded or success
+        loaded = loaded or (not issecretvalue(success) and success)
         if next(pending) then return end
         f:UnregisterEvent("ITEM_DATA_LOAD_RESULT")
         if loaded then
@@ -517,11 +524,11 @@ function ns.watchPricesChanged(changed)
     end
     if selected then return RefreshDetail end
 end
-function ns.holdingsChanged(items,auctions)
+function ns.holdingsChanged(items,auctions,transactions)
     if not window or not window:IsVisible() then return end
     if tab==0 then
         local disabled=not E.Enabled("wealth")
         if window.disabled:IsShown()~=disabled then Switch(1) end
-    elseif tab==2 and items or (tab==3 or tab==4) and auctions then Populate()
+    elseif tab==2 and items or tab==3 and auctions or tab==4 and transactions then Populate()
     elseif selected and selected.id then window.detail:UpdateOwned() end
 end

@@ -9,12 +9,12 @@ local recipes,estimates
 local function Requirements(id)
     local ok,s=pcall(C_TradeSkillUI.GetRecipeSchematic,id,false)
     if not ok or not E.Table(s) then return end
-    if s.isRecraft or not E.Number(s.outputItemID) or not E.Number(s.quantityMin)
+    if issecretvalue(s.isRecraft) or s.isRecraft or not E.Number(s.outputItemID) or not E.Number(s.quantityMin)
         or s.quantityMin<1 or not E.Number(s.quantityMax) or s.quantityMax<s.quantityMin
         or not E.Table(s.reagentSlotSchematics) then return false end
     local items={output=s.outputItemID,count=s.quantityMin,variable=s.quantityMax>s.quantityMin}
     for _,slot in ipairs(s.reagentSlotSchematics) do
-        if not E.Table(slot) then return false end
+        if not E.Table(slot) or issecretvalue(slot.required) then return false end
         if slot.required then
             local r=slot.reagents
             if not E.Table(r) or #r~=1 or not E.Table(r[1]) or not E.Number(r[1].itemID)
@@ -27,7 +27,7 @@ local function Requirements(id)
 end
 
 local function Estimate(recipe)
-    if not E.Table(recipe) or not E.Number(recipe.recipeID) or not E.HasPrices() or recipe.isRecraft then return end
+    if not E.Table(recipe) or not E.Number(recipe.recipeID) or not E.HasPrices() or issecretvalue(recipe.isRecraft) or recipe.isRecraft then return end
     local id=recipe.recipeID
     if not recipes then recipes={} end
     if not estimates then estimates={} end
@@ -44,8 +44,7 @@ local function Estimate(recipe)
         if not p then return end
         cost=cost+p*items[i+1]
     end
-    local fee=E.Market():find("/ neutral",1,true) and 0.15 or 0.05
-    local profit=math.floor(price*items.count*(1-fee))-cost
+    local profit=math.floor(price*items.count*0.95)-cost
     estimates[id]={profit=profit,text=(items.variable and "≥" or "")..E.Signed(profit)}
     return estimates[id]
 end
@@ -53,6 +52,7 @@ local function Clear(row)
     local state=rows[row]
     if not state then return end
     state.label:Hide()
+    if InCombatLockdown() then return end
     if state.originalWidth and row.Label then row.Label:SetWidth(state.originalWidth) end
     state.originalWidth=nil
 end

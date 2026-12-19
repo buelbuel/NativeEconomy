@@ -26,7 +26,6 @@ const limit = 64 << 20
 
 type houseSet struct {
 	Set     string
-	Label   string
 	Ruleset string
 	Houses  map[string]int
 }
@@ -37,7 +36,6 @@ type housesResponse struct {
 type historyResponse struct {
 	Region string
 	House  int
-	TS     int64
 	Days   []int64
 	Fields []string
 	Items  map[string][][]json.RawMessage
@@ -71,7 +69,7 @@ func get(ctx context.Context, endpoint string, query url.Values, dst any) error 
 	if err != nil {
 		return err
 	}
-	req.Header.Set("User-Agent", "NativeEconomy-Companion/0.1.0-alpha.4")
+	req.Header.Set("User-Agent", "NativeEconomy-Companion/0.1.0-beta.1")
 	req.Header.Set("Accept", "application/json")
 	res, err := client.Do(req)
 	if err != nil {
@@ -158,7 +156,7 @@ func currentPrices(r itemsResponse) (map[int]int64, error) {
 }
 
 func validDays(days []int64) bool {
-	if len(days) == 0 || len(days) > 90 {
+	if len(days) == 0 || len(days) > 90 || days[len(days)-1] > time.Now().Unix() {
 		return false
 	}
 	for i, t := range days {
@@ -208,10 +206,10 @@ func dailyPrices(r historyResponse) (map[int][]int64, error) {
 }
 
 func readCache(path, region string, house int) (cache, error) {
-	c := cache{Version: 1, Region: region, House: house}
+	var c cache
 	b, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return c, nil
+		return cache{Version: 1, Region: region, House: house}, nil
 	}
 	if err != nil {
 		return c, err
@@ -221,6 +219,19 @@ func readCache(path, region string, house int) (cache, error) {
 	}
 	if c.Version != 1 || c.Region != region || c.House != house {
 		return c, errors.New("cache market/schema mismatch")
+	}
+	if len(c.Snapshots) > 25 {
+		return c, errors.New("oversized hourly cache")
+	}
+	for i, sample := range c.Snapshots {
+		if sample.TS <= 0 || sample.TS > time.Now().Unix() || (i > 0 && sample.TS <= c.Snapshots[i-1].TS) || len(sample.Prices) == 0 {
+			return c, errors.New("invalid hourly snapshot")
+		}
+		for id, price := range sample.Prices {
+			if id <= 0 || price <= 0 {
+				return c, errors.New("invalid cached price")
+			}
+		}
 	}
 	return c, nil
 }
@@ -375,13 +386,17 @@ func syncPrices(ctx context.Context, c config) error {
 	if len(current) == 0 {
 		return errors.New("empty current prices; preserving previous data")
 	}
-	cachePath := filepath.Join(cacheRoot(c), fmt.Sprintf(".hourly-%s-%d.json", c.region, house))
+	cachePath := filepath.Join(c.cacheDir, fmt.Sprintf(".hourly-%s-%d.json", c.region, house))
 	cached, err := readCache(cachePath, c.region, house)
 	if err != nil {
 		return err
 	}
 	if n := len(cached.Snapshots); n > 0 && cached.Snapshots[n-1].TS > items.TS {
 		return errors.New("provider snapshot moved backwards; preserving previous data")
+	}
+	_, backup := syncFiles(c)
+	if stamp, e := snapshotTime(backup); e == nil && stamp > items.TS {
+		return errors.New("provider snapshot older than cached export")
 	}
 	addSnapshot(&cached, snapshot{TS: items.TS, Prices: current})
 	hours, hourly := hourlyPrices(cached)
@@ -395,7 +410,6 @@ func syncPrices(ctx context.Context, c config) error {
 		return err
 	}
 	data := luaData(market, items.TS, history.Days, hours, daily, hourly, current)
-	_, backup := syncFiles(c)
 	if err = atomicWrite(backup, data); err != nil {
 		return err
 	}
@@ -407,12 +421,8 @@ func syncPrices(ctx context.Context, c config) error {
 	return nil
 }
 
-// Set to "migrate" only for the separately shipped offline executable.
-var mode string
-
 func run() error {
 	var c config
-	migrate := flag.Bool("migrate", mode == "migrate", "offline import with WoW closed")
 	flag.StringVar(&c.addon, "addon", "", "path to installed NativeEconomy folder")
 	flag.StringVar(&c.region, "region", "eu", "eu or us")
 	flag.StringVar(&c.ruleset, "ruleset", "normal", "normal, pvp, rp, rppvp")
@@ -443,19 +453,6 @@ func run() error {
 	if _, err := os.Stat(filepath.Join(c.addon, "NativeEconomy.toc")); err != nil {
 		return fmt.Errorf("not the installed NativeEconomy folder: %w", err)
 	}
-	if *migrate && len(os.Args) == 1 {
-		fmt.Println("NativeEconomy offline import. Close WoW and both companions. Back up WTF first.")
-		fmt.Print("Type IMPORT and press Enter to continue: ")
-		var answer string
-		if _, err := fmt.Scanln(&answer); err != nil || answer != "IMPORT" {
-			return errors.New("import cancelled")
-		}
-	}
-	if *migrate {
-		if err := migrateAccounts(c.addon); err != nil {
-			return err
-		}
-	}
 	if err := prepareCache(&c); err != nil {
 		return err
 	}
@@ -472,13 +469,11 @@ func run() error {
 		}
 	}
 	log.Print("Market: ", expectedMarket(c))
-	if err := ensureProjection(c); err != nil {
-		return err
+	release, err := lockCache(c.cacheDir)
+	if err != nil {
+		return fmt.Errorf("cannot lock companion cache (is another instance running?): %w", err)
 	}
-	if *migrate {
-		log.Print("Offline import complete. No downloads requested. Check /ne status on each character.")
-		return nil
-	}
+	defer release()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	return watchPrices(ctx, c)
@@ -491,9 +486,5 @@ func main() {
 			fmt.Scanln()
 		}
 		os.Exit(1)
-	}
-	if mode == "migrate" && len(os.Args) == 1 {
-		fmt.Print("Press Enter to close. ")
-		fmt.Scanln()
 	}
 }

@@ -7,6 +7,7 @@ local cooldown=900
 -- capital maps are enabled.
 local function AtFactionHouse()
     local faction=UnitFactionGroup("player")
+    if issecretvalue and issecretvalue(faction) then return false end
     local allowed=E.cities[faction]
     if not allowed or not C_Map then return false end
     local id=C_Map.GetBestMapForUnit("player")
@@ -14,17 +15,14 @@ local function AtFactionHouse()
         if not E.Number(id) or id==0 then break end
         if allowed[id] then return true end
         local info=C_Map.GetMapInfo(id)
-        id=info and info.parentMapID
+        id=E.Table(info) and info.parentMapID
     end
     return false
-end
-local function Notify()
-    ns.scanStatusChanged()
 end
 local function Finish(reason)
     if request and request.timeout then request.timeout:Cancel() end
     request=nil;job=nil;message=reason
-    Notify()
+    ns.scanStatusChanged()
 end
 function E.ScanState()
     if job then return false,"Scanning…",string.format("%d / %d auctions",job.index,job.total),true end
@@ -45,7 +43,7 @@ function E.StartScan()
     local token=request
     NativeEconomyCharacterDB.lastScanAttempt=time()
     message=nil
-    Notify()
+    ns.scanStatusChanged()
     token.timeout=C_Timer.NewTimer(45,function()
         if request==token then Finish("No scan response; previous prices kept") end
     end)
@@ -118,8 +116,9 @@ end
 local RunBatch
 local function Process(j)
     local deadline=debugprofilestop()+1.15
-    if InCombatLockdown() or not AuctionHouseFrame or not AuctionHouseFrame:IsShown()
-        or E.Market()~=j.market or AH.GetNumReplicateItems()~=j.total then
+    local total=not InCombatLockdown() and AH.GetNumReplicateItems()
+    if not AuctionHouseFrame or not AuctionHouseFrame:IsShown()
+        or E.Market()~=j.market or not E.Number(total) or total~=j.total then
         Finish("Scan interrupted; previous prices kept");return
     end
     if j.index<j.total then
@@ -180,7 +179,7 @@ function ns.scanEvent(name)
         local token=request
         if not AtFactionHouse() or E.Market()~=token.market then Finish("Market changed; scan discarded");return end
         local count=AH.GetNumReplicateItems()
-        if not E.Number(count) or count<=0 then Finish("Empty scan; previous prices kept");return end
+        if not E.Number(count) or count<=0 or count~=math.floor(count) then Finish("Empty scan; previous prices kept");return end
         -- GetReplicateItemInfo emits this event again as individual item data
         -- is cached. Once the initial list is accepted, those notifications
         -- must not cancel or restart the scan.
@@ -189,12 +188,12 @@ function ns.scanEvent(name)
         local j={market=token.market,at=time(),total=count,index=0,items=0,prices={}}
         j.run=function() RunBatch(j) end
         job=j
-        Notify()
+        ns.scanStatusChanged()
         j.run()
     elseif (name=="AUCTION_HOUSE_CLOSED" or name=="PLAYER_REGEN_DISABLED") and (job or request) then
         Finish("Scan interrupted; previous prices kept")
     elseif name=="AUCTION_HOUSE_SHOW" then
         -- Wait for the native window's visibility to settle.
-        C_Timer.After(0,Notify)
-    else Notify() end
+        C_Timer.After(0,ns.scanStatusChanged)
+    else ns.scanStatusChanged() end
 end

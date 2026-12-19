@@ -182,7 +182,6 @@ local function Paint(plot, series, start, finish, wealthStep, request)
     end
     plot.market = not wealthStep
     plot.empty:SetShown(not low)
-    plot.legend:SetShown(low~=nil)
     if not low then
         plot.empty:SetText(plot.market and "No listings recorded in this period." or "No recorded history yet.")
         return
@@ -204,7 +203,7 @@ local function Paint(plot, series, start, finish, wealthStep, request)
         label:SetText(E.Money(base + (i-1)*tick, true))
         margin = math.max(margin, label:GetStringWidth()+8)
     end
-    plot:SetPoint("TOPLEFT", plot:GetParent(), "TOPLEFT", 20+margin, -182)
+    plot:SetPoint("TOPLEFT", plot:GetParent(), "TOPLEFT", 20+margin, -134)
     local w,h = plot:GetWidth(), plot:GetHeight()
     if w <= 0 or h <= 0 then return end
     for i=1,steps+1 do
@@ -368,29 +367,16 @@ end
 
 function E.Chart(parent, days, onPeriod)
     local plot = CreateFrame("Frame", nil, parent)
-    plot:SetPoint("TOPLEFT", 78, -182)
+    plot:SetPoint("TOPLEFT", 78, -134)
     plot:SetPoint("BOTTOMRIGHT", -20, 98)
     plot:SetFrameLevel(parent:GetFrameLevel()+2)
     plot.Draw, plot.days, plot.request = Draw, days, 0
     plot.dotCount, plot.lineCount = 0, 0
     plot.buttons, plot.lines, plot.dots, plot.markers = {}, {}, {}, {}
     plot.guides = {}
-    -- Draw the samples instead of relying on the font's dash spacing.
-    plot.legend = CreateFrame("Frame", nil, parent)
-    plot.legend:SetPoint("TOPLEFT", 20, -140)
-    plot.legend:SetSize(100, 22)
-    local pixel = PixelUtil.GetPixelToUIUnitFactor()/plot.legend:GetEffectiveScale()
-    E.Text(plot.legend,"GameFontHighlightSmall",32,-5,68):SetText("Median")
-    for part=0,2 do
-        local sample = plot.legend:CreateTexture(nil,"ARTWORK")
-        sample:SetColorTexture(0.8,0.8,0.8,1)
-        sample:SetSize(6,pixel)
-        sample:SetPoint("LEFT",part*10,0)
-    end
-    plot.legend:Hide()
     plot.grid, plot.ylabels, plot.xlabels = {}, {}, {}
     for i, period in ipairs(E.periods) do
-        local button = E.Button(parent, E.PeriodLabel(period), -20-(#E.periods-i)*64, -140, 60, function()
+        local button = E.Button(parent, E.PeriodLabel(period), -20-(#E.periods-i)*64, -94, 60, function()
             plot.days = period
             onPeriod(period)
         end, "TOPRIGHT")
@@ -398,7 +384,7 @@ function E.Chart(parent, days, onPeriod)
     end
     for i=1,3 do plot.xlabels[i] = plot:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall") end
     plot.empty = plot:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    plot.empty:SetPoint("CENTER", parent, "TOP", 0, -254)
+    plot.empty:SetPoint("CENTER")
     plot.empty:SetTextColor(unpack(E.colors.missing))
     plot.cross = plot:CreateTexture(nil, "OVERLAY")
     plot.cross:SetWidth(1)

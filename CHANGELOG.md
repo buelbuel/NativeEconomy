@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.0-beta.1 — 2026-12-19
+
+- **Auctions** keeps split sales separate, handles incomplete owned results and clears settled rows. Verified invoices can fill missing transaction details.
+- **Net worth** includes confirmed purchases awaiting collection. A mailbox check replaces in-transit estimates with the stacks still attached, including after partial collection.
+- **Charts** have more room. The dashboard groups net worth, the muted asset bar and valuation status in one row. Item details also use one row. Dashed median guides remain, with exact values on hover.
+- Market prices stay isolated by region, ruleset and faction. The optional Windows companion restores cached downloads using folder notifications and prevents overlapping instances.
+
+Upgrading from alpha.10 requires no history conversion. Visit the bank, owned auctions and mailbox to refresh holdings.
+
 ## 0.1.0-alpha.10 — 2026-12-19
 
 - **History** now records confirmed individual buyouts and commodity purchases as **Bought**. Value shows the total paid when known. Failed orders and ordinary bids stay out of History.

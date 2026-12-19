@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"path/filepath"
@@ -18,7 +19,7 @@ import (
 const syncInterval = time.Hour
 
 func syncFiles(c config) (attempt, backup string) {
-	prefix := filepath.Join(cacheRoot(c), ".ne-sync-"+c.region+"-"+c.ruleset+"-"+c.faction)
+	prefix := filepath.Join(c.cacheDir, ".ne-sync-"+c.region+"-"+c.ruleset+"-"+c.faction)
 	return prefix + ".attempt", prefix + ".data"
 }
 
@@ -37,20 +38,25 @@ func logSnapshot(ts int64) {
 	log.Printf("Umbral snapshot %s (%s old, %s). /reload in WoW.", stamp.Format(time.DateTime), age.Truncate(time.Second), status)
 }
 
-func restoreDownload(c config, backup string) error {
-	data, err := os.ReadFile(backup)
+// The header is only a freshness guard. Full validation precedes installation.
+func snapshotTime(path string) (int64, error) {
+	f, err := os.Open(path)
 	if err != nil {
-		return err
+		return 0, err
 	}
-	market, _, data, err := projection(data)
-	if err != nil || market != expectedMarket(c) {
-		return fmt.Errorf("invalid cached download")
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, 1024))
+	if err != nil {
+		return 0, err
 	}
-	return atomicWrite(filepath.Join(c.addon, "Data.lua"), data)
+	_, tail, _ := strings.Cut(string(b), ",updated=")
+	field, _, _ := strings.Cut(tail, ",")
+	return strconv.ParseInt(field, 10, 64)
 }
 
 func refresh(ctx context.Context, c config) (time.Time, error) {
 	attempt, backup := syncFiles(c)
+	restoreErr := ensureProjection(c)
 	now := time.Now()
 	var last int64
 	if b, err := os.ReadFile(attempt); err == nil {
@@ -64,22 +70,21 @@ func refresh(ctx context.Context, c config) (time.Time, error) {
 	next := time.Unix(last, 0).Add(syncInterval)
 	if next.After(now) {
 		log.Printf("Online refresh available at %s.", next.Format(time.DateTime))
-		if err := ensureProjection(c); err != nil {
-			return next, err
+		if restoreErr != nil {
+			return next, restoreErr
 		}
-		// Only read the timestamp for display. Installation always validates the full export.
-		b, err := header(backup)
-		if err != nil {
-			return next, err
+		ts, err := snapshotTime(backup)
+		if os.IsNotExist(err) {
+			return next, errors.New("no download cached yet")
 		}
-		_, tail, _ := strings.Cut(string(b), ",updated=")
-		field, _, _ := strings.Cut(tail, ",")
-		ts, err := strconv.ParseInt(field, 10, 64)
 		if err != nil {
 			return next, err
 		}
 		logSnapshot(ts)
 		return next, nil
+	}
+	if restoreErr != nil {
+		log.Printf("Cache restore: %v", restoreErr)
 	}
 	// Reserve the hour before any network I/O, even if the process exits.
 	// Keep the existing Unix-seconds file and round up across restarts.
@@ -121,8 +126,7 @@ func watchPrices(ctx context.Context, c config) error {
 		}
 	}()
 	fmt.Println("NativeEconomy — Enter: refresh / restore downloaded prices. Ctrl+C: quit.")
-	check := time.NewTicker(5 * time.Second)
-	defer check.Stop()
+	changes := watchAddon(c.addon)
 	for {
 		next, err := refresh(ctx, c)
 		if err != nil {
@@ -148,7 +152,7 @@ func watchPrices(ctx context.Context, c config) error {
 				break waiting
 			case <-timer.C:
 				break waiting
-			case <-check.C:
+			case <-changes:
 				if err := ensureProjection(c); err != nil {
 					log.Printf("Cache restore: %v", err)
 				}

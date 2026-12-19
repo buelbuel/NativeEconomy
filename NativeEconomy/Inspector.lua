@@ -89,27 +89,25 @@ function E.Inspector(panel, days, onPeriod)
     view:SetPoint("TOPRIGHT")
     view:SetSize(560, panel:GetHeight())
     view.ShowItem, view.UpdateOwned = ShowItem, UpdateOwned
+    local fields = {"latest", "median", "owned", "value"}
     for i, name in ipairs({"Latest Price", "7d Median", "Owned Quantity", "Owned Value"}) do
-        local x = i%2 == 1 and 20 or 288
-        local label = E.Text(view, "GameFontHighlightSmall", x, i <= 2 and -40 or -100, 250)
+        local x = 20 + (i-1)*132
+        local label = E.Text(view, "GameFontHighlightSmall", x, -45, 124)
         label:SetText(name)
         label:SetTextColor(unpack(i <= 2 and E.colors.gold or E.colors.inventory))
+        local value = E.Text(view, "GameFontHighlight", x, -62, 124)
+        value:SetWordWrap(false)
+        view[fields[i]] = value
+        if i >= 3 then
+            local hover = CreateFrame("Frame", nil, view)
+            hover:SetPoint("TOPLEFT", x, -40)
+            hover:SetSize(124, 42)
+            hover:EnableMouse(true)
+            hover:SetScript("OnEnter", E.OwnedTooltip)
+            hover:SetScript("OnLeave", GameTooltip_Hide)
+            view[i==3 and "quantityHover" or "valueHover"] = hover
+        end
     end
-    view.latest = E.Text(view, "GameFontHighlightLarge", 20, -56, 250)
-    view.median = E.Text(view, "GameFontHighlightLarge", 288, -56, 250)
-    view.owned = E.Text(view, "GameFontHighlightSmall", 20, -115, 250)
-    local function Hover(x)
-        local hover = CreateFrame("Frame", nil, view)
-        hover:SetPoint("TOPLEFT", x, -96)
-        hover:SetSize(250, 36)
-        hover:EnableMouse(true)
-        hover:SetScript("OnEnter", E.OwnedTooltip)
-        hover:SetScript("OnLeave", GameTooltip_Hide)
-        return hover
-    end
-    view.quantityHover = Hover(20)
-    view.valueHover = Hover(288)
-    view.value = E.Text(view, "GameFontHighlightSmall", 288, -115, 250)
     view.status = E.Text(view, "GameFontHighlightSmall", 20, 35-panel:GetHeight(), 340)
     view.link = CopyLink(view)
     view.plot = E.Chart(view, days, function(period)
@@ -126,13 +124,15 @@ function ns.open(value)
         print("NativeEconomy | Open NativeEconomy after combat.")
         return
     end
+    if issecretvalue(value) then return end
     if not value or value == "" then
         if GameTooltip:IsShown() then
             local _, link = GameTooltip:GetItem()
+            if issecretvalue(link) then return end
             value = link
             if not value then
                 local data = GameTooltip:GetPrimaryTooltipData()
-                if E.Table(data) and data.type == Enum.TooltipDataType.Item then value = data.id end
+                if E.Table(data) and not issecretvalue(data.type) and data.type == Enum.TooltipDataType.Item then value = data.id end
             end
         end
     end
