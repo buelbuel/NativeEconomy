@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.0-alpha.7 — 2026-12-19
+
+- Native auction notifications now track sales, cancellations and expirations by auction ID. Opening the mailbox and receiving inbox updates reconciles auction invoices and returned items, including offline transactions.
+- The four dashboard categories stay the same. **Auctions** includes verified pending proceeds and uncollected returns. Hover for the breakdown and cache times. **Gold** remains cash on hand.
+- Uncertain records are preserved and estimates are marked partial. A listing price alone never becomes a payout.
+- Fixed missing bank quantities in **Items** and **Owned Quantity**. Character-bank scans include bound stacks for display and exclude them from market value. Incomplete scans keep the last verified snapshot.
+
+Visit the character bank, your owned auctions and the mailbox after updating. Existing settings and history carry over. The optional companion is unchanged.
+
 ## 0.1.0-alpha.6 — 2026-12-19
 
 - Hover **Inventory Value** in the inspector or any Watchlist tab to see the carried quantity, unit price and estimated total. The count remains visible when prices are unavailable.

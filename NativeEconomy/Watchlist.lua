@@ -38,7 +38,7 @@ local function HoverRow(row)
     if item.availableAt then
         GameTooltip:AddLine("Availability · "..date("%d.%m %H:%M",item.availableAt),0.7,0.7,0.7)
     end
-    if item.sold then GameTooltip:AddLine("Sold · excluded from net worth",0.3,1,0.3) end
+    if item.sold then GameTooltip:AddLine("Sold · listing value excluded",0.3,1,0.3) end
     GameTooltip:Show()
 end
 
@@ -172,14 +172,19 @@ local function Populate()
         local function Holding(id)
             local item = Add(id,id)
             item.bag = bags and (bags[id] or 0)
-            item.bank = bank and (bank.items[id] or 0)
+            item.bank = E.BankQuantity(bank,id) or nil
         end
         if bags then for id in pairs(bags) do Holding(id) end end
         if bank then
             for id in pairs(bank.items) do if not bags or not bags[id] then Holding(id) end end
+            if bank.bound then
+                for id in pairs(bank.bound) do
+                    if not bank.items[id] and not (bags and bags[id]) then Holding(id) end
+                end
+            end
         end
-        window.note:SetText("Unbound items · Bank: "..E.CacheTime(bank))
-        window.empty:SetText(bags and "No unbound items cached. Visit your bank to refresh." or "Enable wealth tracking to update items.")
+        window.note:SetText("Unbound bags · Bank (incl. bound): "..E.CacheTime(bank))
+        window.empty:SetText(bags and "No items cached. Visit your bank to refresh." or "Enable wealth tracking to update items.")
     else
         local function Listings(rows,sold)
             if not rows then return end
@@ -196,7 +201,8 @@ local function Populate()
             Listings(auctions.rows,false)
             Listings(auctions.sold,true)
         end
-        window.note:SetText("Your auctions · Last checked: "..E.CacheTime(auctions))
+        local label=auctions and (auctions.held or auctions.uncertain) and "Unverified listings · Refresh at AH" or "Your auctions"
+        window.note:SetText(label.." · Last checked: "..E.CacheTime(auctions))
         window.empty:SetText("No listings cached. Open your auctions at the auction house.")
     end
     if not E.Enabled("wealth") and tab~=1 then window.note:SetText("Wealth tracking disabled · Cached data only") end

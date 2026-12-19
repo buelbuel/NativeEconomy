@@ -233,7 +233,7 @@ end
 
 local listener = CreateFrame("Frame")
 listener:RegisterEvent("PLAYER_LOGIN")
-listener:SetScript("OnEvent", function(self, event, arg)
+listener:SetScript("OnEvent", function(self, event, arg, _, auctionID)
     if event == "PLAYER_LOGIN" then
         self:UnregisterEvent(event)
         if type(NativeEconomyDB)~="table" then NativeEconomyDB={} end
@@ -246,6 +246,9 @@ listener:SetScript("OnEvent", function(self, event, arg)
             "GLOBAL_MOUSE_DOWN", "TRADE_SKILL_SHOW", "TRADE_SKILL_CLOSE",
             "PLAYER_MONEY", "BAG_UPDATE", "BAG_UPDATE_DELAYED", "BANKFRAME_OPENED", "BANKFRAME_CLOSED",
             "PLAYERBANKSLOTS_CHANGED", "BANK_TABS_CHANGED", "OWNED_AUCTIONS_UPDATED",
+            "AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION", "AUCTION_HOUSE_SHOW_NOTIFICATION",
+            "AUCTION_CANCELED", "AUCTION_HOUSE_AUCTIONS_EXPIRED",
+            "MAIL_SHOW", "MAIL_INBOX_UPDATE", "MAIL_SUCCESS", "MAIL_CLOSED", "PLAYER_LOGOUT",
             "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "REPLICATE_ITEM_LIST_UPDATE",
             "AUCTION_HOUSE_FAVORITES_UPDATED", "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED",
             "AUCTION_HOUSE_BROWSE_RESULTS_ADDED", "AUCTION_HOUSE_BROWSE_FAILURE",
@@ -275,7 +278,7 @@ listener:SetScript("OnEvent", function(self, event, arg)
         or event == "AUCTION_HOUSE_BROWSE_FAILURE" then
         ns.favoriteEvent(event, arg)
     else
-        ns.wealthEvent(event,arg)
+        ns.wealthEvent(event,arg,auctionID)
         if event == "BAG_UPDATE_DELAYED" and not InCombatLockdown() then ns.updateInventory() end
     end
 end)
