@@ -21,7 +21,7 @@ local function flush()
 end
 NUM_TOTAL_BAG_FRAMES=4
 Enum={BankType={Character=0},AuctionStatus={Active=0,Sold=1},
-    AuctionHouseNotification={AuctionSold=4,AuctionExpired=5,AuctionRemoved=1}}
+    AuctionHouseNotification={AuctionWon=2,AuctionSold=4,AuctionExpired=5,AuctionRemoved=1}}
 local items={[0]={},[6]={{itemID=90,stackCount=8,isBound=true}},[7]={}}
 local slots=2
 C_Bank={CanViewBank=function() return true end,ShouldUsePlayerBagsInBank=function() return false end,
@@ -48,7 +48,7 @@ function GetInboxInvoiceInfo(i)
     local m=inbox[i]
     if m.kind then return m.kind,m.name,nil,m.price,m.price,5,10,0,0,0,m.n end
 end
-function GetInboxItem(i) return "Item",inbox[i].id,nil,inbox[i].n end
+function GetInboxItem(i) return "Item",inbox[i].id,nil,inbox[i].stack or inbox[i].n end
 AUCTION_EXPIRED_MAIL_SUBJECT="Auction expired: %s"
 AUCTION_REMOVED_MAIL_SUBJECT="Auction cancelled: %s"
 local function listing(auctionID,id,quantity,price)
@@ -463,4 +463,82 @@ expect(1200,"corrected sale updated in place",false)
 local data=NativeEconomyCharacterDB.markets.m
 assert(data.history and data.transactions and data.holdings.auctions)
 assert(not data.holdings.auctions.sold)
-print("Holdings and transaction checks passed")
+
+-- Confirmed purchases only. Exercise both orders of the native success
+-- events, repeated purchases, failed offers and mailbox reconciliation.
+reset()
+local hooks={}
+function hooksecurefunc(_,name,f) hooks[name]=f end
+C_AuctionHouse.GetAuctionInfoByID=function(key)
+    if key==600 then return {itemKey={itemID=5},buyoutAmount=123} end
+end
+ns.initPurchases()
+local function receipt(id,n,price,attached)
+    return {kind="buyer",name="Item "..id,id=attached and id or nil,n=n,price=price}
+end
+hooks.PlaceBid(600,50)
+event("AUCTION_HOUSE_PURCHASE_COMPLETED",600)
+assert(transactions()==0)
+hooks.PlaceBid(600,123)
+event("AUCTION_HOUSE_SHOW_ERROR",1)
+assert(transactions()==0)
+hooks.PlaceBid(600,123)
+event("ITEM_PURCHASED",5)
+event("AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION",2,600)
+event("AUCTION_HOUSE_PURCHASE_COMPLETED",600)
+assert(transactions()==1 and ns.economy.transactions[1].amount==123)
+mail(receipt(5,1,123,true));mail(receipt(5,1,123,false));mail()
+assert(transactions()==1 and ns.economy.transactions[1].invoiced)
+assert(db.mail.pending==0 and not next(db.mail.returns))
+event("ITEM_PURCHASED",6)
+assert(not ns.economy.transactions[2].amount)
+mail(receipt(6,1,257,true))
+assert(transactions()==2 and ns.economy.transactions[2].amount==257)
+mail()
+local function order()
+    hooks.StartCommoditiesPurchase(7,12)
+    event("COMMODITY_PRICE_UPDATED",10,nil,117)
+    hooks.ConfirmCommoditiesPurchase(7,12)
+end
+order();event("COMMODITY_PURCHASE_FAILED")
+assert(transactions()==2)
+order();event("COMMODITY_PURCHASE_SUCCEEDED");event("COMMODITY_PURCHASED",7,nil,12)
+assert(transactions()==3 and ns.economy.transactions[3].amount==117)
+order();event("COMMODITY_PURCHASED",7,nil,12);event("COMMODITY_PURCHASE_SUCCEEDED")
+assert(transactions()==4)
+login()
+mail(receipt(7,12,117,true),receipt(7,12,117,true))
+login()
+mail(receipt(7,12,117,true),receipt(7,12,117,true))
+assert(transactions()==4)
+mail(receipt(7,12,117,true))
+mail()
+mail(receipt(8,3,200,true))
+assert(transactions()==5 and ns.economy.transactions[5].kind=="Bought")
+assert(ns.economy.transactions[5].amount==200 and ns.economy.transactions[5].quantity==3)
+mail()
+event("ITEM_PURCHASED",9)
+local missingCount=receipt(9,nil,270,true)
+missingCount.stack=1
+mail(missingCount)
+mail(receipt(9,nil,270,false))
+assert(transactions()==6 and ns.economy.transactions[6].amount==270)
+mail()
+hooks.PlaceBid(600,123)
+event("AUCTION_HOUSE_PURCHASE_COMPLETED",600)
+event("ITEM_PURCHASED",5)
+local old=receipt(5,1,123,true)
+old.days=29
+mail(old)
+assert(transactions()==8 and not ns.economy.transactions[7].invoiced)
+mail(old,receipt(5,1,123,true))
+assert(transactions()==8 and ns.economy.transactions[7].invoiced)
+login()
+mail(old,receipt(5,1,123,true))
+assert(transactions()==8)
+mail(old,receipt(5,1,nil,true),receipt(10,3,155,true))
+assert(transactions()==9 and ns.economy.transactions[9].id==10)
+mail(old,receipt(5,1,123,true),receipt(10,3,155,true))
+assert(transactions()==9)
+expect(1000,"purchases do not subtract from gold twice or create proceeds")
+print("Holdings, sales, returns and purchase checks passed")

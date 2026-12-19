@@ -1,17 +1,19 @@
 local _, ns = ...
 local E = ns.economy
 local window, tab, selected, timer
-local sections = {"Watchlist", "Items", "Auctions", "History"}
--- One virtualized list for all four tabs. Widths include cell padding.
+local sections = {[0]="Dashboard", "Watchlist", "Items", "Auctions", "History", "Search"}
+-- One virtualized list for all item tabs. Widths include cell padding.
 local layouts = {
     {{"Price","price",132}, {"Name","name",230}, {"Available","available",106}},
     {{"Price","price",120}, {"Name","name",204}, {"Bags","bag",72}, {"Bank","bank",72}},
     {{"Item","name",176}, {"Bid","bid",110}, {"Buyout","buyout",114}, {"Time","expires",68}},
     {{"Item","name",156}, {"Qty","quantity",48}, {"Type","kind",80}, {"Value","amount",90}, {"Date","at",94}},
+    {{"Price","price",124}, {"Name","name",264}, {"ID","id",80}},
 }
-local selection, sortKey, descending = {}, {"price","name","expires","at"}, {[3]=true,[4]=true}
+local selection, sortKey, descending = {}, {"price","name","expires","at","name"}, {[3]=true,[4]=true}
 local dirty, stalePrices = true, false
 local pending = {}
+local results,searching,submitted={}
 
 local function TimeLeft(at)
     if not at then return "—" end
@@ -114,6 +116,8 @@ local function SetupRow(row, item)
             if tab==3 and item.quantity and item.quantity>1 then value = value.." ×"..item.quantity end
             if item.sold then value = "|cff33ff33Sold:|r "..value
             elseif item.uncertain then value = "|cffffbb44? |r"..value end
+        elseif key=="id" then
+            value=tostring(value)
         elseif key=="kind" then
             value = item.kind
         elseif key=="amount" then
@@ -138,7 +142,7 @@ local function SetupRow(row, item)
         cell:Show()
         x = x+width
     end
-    row.cells[4]:SetShown(tab~=1)
+    row.cells[4]:SetShown(tab~=1 and tab~=5)
     row.cells[5]:SetShown(tab==4)
 end
 
@@ -162,7 +166,7 @@ local function Sort(items)
         local column = layouts[tab][i]
         header:SetShown(column~=nil)
         if column then
-            header:SetPoint("TOPLEFT",20+x,-46)
+            header:SetPoint("TOPLEFT",20+x,tab==5 and -76 or -46)
             header:SetWidth(column[3])
             header:SetText(column[1])
             header.arrow:SetShown(column[2]==key)
@@ -234,7 +238,7 @@ local function Populate()
         Listings(E.sales,true)
         window.note:SetText(E.AuctionStatus())
         window.empty:SetText("No current listings. Open your auctions at the auction house to refresh.")
-    else
+    elseif tab==4 then
         for i,a in ipairs(E.transactions) do
             if a.at>=now-90*86400 then
                 local item=Add(a.id,i,a)
@@ -243,8 +247,15 @@ local function Populate()
         end
         window.note:SetText("Last 90 days · Date first confirmed · — means unavailable")
         window.empty:SetText("No confirmed transactions in the last 90 days.")
+    else
+        if not searching then
+            for _,id in ipairs(results) do Add(id,id) end
+        end
+        window.note:SetText(#results>=100 and "First 100 matches · Refine your search" or "Search known items by name, ID or item link.")
+        local empty=window.search.box:GetText()==""
+        window.empty:SetText(searching and "Searching…" or empty and "Enter an item name or ID." or "No known matches. Try an item ID or link.")
     end
-    if not E.Enabled("wealth") and tab~=1 then window.note:SetText("Wealth tracking disabled · Cached data only") end
+    if not E.Enabled("wealth") and tab>=2 and tab<=4 then window.note:SetText("Wealth tracking disabled · Cached data only") end
     Sort(items)
     selected = choice or items[1]
     window.empty:SetShown(not selected)
@@ -269,21 +280,152 @@ local function Populate()
     end
 end
 
+-- Only a submitted search touches the market index. Never request every
+-- item from the server to resolve a name. Stop work on a new search/hide.
+local function Search()
+    local box=window.search.box
+    box:ClearFocus()
+    local query=box:GetText():match("^%s*(.-)%s*$")
+    selection[5],searching,submitted=nil,nil,nil
+    results={}
+    local id=E.ItemID(query)
+    if id then
+        if C_Item.DoesItemExistByID(id) then results[1]=id end
+        submitted=tostring(id)
+        box:SetText(submitted)
+        Populate()
+        return
+    end
+    if query=="" or query:match("^%d+$") then Populate();return end
+    local needle=strlower(query)
+    local found={}
+    local function Include(item)
+        if not found[item] then
+            found[item]=true
+            results[#results+1]=item
+        end
+    end
+    local exact=C_Item.GetItemInfoInstant(query)
+    if E.Number(exact) and exact>0 then Include(exact);selection[5]=exact end
+    local bags,bank,auctions=E.Holdings()
+    local sources={}
+    local function Source(t,kind)
+        if t and next(t) then sources[#sources+1]={t,kind} end
+    end
+    Source(NativeEconomyCharacterDB.favorites,"favorite")
+    Source(bags)
+    if bank then Source(bank.items);Source(bank.bound) end
+    if auctions then Source(auctions.rows,"entry") end
+    Source(E.transactions,"entry")
+    local current=E.Latest()
+    Source(current)
+    local scans=E.LocalScans()
+    local last=scans and scans.hours[#scans.hours]
+    if last and last.prices~=current then Source(last.prices) end
+    if ns.data and ns.data.market==E.Market() then Source(ns.data.daily) end
+    local index,key=1,nil
+    searching=results
+    local token=results
+    local yielded=false
+    local function Batch()
+        if searching~=token then return end
+        local stop=debugprofilestop()+1
+        local steps=0
+        while index<=#sources and #results<100 do
+            local source=sources[index]
+            local entry
+            -- A bag move or favorite removal can invalidate a cursor between frames.
+            if key and source[1][key]==nil then key=nil end
+            key,entry=next(source[1],key)
+            if not key then
+                index=index+1
+            else
+                local item,name
+                if source[2]=="favorite" then item,name=entry.key.itemID,entry.name
+                elseif source[2]=="entry" then item=entry.id
+                else item=key end
+                if item and not found[item] then
+                    if not name and C_Item.IsItemDataCachedByID(item) then name=C_Item.GetItemNameByID(item) end
+                    if not issecretvalue(name) and name then
+                        name=strlower(name)
+                        if name:find(needle,1,true) then Include(item) end
+                        if name==needle then selection[5]=item end
+                    end
+                end
+            end
+            steps=steps+1
+            if steps%32==0 and debugprofilestop()>=stop then
+                if not yielded then yielded=true;Populate() end
+                C_Timer.After(0,Batch)
+                return
+            end
+        end
+        searching=nil
+        submitted=query
+        Populate()
+    end
+    Batch()
+end
+
+local function Switch(id)
+    if timer then timer:Cancel();timer=nil end
+    searching=nil
+    window:UnregisterEvent("ITEM_DATA_LOAD_RESULT")
+    wipe(pending)
+    tab=id-1
+    window.section=sections[tab]
+    window.disabled:SetShown(tab==0 and not E.Enabled("wealth"))
+    window.list:SetShown(tab~=0)
+    window.search:SetShown(tab==5)
+    window.search.box:ClearFocus()
+    if tab==0 then
+        selected=nil
+        window.detail:Hide()
+        window:SetPortraitToAsset(E.icon)
+        window:SetTitle("NativeEconomy · Dashboard")
+        ns.dashboard(E.Enabled("wealth") and window or nil)
+        return
+    end
+    ns.dashboard(nil)
+    window.scroll:SetPoint("TOPLEFT",20,tab==5 and -96 or -66)
+    if tab==5 and submitted~=window.search.box:GetText() then Search() else Populate() end
+end
+
 local function CreateWindow()
-    local f = E.Panel("NativeEconomyWatchlistFrame","NativeEconomy","watchlist",1080)
-    f:SetHeight(480)
-    f:SetScale(math.min(1,(UIParent:GetWidth()-20)/1080,(UIParent:GetHeight()-30)/520))
+    local f = E.Panel()
     f.tabs = CreateFrame("Frame",nil,f,"TabSystemTemplate")
     f.tabs:SetPoint("TOPLEFT",f,"BOTTOMLEFT",14,3)
     f.tabs.minTabWidth = 100
-    for _,name in ipairs(sections) do f.tabs:AddTab(name) end
-    f.tabs:SetTabSelectedCallback(function(id)
-        tab, f.section = id, sections[id]
-        Populate()
+    for i=0,#sections do f.tabs:AddTab(sections[i]) end
+    f.tabs:SetTabSelectedCallback(Switch)
+    f.disabled=E.Text(f,"GameFontHighlight",20,-232,1040)
+    f.disabled:SetJustifyH("CENTER")
+    f.disabled:SetText("Enable wealth tracking in Settings to use the dashboard.")
+    local list=CreateFrame("Frame",nil,f)
+    list:SetAllPoints()
+    f.list=list
+    local search=CreateFrame("Frame",nil,list)
+    search:SetPoint("TOPLEFT",20,-42)
+    search:SetSize(468,26)
+    local box=CreateFrame("EditBox",nil,search,"SearchBoxTemplate")
+    box:SetPoint("LEFT",6,0)
+    box:SetSize(346,22)
+    box:SetAutoFocus(false)
+    box:SetScript("OnEnterPressed",Search)
+    box:HookScript("OnTextChanged",function(self)
+        if tab==5 and self:GetText()=="" then
+            selection[5],searching,submitted=nil,nil,""
+            results={}
+            Populate()
+        end
     end)
+    box:SetScript("OnEscapePressed",function(self) self:ClearFocus() end)
+    E.Button(search,"Search",0,0,104,Search,"RIGHT")
+    search.box=box
+    f.search=search
     f.headers = {}
     for i=1,5 do
-        local h = CreateFrame("Button",nil,f,"ColumnDisplayButtonShortTemplate")
+        local h = CreateFrame("Button",nil,list,"ColumnDisplayButtonShortTemplate")
         h.arrow = h:CreateTexture(nil,"OVERLAY")
         h.arrow:SetAtlas("auctionhouse-ui-sortarrow",true)
         h.arrow:SetPoint("RIGHT",-5,0)
@@ -295,22 +437,22 @@ local function CreateWindow()
         end)
         f.headers[i] = h
     end
-    f.scroll = CreateFrame("Frame",nil,f,"WowScrollBoxList")
+    f.scroll = CreateFrame("Frame",nil,list,"WowScrollBoxList")
     f.scroll:SetPoint("TOPLEFT",20,-66)
     f.scroll:SetPoint("BOTTOMLEFT",20,46)
     f.scroll:SetWidth(468)
-    local bg = f:CreateTexture(nil,"BACKGROUND")
+    local bg = list:CreateTexture(nil,"BACKGROUND")
     bg:SetAllPoints(f.scroll)
     bg:SetAtlas("auctionhouse-background-index")
-    local bar = CreateFrame("EventFrame",nil,f,"MinimalScrollBar")
+    local bar = CreateFrame("EventFrame",nil,list,"MinimalScrollBar")
     bar:SetPoint("TOPLEFT",f.scroll,"TOPRIGHT",5,0)
     bar:SetPoint("BOTTOMLEFT",f.scroll,"BOTTOMRIGHT",5,0)
     local view = CreateScrollBoxListLinearView()
     view:SetElementExtent(21)
     view:SetElementInitializer("Button",SetupRow)
     ScrollUtil.InitScrollBoxListWithScrollBar(f.scroll,bar,view)
-    f.note = E.Text(f,"GameFontDisableSmall",20,-445,480)
-    f.empty = E.Text(f,"GameFontHighlight",540,-232,500)
+    f.note = E.Text(list,"GameFontDisableSmall",20,-445,480)
+    f.empty = E.Text(list,"GameFontHighlight",540,-232,500)
     f.empty:SetJustifyH("CENTER")
     f.detail = E.Inspector(f,NativeEconomyCharacterDB.watchPeriod or E.DefaultDays(),function(days)
         NativeEconomyCharacterDB.watchPeriod = days
@@ -329,16 +471,15 @@ local function CreateWindow()
     end)
     f:SetScript("OnHide",function()
         f:UnregisterEvent("ITEM_DATA_LOAD_RESULT")
-        if next(pending) then dirty=true end
+        searching=nil
         if timer then timer:Cancel(); timer=nil end
-        if tab==3 or tab==4 then dirty=true end
     end)
     selection[1] = NativeEconomyCharacterDB.watchSelection
     return f
 end
 
 local function RefreshDetail()
-    if not window:IsVisible() then return end
+    if not window:IsVisible() or tab==0 then return end
     if dirty then Populate(); return end
     if stalePrices then
         window.scroll:ForEachFrame(function(row,item)
@@ -349,31 +490,38 @@ local function RefreshDetail()
     if selected and selected.id then window.detail:ShowItem(selected.id,selected) end
 end
 
-function ns.toggleWatchlist(target)
-    if window and window:IsShown() and (not target or target==tab) then window:Hide(); return end
+function ns.openTab(target,toggle,query)
     if InCombatLockdown() then return end
+    if toggle and window and window:IsShown() and target==tab then window:Hide();return end
     if not window then window=CreateWindow() end
+    if query~=nil then window.search.box:SetText(tostring(query)) end
     window:Show()
     window:Raise()
-    if target or not tab then window.tabs:SetTab(target or 1)
-    else RefreshDetail() end
+    window.tabs:SetTab(target+1)
 end
 
-local function Invalidate()
-    dirty=true
-    if window:IsVisible() then Populate() end
+function ns.inspectorRefresh(days)
+    NativeEconomyCharacterDB.watchPeriod=days
+    if not window then return end
+    window.detail.plot.days=days
+    RefreshDetail()
 end
+
 function ns.favoritesChanged()
-    if tab==1 then Invalidate() end
+    if tab==1 and window:IsVisible() then Populate() end
 end
 function ns.watchPricesChanged(changed)
-    if not window then return end
-    if changed and tab and tab<=2 then
+    if not window or tab==0 or not window:IsVisible() then return end
+    if changed and (tab<=2 or tab==5) then
         if sortKey[tab]=="price" then dirty=true else stalePrices=true end
     end
-    if window:IsVisible() and selected then return RefreshDetail end
+    if selected then return RefreshDetail end
 end
-function ns.watchHoldingsChanged(items,auctions)
-    if tab==2 and items or (tab==3 or tab==4) and auctions then Invalidate()
-    elseif window and window.detail:IsVisible() then window.detail:UpdateOwned() end
+function ns.holdingsChanged(items,auctions)
+    if not window or not window:IsVisible() then return end
+    if tab==0 then
+        local disabled=not E.Enabled("wealth")
+        if window.disabled:IsShown()~=disabled then Switch(1) end
+    elseif tab==2 and items or (tab==3 or tab==4) and auctions then Populate()
+    elseif selected and selected.id then window.detail:UpdateOwned() end
 end

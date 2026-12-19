@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.0-alpha.10 — 2026-12-19
+
+- **History** now records confirmed individual buyouts and commodity purchases as **Bought**. Value shows the total paid when known. Failed orders and ordinary bids stay out of History.
+- Open the mailbox to fill in missing purchase details or recover earlier purchases with a buyer invoice still in the inbox. Collecting an item does not record another purchase.
+- **Dashboard, Watchlist, Items, Auctions, History and Search** share one movable window. The dashboard chart spans the window. Backpack shortcuts switch directly to their tabs.
+- **Alt + right-click** opens the selected item’s chart in **Search**. Search by item ID, link or name from that tab or with `/ne <query>`. Partial names match locally known items without querying the AH.
+
+Existing histories keep their formats. The optional Windows companion is unchanged. This is an alpha prerelease pending live Forever verification.
+
 ## 0.1.0-alpha.9 — 2026-12-19
 
 - **Auctions** reads Blizzard’s indexed owned results. A malformed row no longer blocks valid rows. Split sales, identical lots and active remainders can share an auction ID. Use `/ne status` to see skipped rows and incomplete refreshes.

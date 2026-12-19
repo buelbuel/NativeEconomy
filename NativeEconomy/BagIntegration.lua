@@ -22,10 +22,10 @@ function ns.initBagButtons()
             tools = CreateFrame("Frame", nil, bag)
             tools:SetSize(126,22)
             Button(0, E.icon, "Economy Dashboard", E.Toggle)
-            Button(26, "auctionhouse-icon-favorite", "Watchlist", function() ns.toggleWatchlist(1) end)
-            Button(52, "Interface\\Icons\\INV_Misc_Bag_08", "Items", function() ns.toggleWatchlist(2) end)
-            Button(78, "Interface\\Icons\\INV_Hammer_04", "Auctions", function() ns.toggleWatchlist(3) end)
-            Button(104, "Interface\\Icons\\INV_Misc_Book_09", "History", function() ns.toggleWatchlist(4) end)
+            Button(26, "auctionhouse-icon-favorite", "Watchlist", function() ns.openTab(1,true) end)
+            Button(52, "Interface\\Icons\\INV_Misc_Bag_08", "Items", function() ns.openTab(2,true) end)
+            Button(78, "Interface\\Icons\\INV_Hammer_04", "Auctions", function() ns.openTab(3,true) end)
+            Button(104, "Interface\\Icons\\INV_Misc_Book_09", "History", function() ns.openTab(4,true) end)
         end
         -- Forever anchors search at (62,-37). Mouse mode uses a fixed
         -- width and a sort button. Gamepad mode stretches to the right edge.

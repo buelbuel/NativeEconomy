@@ -25,6 +25,10 @@ SlashCmdList.NATIVECONOMY = function(msg)
         ns.openWealth()
         return
     end
+    if msg == "search" then
+        ns.openTab(5)
+        return
+    end
     if msg == "status" then
         print("NativeEconomy | "..revision.." | chart: "..type(ns.open)..
             " | data: "..(type(ns.data) == "table" and "loaded" or "missing")..
@@ -217,7 +221,7 @@ end
 
 local listener = CreateFrame("Frame")
 listener:RegisterEvent("PLAYER_LOGIN")
-listener:SetScript("OnEvent", function(self, event, arg, _, auctionID)
+listener:SetScript("OnEvent", function(self, event, arg, second, auctionID)
     if event == "PLAYER_LOGIN" then
         self:UnregisterEvent(event)
         if type(NativeEconomyDB)~="table" then NativeEconomyDB={} end
@@ -225,11 +229,15 @@ listener:SetScript("OnEvent", function(self, event, arg, _, auctionID)
         ns.wealthEvent(event)
         ns.craftingEvent(event)
         ns.initFavorites()
+        ns.initPurchases()
         ns.initBagButtons()
         for _, name in ipairs({
             "GLOBAL_MOUSE_DOWN", "TRADE_SKILL_SHOW", "TRADE_SKILL_CLOSE",
             "PLAYER_MONEY", "BAG_UPDATE", "BAG_UPDATE_DELAYED", "BANKFRAME_OPENED", "BANKFRAME_CLOSED",
             "PLAYERBANKSLOTS_CHANGED", "BANK_TABS_CHANGED", "OWNED_AUCTIONS_UPDATED", "AUCTION_HOUSE_THROTTLED_SYSTEM_READY",
+            "ITEM_PURCHASED", "AUCTION_HOUSE_PURCHASE_COMPLETED", "AUCTION_HOUSE_SHOW_ERROR",
+            "COMMODITY_PRICE_UPDATED", "COMMODITY_PRICE_UNAVAILABLE", "COMMODITY_PURCHASE_FAILED",
+            "COMMODITY_PURCHASED", "COMMODITY_PURCHASE_SUCCEEDED",
             "AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION", "AUCTION_HOUSE_SHOW_NOTIFICATION",
             "AUCTION_CANCELED", "AUCTION_HOUSE_AUCTIONS_EXPIRED", "AUCTION_HOUSE_AUCTION_CREATED",
             "MAIL_SHOW", "MAIL_INBOX_UPDATE", "MAIL_SUCCESS", "MAIL_CLOSED", "PLAYER_LOGOUT",
@@ -261,7 +269,7 @@ listener:SetScript("OnEvent", function(self, event, arg, _, auctionID)
         or event == "AUCTION_HOUSE_BROWSE_FAILURE" then
         ns.favoriteEvent(event, arg)
     else
-        ns.wealthEvent(event,arg,auctionID)
+        ns.wealthEvent(event,arg,auctionID,second)
         if event == "BAG_UPDATE_DELAYED" and not E.Enabled("wealth") and not InCombatLockdown() then ns.holdingsChanged() end
     end
 end)

@@ -153,6 +153,110 @@ function E.AuctionNotice(db,kind,id)
     return true
 end
 
+-- Quotes and bids are evidence of price only. Nothing is written until
+-- the client confirms a purchase. The two success events can arrive in
+-- either order, so consume each submitted purchase once.
+local quote,buyout
+function ns.initPurchases()
+    local ah=C_AuctionHouse
+    hooksecurefunc(ah,"StartCommoditiesPurchase",function(id,n)
+        quote=nil
+        if E.Enabled("wealth") and E.Number(id) and E.Number(n) then quote={id=id,n=n} end
+    end)
+    hooksecurefunc(ah,"ConfirmCommoditiesPurchase",function(id,n)
+        if not E.Enabled("wealth") or not E.Number(id) or not E.Number(n) then quote=nil;return end
+        if not quote or quote.id~=id or quote.n~=n then quote={id=id,n=n} end
+        quote.confirmed=true
+    end)
+    hooksecurefunc(ah,"PlaceBid",function(key,amount)
+        buyout=nil
+        if not E.Enabled("wealth") or not E.Number(key) or not E.Number(amount) or amount==0 then return end
+        local info=ah.GetAuctionInfoByID(key)
+        if E.Table(info) and E.Table(info.itemKey) and E.Number(info.itemKey.itemID)
+            and E.Number(info.buyoutAmount) and info.buyoutAmount==amount then
+            buyout={id=info.itemKey.itemID,key=key,amount=amount}
+        end
+    end)
+end
+
+function E.ClearPurchases()
+    quote,buyout=nil,nil
+end
+
+function E.PurchaseEvent(event,id,n)
+    local purchase
+    if event=="COMMODITY_PRICE_UPDATED" then
+        if quote and not quote.confirmed then quote.amount=E.Number(n) and n>0 and n or nil end
+        return
+    elseif event=="COMMODITY_PURCHASE_FAILED" or event=="COMMODITY_PRICE_UNAVAILABLE" then
+        quote=nil
+        return
+    elseif event=="AUCTION_HOUSE_SHOW_ERROR" then
+        buyout=nil
+        return
+    elseif event=="COMMODITY_PURCHASE_SUCCEEDED" then
+        if not quote or not quote.confirmed then return end
+        purchase,id,n=quote,quote.id,quote.n
+    elseif event=="COMMODITY_PURCHASED" then
+        if quote and quote.confirmed and E.Number(id) and E.Number(n) and quote.id==id and quote.n==n then
+            purchase=quote
+        end
+    elseif event=="AUCTION_HOUSE_PURCHASE_COMPLETED" then
+        if not E.Number(id) or not buyout or buyout.key~=id then return end
+        purchase,id,n=buyout,buyout.id,1
+    elseif event=="ITEM_PURCHASED" then
+        if buyout and E.Number(id) and buyout.id==id then purchase=buyout end
+        n=1
+    else return end
+    if not E.Number(id) or id==0 or not E.Number(n) or n==0 then return end
+    if purchase then
+        if purchase.done then return end
+        purchase.done=true
+    end
+    Record({kind="Bought",id=id,quantity=n,at=time(),auctionID=purchase and purchase.key,
+        amount=purchase and purchase.amount})
+    return true
+end
+
+-- Buyer letters carry the total paid, never pending cash. Count identical
+-- receipts separately and enrich confirmed purchases instead of appending
+-- a second transaction on delivery. A name alone cannot identify a purchase.
+local function CheckBuys(previous,mail,receipts)
+    local before=previous and previous.purchases
+    for key,letters in pairs(receipts) do
+        local added=#letters-(before and before[key] or 0)
+        if added>0 then
+            -- Only the newest copies are new evidence. Old mail must not
+            -- claim a later purchase of the same quantity at the same price.
+            if #letters>1 then table.sort(letters,function(a,b) return a.sent>b.sent end) end
+            for j=1,added do
+                local b=letters[j]
+                local match
+                for i=#E.transactions,1,-1 do
+                    local a=E.transactions[i]
+                    if a.at<mail.at-30*86400 then break end
+                    if a.kind=="Bought" and not a.invoiced and a.at<=b.sent+2
+                        and (a.quantity==b.quantity or (not b.quantity and b.id and a.amount))
+                        and (not a.amount or a.amount==b.amount) then
+                        if b.id then
+                            if a.id==b.id then match=a;break end
+                        elseif a.id and a.amount and b.quantity then
+                            local name=C_Item.GetItemNameByID(a.id)
+                            if not issecretvalue(name) and name==b.name then match=a;break end
+                        end
+                    end
+                end
+                if match then
+                    match.amount,match.invoiced=b.amount,true
+                else
+                    Record({kind="Bought",id=b.id,name=not b.id and b.name or nil,quantity=b.quantity,
+                        at=mail.at,amount=b.amount,invoiced=true})
+                end
+            end
+        end
+    end
+end
+
 -- Localized subject formats classify system returns only. Attachment IDs
 -- and quantities, never text, establish what was actually returned.
 local function Subject(subject,format)
@@ -162,11 +266,12 @@ local function Subject(subject,format)
         and (finish==#format or subject:sub(finish-#format)==format:sub(finish+1))
 end
 
-local function ReadInbox()
+local function ReadInbox(previous)
     local loaded,total=GetInboxNumItems()
     if not E.Number(loaded) or not E.Number(total) or loaded~=total then return end
     local mail={at=time(),pending=0,returns={}}
-    local invoices,attachmentsByItem={},{}
+    local invoices,attachmentsByItem,receipts={},{},{}
+    local buyerLoading
     for i=1,loaded do
         local _,_,sender,subject,money,cod,days,attachments,_,returned,_,reply=GetInboxHeaderInfo(i)
         if hasanysecretvalues(sender,subject,money,cod,days,attachments,returned,reply)
@@ -175,7 +280,26 @@ local function ReadInbox()
         if hasanysecretvalues(kind,name,bid,buyout,deposit,cut,count) then return end
         local temporary=kind=="seller_temp_invoice"
         local tracked=false
-        if temporary or kind=="seller" then
+        if kind=="buyer" and (not E.Number(bid) or bid==0 or not name or name=="") then
+            buyerLoading=true
+        elseif kind=="buyer" then
+            local id,stack
+            if attachments and attachments>0 then
+                local _,item,_,n=GetInboxItem(i,1)
+                if E.Number(item) and item>0 then id=item end
+                if attachments==1 and E.Number(n) and n>0 then stack=n end
+            end
+            local qty=E.Number(count) and count>0 and count or nil
+            -- The attachment goes away on collection. Use only invoice
+            -- fields for the persistent count of already seen letters.
+            local key=table.concat({name,qty or 0,bid},"\031")
+            local letters=receipts[key] or {}
+            local age=E.Number(days) and math.max(0,30-days)*86400 or 0
+            letters[#letters+1]={name=name,id=id,quantity=qty or stack,amount=bid,sent=mail.at-age}
+            receipts[key]=letters
+            mail.purchases=mail.purchases or {}
+            mail.purchases[key]=#letters
+        elseif temporary or kind=="seller" then
             -- A collected seller letter can remain visible with zero money.
             if temporary or money>0 or (E.Number(bid) and E.Number(deposit) and E.Number(cut) and bid+deposit>cut) then
                 if not name or name=="" then mail.partial=true end
@@ -209,7 +333,9 @@ local function ReadInbox()
                 tracked=true
             end
         elseif not kind and not reply and not returned and cod==0 then
-            if Subject(subject,AUCTION_EXPIRED_MAIL_SUBJECT) or Subject(subject,AUCTION_REMOVED_MAIL_SUBJECT) then
+            if Subject(subject,AUCTION_WON_MAIL_SUBJECT) then
+                buyerLoading=true
+            elseif Subject(subject,AUCTION_EXPIRED_MAIL_SUBJECT) or Subject(subject,AUCTION_REMOVED_MAIL_SUBJECT) then
                 if attachments and attachments>0 then
                     if attachments~=1 or money~=0 then return end
                     local _,id,_,n=GetInboxItem(i,1)
@@ -240,7 +366,15 @@ local function ReadInbox()
         mail.units=mail.units or {}
         mail.units[key]=sale.units
     end
-    return mail,invoices,loaded,attachmentsByItem
+    -- Keep counts through a transient invoice gap without delaying other
+    -- confirmed purchases or making an old letter look new on the next read.
+    if buyerLoading and previous and previous.purchases then
+        mail.purchases=mail.purchases or {}
+        for key,n in pairs(previous.purchases) do
+            mail.purchases[key]=math.max(mail.purchases[key] or 0,n)
+        end
+    end
+    return mail,invoices,loaded,attachmentsByItem,receipts
 end
 
 -- Only new invoice quantities can overlap a cached listing. Keep the
@@ -337,7 +471,7 @@ local function CheckSales(db,invoices,mail)
 end
 
 function E.ReconcileInbox(db,opening)
-    local mail,invoices,loaded,attachments=ReadInbox()
+    local mail,invoices,loaded,attachments,receipts=ReadInbox(db.mail)
     if not mail or (opening and loaded==0) then
         db.mailIncomplete=true
         return
@@ -368,6 +502,7 @@ function E.ReconcileInbox(db,opening)
     end
     -- A complete inbox supersedes transit estimates, even when empty.
     db.returning=nil
+    if next(receipts) then CheckBuys(db.mail,mail,receipts) end
     if next(invoices) then CheckSales(db,invoices,mail) end
     for i=#sales,1,-1 do
         local a=sales[i]

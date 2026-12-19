@@ -174,16 +174,18 @@ local function InstallTooltips()
     TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item,AddPrices)
 end
 
-function E.Panel(name,title,key,width)
+function E.Panel()
+    local name="NativeEconomyFrame"
     local f=CreateFrame("Frame",name,UIParent,"PortraitFrameFlatTemplate")
-    f:SetSize(width or 560,424)
+    f:SetSize(1080,480)
+    f:SetScale(math.min(1,(UIParent:GetWidth()-20)/1080,(UIParent:GetHeight()-30)/520))
     f:SetPoint("CENTER")
     f:SetClampedToScreen(true)
     f:SetMovable(true)
     f:EnableMouse(true)
     f:RegisterForDrag("LeftButton")
     f:SetScript("OnDragStart",f.StartMoving)
-    E.Position(f,key)
+    E.Position(f)
     f:SetBorder("HeldBagLayout")
     f:SetPortraitTextureSizeAndOffset(36,-4,1)
     f:SetTitleOffsets(35,-24)
@@ -193,7 +195,7 @@ function E.Panel(name,title,key,width)
         local r,g,b=PANEL_BACKGROUND_COLOR:GetRGB()
         f:SetBackgroundColor(CreateColor(r,g,b,0.97))
     end
-    f:SetTitle(title)
+    f:SetTitle("NativeEconomy")
     f.CloseButton:SetScript("OnClick",function() f:Hide() end)
     f:SetFrameStrata("FULLSCREEN_DIALOG")
     f:SetToplevel(true)
@@ -225,21 +227,18 @@ local function UIState()
     db.ui=type(db.ui)=="table" and db.ui or {}
     return db.ui
 end
-function E.Position(f,key)
+function E.Position(f)
     local state=UIState()
-    local pos=state[key]
+    local pos=state.main
     if type(pos)=="table" and type(pos.x)=="number" and type(pos.y)=="number" then
         f:ClearAllPoints()
         f:SetPoint("CENTER",UIParent,"CENTER",pos.x,pos.y)
-    elseif key=="inspector" then
-        f:ClearAllPoints()
-        f:SetPoint("CENTER",UIParent,"CENTER",160,0)
     end
     f:SetScript("OnDragStop",function(self)
         self:StopMovingOrSizing()
         local x,y=self:GetCenter()
         if x and y then
-            UIState()[key]={x=x-UIParent:GetWidth()/2,y=y-UIParent:GetHeight()/2}
+            UIState().main={x=x-UIParent:GetWidth()/2,y=y-UIParent:GetHeight()/2}
         end
     end)
 end
@@ -267,7 +266,6 @@ function ns.pricesChanged(changed)
         views[1]=ns.wealthPricesChanged()
         views[#views+1]=ns.craftingRefresh(true)
     end
-    views[#views+1]=ns.inspectorPricesChanged()
     views[#views+1]=ns.watchPricesChanged(changed)
     RefreshTooltips()
     if #views==0 then return end
@@ -285,7 +283,7 @@ function E.LoadDownloadedPrices()
     ReloadUI()
 end
 function E.Toggle()
-    ns.toggleWealth()
+    ns.openTab(0,true)
 end
 function NativeEconomy_Toggle() E.Toggle() end
 function ns.initEconomy()

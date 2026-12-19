@@ -1,9 +1,8 @@
 local _, ns = ...
 local E = ns.economy
-local frame, inspector
 local fallback = "Interface\\Icons\\INV_Misc_QuestionMark"
 
-local function ItemID(value)
+function E.ItemID(value)
     if issecretvalue(value) then return end
     if type(value) == "string" then
         value = tonumber(value:match("item:(%d+)") or value:match("^%s*(%d+)%s*$"))
@@ -84,7 +83,7 @@ local function ShowItem(view, id, entry)
     PriceChart(view)
 end
 
--- Both windows own one instance. Changing items reuses every control.
+-- Shared by the lists and Search.
 function E.Inspector(panel, days, onPeriod)
     local view = CreateFrame("Frame", nil, panel)
     view:SetPoint("TOPRIGHT")
@@ -137,47 +136,6 @@ function ns.open(value)
             end
         end
     end
-    local id = ItemID(value)
-    if not id then
-        print("NativeEconomy | Hover an item or use /ne <item ID or link>.")
-        return
-    end
-    if not frame then
-        frame = E.Panel("NativeEconomyInspectorFrame", "NativeEconomy · Item Inspector", "inspector")
-        inspector = E.Inspector(frame, E.DefaultDays())
-        frame:SetScript("OnEvent", function(self, event, item, success)
-            if issecretvalue(item) or item ~= inspector.itemID then return end
-            self:UnregisterEvent(event)
-            if success and self:IsVisible() then
-                local name, icon = E.ItemInfo(item)
-                self:SetTitle("NativeEconomy · "..name)
-                self:SetPortraitToAsset(icon)
-            end
-        end)
-        frame:HookScript("OnHide", function(self) self:UnregisterEvent("ITEM_DATA_LOAD_RESULT") end)
-    end
-    frame:Show()
-    frame:Raise()
-    inspector:ShowItem(id)
-    if C_Item.IsItemDataCachedByID(id) then
-        frame:UnregisterEvent("ITEM_DATA_LOAD_RESULT")
-    else
-        frame:RegisterEvent("ITEM_DATA_LOAD_RESULT")
-        C_Item.RequestLoadItemDataByID(id)
-    end
-end
-
-function ns.inspectorRefresh(days)
-    if not inspector then return end
-    if days then inspector.plot.days = days end
-    if inspector:IsVisible() then inspector:ShowItem(inspector.itemID) end
-end
-
-function ns.inspectorPricesChanged()
-    if inspector and inspector:IsVisible() then return ns.inspectorRefresh end
-end
-
-function ns.holdingsChanged(items, auctions)
-    if inspector and inspector:IsVisible() then inspector:UpdateOwned() end
-    ns.watchHoldingsChanged(items, auctions)
+    if issecretvalue(value) then return end
+    ns.openTab(5,false,value or "")
 end

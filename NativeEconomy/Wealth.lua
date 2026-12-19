@@ -585,10 +585,18 @@ local function AssetTooltip(owner)
 end
 
 function ns.openWealth()
-    if not E.Enabled("wealth") then print("NativeEconomy | Wealth tracking is disabled in Settings.");return end
-    if not db or InCombatLockdown() then return end
+    ns.openTab(0)
+end
+
+function ns.dashboard(parent)
+    if not parent then
+        if window then window:Hide() end
+        return
+    end
     if not window then
-        local f=E.Panel("NativeEconomyFrame","NativeEconomy","dashboard")
+        local f=CreateFrame("Frame",nil,parent)
+        f:SetAllPoints()
+        f:Hide()
         window=f
         local label=E.Text(f,"GameFontHighlightSmall",20,-40,250)
         label:SetText("Net Worth")
@@ -596,24 +604,24 @@ function ns.openWealth()
         f.net=E.Text(f,"GameFontHighlightLarge",20,-56,250)
         f.assets={}
         f.distribution=CreateFrame("Frame",nil,f)
-        f.distribution:SetSize(520,10);f.distribution:SetPoint("TOPLEFT",20,-83)
+        f.distribution:SetSize(1040,10);f.distribution:SetPoint("TOPLEFT",20,-83)
         local bg=f.distribution:CreateTexture(nil,"BACKGROUND")
         bg:SetAllPoints();bg:SetColorTexture(0.16,0.16,0.16,1)
         local colors={E.colors.gold,E.colors.inventory,E.colors.bank,E.colors.auctions}
         local keys={"gold","bag","bank","ah"}
         for i,name in ipairs({"Gold","Inventory","Bank","Auctions"}) do
-            local x=20+(i-1)*130
+            local x=20+(i-1)*260
             local color=colors[i]
             local segment=f.distribution:CreateTexture(nil,"ARTWORK")
             segment:SetHeight(10);segment:SetColorTexture(unpack(color));segment:Hide()
-            local label=E.Text(f,"GameFontHighlightSmall",x,-100,126)
+            local label=E.Text(f,"GameFontHighlightSmall",x,-100,254)
             label:SetText(name)
             label:SetTextColor(unpack(color))
-            local value=E.Text(f,"GameFontHighlightSmall",x,-115,126)
+            local value=E.Text(f,"GameFontHighlightSmall",x,-115,254)
             value:SetWordWrap(false)
             local hover=CreateFrame("Frame",nil,f)
             hover:SetPoint("TOPLEFT",x,-96)
-            hover:SetSize(128,36)
+            hover:SetSize(256,36)
             hover.key,hover.title=keys[i],name
             hover:EnableMouse(true)
             hover:SetScript("OnEnter",AssetTooltip)
@@ -665,12 +673,11 @@ function ns.openWealth()
             {key="gold",label="Gold",color=E.colors.gold,points={}},
         }
         f.plot=E.Chart(f,7,function() if f.valuation then Render(f.valuation,time(),true) end end)
-        f.status=E.Text(f,"GameFontHighlightSmall",20,-363,340)
-        f.scanHint=E.Text(f,"GameFontDisableSmall",20,-389,340)
+        f.status=E.Text(f,"GameFontHighlightSmall",20,-419,820)
+        f.scanHint=E.Text(f,"GameFontDisableSmall",20,-445,820)
         f.scan=E.Button(f,"Scan AH",-20,46,160,E.StartScan,"BOTTOMRIGHT")
         local load=E.Button(f,"Import online history",-20,20,160,E.LoadDownloadedPrices,"BOTTOMRIGHT")
         f.import=load
-        f:HookScript("OnShow",ns.scanStatusChanged)
         f:HookScript("OnHide",function()
             if scanTimer then scanTimer:Cancel();scanTimer=nil end
         end)
@@ -684,7 +691,7 @@ function ns.openWealth()
     local now=time()
     local t=Totals(now)
     window:Show()
-    window:Raise()
+    ns.scanStatusChanged()
     if t then Save(t,now);Render(t,now,true) end
 end
 function ns.scanStatusChanged()
@@ -697,10 +704,6 @@ function ns.scanStatusChanged()
     window.scanHint:SetText(hint or E.Market() or "Market unknown")
     window.status:SetText(E.PriceStatus())
     window.import:SetEnabled(not InCombatLockdown())
-end
-function ns.toggleWealth()
-    if window and window:IsShown() then window:Hide();return end
-    ns.openWealth()
 end
 -- Reprice visible totals even when bag scans and saves must wait for combat.
 local function Reprice()
@@ -723,6 +726,7 @@ end
 function ns.wealthRefresh()
     if not E.Enabled("wealth") then
         ClearPosts()
+        E.ClearPurchases()
         if db.mail or db.returning then db.mailIncomplete=true;valuation.expires=nil end
         ns.holdingsChanged(true,true)
         if window then window:Hide() end
@@ -750,7 +754,7 @@ local function Inbox()
     AuctionChanged()
 end
 
-function ns.wealthEvent(name,bag,auctionID)
+function ns.wealthEvent(name,bag,auctionID,second)
     if name=="PLAYER_LOGIN" then
         initialGold=GetMoney()
         if not E.Number(initialGold) then initialGold=nil end
@@ -793,6 +797,7 @@ function ns.wealthEvent(name,bag,auctionID)
     elseif name=="AUCTION_HOUSE_CLOSED" then
         auctionOpen=false
         ClearPosts()
+        E.ClearPurchases()
     elseif name=="MAIL_CLOSED" then
         if mailQueued then AuctionChanged() end
         mailOpen,mailQueued=nil,nil
@@ -820,6 +825,10 @@ function ns.wealthEvent(name,bag,auctionID)
     elseif name=="AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION" or name=="AUCTION_HOUSE_SHOW_NOTIFICATION" then
         local n=Enum.AuctionHouseNotification
         if not n or not E.Number(bag) then return end
+        if bag==n.AuctionWon then
+            if E.PurchaseEvent("AUCTION_HOUSE_PURCHASE_COMPLETED",auctionID) then Queue("auctions") end
+            return
+        end
         local kind=bag==n.AuctionSold and "sold" or bag==n.AuctionExpired and "expired" or bag==n.AuctionRemoved and "cancelled"
         if kind and E.AuctionNotice(db,kind,auctionID) then
             AuctionChanged()
@@ -851,5 +860,6 @@ function ns.wealthEvent(name,bag,auctionID)
         end
         if next(dirtyBags) or dirty.bank or dirty.items then Queue() end
     elseif name=="PLAYERBANKSLOTS_CHANGED" or name=="BANK_TABS_CHANGED" then Queue("bank")
+    elseif E.PurchaseEvent(name,bag,second) then Queue("auctions")
     elseif name=="PLAYER_MONEY" or next(dirty) or next(dirtyBags) then Queue() end
 end

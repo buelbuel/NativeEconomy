@@ -1,6 +1,6 @@
 # NativeEconomy
 
-**0.1.0-alpha.9 · WoW Forever 1.60.1 · masHugac**
+**0.1.0-alpha.10 · WoW Forever 1.60.1 · masHugac**
 
 NativeEconomy tracks gold, inventory value and auction prices. It adds a watchlist, item charts, tooltip prices and recipe estimates to Blizzard’s interface. It runs on its own with no other addon or external library required.
 
@@ -16,15 +16,17 @@ NativeEconomy tracks gold, inventory value and auction prices. It adds a watchli
 | --- | --- |
 | Coin in the Combined Backpack, AddOn compartment or `/ne` | Toggle the dashboard. |
 | Star, bag, hammer and book in the Combined Backpack | Open Watchlist, Items, Auctions or History directly in one shared window. |
-| Alt + right-click a bag item, AH browse result, profession reagent or output | Open the item inspector outside combat. Blizzard retains its normal click behavior. |
-| `/ne <item ID or link>` | Inspect an item directly. |
+| Alt + right-click a bag item, AH browse result, profession reagent or output | Open the item’s chart in Search outside combat. Blizzard retains its normal click behavior. |
+| `/ne search` or `/ne <item ID, link or name>` | Open Search or look up an item directly. |
 | `/ne status` | Show the market, snapshot, owned counts, rejected rows, mailbox state and last-click diagnostics. |
 
-All three windows remember their positions per character.
+Dashboard, Watchlist, Items, Auctions, History and Search share one window. The window remembers its position per character. Dashboard uses the full width for the wealth chart.
+
+**Search.** Enter an item name, ID or item link and press Enter or click Search. Choose a row to display its chart. Partial names match up to 100 locally known items from favorites, holdings, transactions and market data. Results depend on which names the game has cached. Use the item ID or link when a name is missing. Search works away from the auction house and sends no AH queries.
 
 **Pricing.** Scans are manual and limited to recognized faction capitals with an identifiable market. There is a 15-minute request cooldown. Keep the AH open until the scan finishes. Combat, closing the AH or incomplete results leave the last complete snapshot available. Every view uses the newest complete snapshot for the active market. A local scan wins a timestamp tie. Umbral Market current prices expire after 60 minutes; older provider data remains available only for historical charts. A missing listing stays unknown. Prices are minimum listed buyouts per unit, not completed sales. Different variants can share a base item price.
 
-**Charts.** The Inspector and Watchlist show the latest unit price, seven-day median of observed daily lows, owned quantity and estimated value. **24h** shows observations over the last day. **7d**, **30d** and **90d** show daily lows in UTC. Hover for exact values. The dashed median uses all observations in the selected period for each line. Faint connectors bridge gaps without adding observations. **Owned Value** multiplies **Owned Quantity** by the current market price. Hover either field for carried copies, cached bank items, active auctions, confirmed returns, the unit price and the total. This estimate includes bound copies. Sold copies and pending payments are excluded. The quantity remains visible without a current price. Copy Market Link selects the Umbral Market URL. Tooltips use the hovered stack and may add the median on the next frame.
+**Charts.** The shared item panel shows the latest unit price, seven-day median of observed daily lows, owned quantity and estimated value. **24h** shows observations over the last day. **7d**, **30d** and **90d** show daily lows in UTC. Hover for exact values. The dashed median uses all observations in the selected period for each line. Faint connectors bridge gaps without adding observations. **Owned Value** multiplies **Owned Quantity** by the current market price. Hover either field for carried copies, cached bank items, active auctions, confirmed returns, the unit price and the total. This estimate includes bound copies. Sold copies and pending payments are excluded. The quantity remains visible without a current price. Copy Market Link selects the Umbral Market URL. Tooltips use the hovered stack and may add the median on the next frame.
 
 **Wealth.** Net worth includes liquid gold, unbound bag and character-bank items, active auctions, verified pending proceeds and uncollected auction returns. Equipment, ordinary mail, unpriced items, bound stacks and guild or account banks are excluded. Hover Gold for the change since login. Hover Inventory, Bank or Auctions for counts, unpriced units and up to five items contributing the most value. Hover the estimate status for missing prices and stale caches. Gold and net worth are recorded per character and market, keeping the first and latest changed observation in each 15-minute interval. History is pruned daily to about 90 days. Existing imported observations and recorded reasons are retained with the character data. There is no separate AHPrice file importer.
 
@@ -38,7 +40,9 @@ Invoices can lack an auction ID. NativeEconomy keeps uncertain listing records, 
 
 **Items and Auctions.** Items shows unbound inventory and cached bank quantities. Auctions shows active listings and incoming sales using the same indexed results as Blizzard’s Auctions tab. Split commodity sales remain separate, even when they share an ID. Native updates cancel redundant refreshes. If a listing is missing, open Blizzard’s Auctions tab and check `/ne status`. Unidentified notices and incomplete results leave the estimate partial. The AH snapshot and mailbox check have separate timestamps.
 
-**History.** The book opens 90 days of confirmed sales, cancellations and expirations for this character and market. Click a heading to sort. The date is when NativeEconomy first confirmed the transaction. Value shows actual proceeds when available. A dash means the information is unavailable. A sale notice alone cannot establish the sold portion of a stack. Offline invoices can supply a name without an item ID. Those rows have no item chart. Incoming sales appear in History as soon as confirmed and leave Auctions on delivery or verified settlement.
+**History.** The book opens 90 days of confirmed purchases, sales, cancellations and expirations for this character and market. Wealth tracking must be enabled to record transactions. Click a heading to sort. The date is when NativeEconomy first confirmed the transaction. Value shows the total paid for purchases or actual proceeds for sales when available. A dash means the information is unavailable. A sale notice alone cannot establish the sold portion of a stack. Offline invoices can supply a name without an item ID. Those rows have no item chart. Incoming sales appear in History as soon as confirmed and leave Auctions on delivery or verified settlement.
+
+**Purchases.** A confirmed buyout or commodity purchase appears as **Bought**. Bids, unconfirmed quotes and failed purchases do not count. Open the mailbox to reconcile available buyer invoices. They can supply a missing amount or recover purchases made before this update. If the invoice is gone and the purchase was never recorded, the addon cannot reconstruct it. Purchases do not create pending proceeds or deduct gold a second time. Purchased items enter inventory when collected.
 
 **Crafting.** Visible recipes use required reagents with unambiguous prices, minimum output and AH commission. Variable results use ≥. Green means profit, red means a loss, gray means zero or an unavailable estimate (—). Estimates exclude deposits, optional materials and likelihood of sale.
 
@@ -50,7 +54,7 @@ Download [NativeEconomy-Companion.exe](NativeEconomy-Companion.exe) from this re
 
 ## One-time alpha.9 cleanup
 
-Wealth observations and price history retain their existing formats. Auction transactions now have a separate log. The addon starts a fresh holdings cache and does no migration. Visit the bank, Blizzard’s Auctions tab and the mailbox to refresh holdings. Prior snapshots cannot reconstruct past transactions.
+Only upgrades from versions earlier than alpha.9 need this cleanup. Alpha.9 introduced a separate transaction log and a fresh holdings cache. Wealth observations and price history retain their existing formats. Visit the bank, Blizzard’s Auctions tab and the mailbox to refresh holdings. Prior snapshots cannot reconstruct past transactions.
 
 To remove obsolete alpha fields, close WoW and drag the account and character `SavedVariables/NativeEconomy.lua` files from the relevant WTF folders onto [NativeEconomy-Alpha9.exe](NativeEconomy-Alpha9.exe). This standalone Windows tool verifies a byte-for-byte `.pre-alpha9.bak` backup beside each changed file before replacing it. An existing backup blocks replacement. It preserves wealth, local price samples, transactions and current holdings. It skips files with no obsolete fields. Keep the backups until live verification passes. The tool is separate from the addon and companion.
 
@@ -58,7 +62,7 @@ To build it from `tools/companion`, run `GOOS=windows GOARCH=amd64 CGO_ENABLED=0
 
 ## Storage and support
 
-The default chart period uses account-wide `NativeEconomyDB`. Character wealth history, transaction history, scan archives, holdings, favorites, toggle settings and window positions use `NativeEconomyCharacterDB`. Both files belong to NativeEconomy. Renaming addon folders does not transfer WoW SavedVariables.
+The default chart period uses account-wide `NativeEconomyDB`. Character wealth history, transaction history, scan archives, holdings, favorites, toggle settings and the window position use `NativeEconomyCharacterDB`. Both files belong to NativeEconomy. Renaming addon folders does not transfer WoW SavedVariables.
 
 Report the addon version, Forever build, first Lua error and reproduction steps in the NativeEconomy repository's Issues tab when available. Keep character files private.
 
