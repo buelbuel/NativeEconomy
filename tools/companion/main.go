@@ -71,7 +71,7 @@ func get(ctx context.Context, endpoint string, query url.Values, dst any) error 
 	if err != nil {
 		return err
 	}
-	req.Header.Set("User-Agent", "NativeEconomy-Companion/0.1.0-alpha.1")
+	req.Header.Set("User-Agent", "NativeEconomy-Companion/0.1.0-alpha.4")
 	req.Header.Set("Accept", "application/json")
 	res, err := client.Do(req)
 	if err != nil {
@@ -79,7 +79,17 @@ func get(ctx context.Context, endpoint string, query url.Values, dst any) error 
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return fmt.Errorf("%s: HTTP %d (Retry-After: %s)", endpoint, res.StatusCode, res.Header.Get("Retry-After"))
+		err := fmt.Errorf("%s: HTTP %d", endpoint, res.StatusCode)
+		if value := res.Header.Get("Retry-After"); value != "" {
+			until, _ := http.ParseTime(value)
+			if seconds, e := strconv.ParseUint(value, 10, 32); e == nil {
+				until = time.Now().Add(time.Duration(seconds) * time.Second)
+			}
+			if !until.IsZero() {
+				return &retryError{err, until}
+			}
+		}
+		return err
 	}
 	r := &io.LimitedReader{R: res.Body, N: limit + 1}
 	d := json.NewDecoder(r)
@@ -355,7 +365,7 @@ func syncPrices(ctx context.Context, c config) error {
 	if err := get(ctx, "/items", url.Values{"region": {c.region}, "set": {selected.Set}, "faction": {c.faction}}, &items); err != nil {
 		return err
 	}
-	if items.Region != c.region || items.House != house || items.TS <= 0 || items.TS > time.Now().Unix()+300 {
+	if items.Region != c.region || items.House != house || items.TS <= 0 || items.TS > time.Now().Unix() {
 		return errors.New("invalid current-price market or timestamp")
 	}
 	current, err := currentPrices(items)
@@ -376,7 +386,7 @@ func syncPrices(ctx context.Context, c config) error {
 	addSnapshot(&cached, snapshot{TS: items.TS, Prices: current})
 	hours, hourly := hourlyPrices(cached)
 	// Use our validated config values, not remote labels, in generated Lua.
-	market := strings.ToUpper(c.region) + " / " + c.ruleset + " / " + c.faction
+	market := expectedMarket(c)
 	blob, err := json.Marshal(cached)
 	if err != nil {
 		return err
@@ -392,7 +402,8 @@ func syncPrices(ctx context.Context, c config) error {
 	if err = atomicWrite(filepath.Join(c.addon, "Data.lua"), data); err != nil {
 		return err
 	}
-	log.Printf("%s: %d daily items, %d hourly snapshots, %d current prices. /reload in WoW.", market, len(daily), len(hours), len(current))
+	log.Printf("%s downloaded at %s. %d daily items, %d hourly snapshots.", market, time.Now().Format(time.DateTime), len(daily), len(hours))
+	logSnapshot(items.TS)
 	return nil
 }
 

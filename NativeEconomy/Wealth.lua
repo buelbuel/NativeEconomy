@@ -329,10 +329,18 @@ function ns.toggleWealth()
     if window and window:IsShown() then window:Hide();return end
     ns.openWealth()
 end
+-- Reprice visible totals even when bag scans and saves must wait for combat.
+local function Reprice()
+    if not window:IsVisible() then return end
+    local now=time()
+    local t=Totals(now)
+    if t then Render(t,now,false) end
+end
 function ns.wealthPricesChanged()
     -- A new market price cannot change auction quantities or expiry times.
     valuation.bag,valuation.bank,valuation.ah,valuation.unknown=nil,nil,nil,nil
     Queue()
+    if window and window:IsVisible() then return Reprice end
 end
 function ns.wealthRefresh()
     if not E.Enabled("wealth") then
@@ -353,15 +361,6 @@ function ns.wealthEvent(name,bag)
         if type(root.markets)~="table" then root.markets={} end
         -- Wealth history remains visible when the companion data file is
         -- temporarily missing after an addon update.
-        local realm=(GetRealmName() or ""):lower()
-        local region,ruleset=realm:match("^forever%s+(%a+)%s+(%a+)$")
-        local faction=UnitFactionGroup("player")
-        local fallback
-        if (region=="eu" or region=="us") and
-            (ruleset=="normal" or ruleset=="pvp" or ruleset=="rp" or ruleset=="rppvp") and
-            (faction=="Horde" or faction=="Alliance") then
-            fallback=region:upper().." / "..ruleset.." / "..faction:lower()
-        end
         local known=root.lastMarket
         if not known then
             for key in pairs(root.markets) do
@@ -371,7 +370,7 @@ function ns.wealthEvent(name,bag)
                 end
             end
         end
-        market=E.Market() or fallback or known or "unknown"
+        market=E.Market() or known or "unknown"
         if market~="unknown" then root.lastMarket=market end
         root.markets[market]=root.markets[market] or {history={}}
         db=root.markets[market]

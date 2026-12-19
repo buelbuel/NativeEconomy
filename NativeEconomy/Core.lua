@@ -256,15 +256,24 @@ function E.ClearQuotes()
     quotes={}
     for _,state in pairs(tooltips) do state.pending=nil end
 end
+local function RefreshTooltips()
+    for tooltip,state in pairs(tooltips) do
+        if state.id and not tooltip:IsForbidden() and tooltip:IsVisible() then
+            if tooltip.RebuildFromTooltipInfo then tooltip:RebuildFromTooltipInfo()
+            else tooltip:Hide() end
+        end
+    end
+end
 -- Invalidate synchronously. Queue only visible views, one per frame.
 function ns.pricesChanged(changed)
     local views={}
     if changed then
-        ns.wealthPricesChanged()
-        views[1]=ns.craftingRefresh(true)
+        views[1]=ns.wealthPricesChanged()
+        views[#views+1]=ns.craftingRefresh(true)
     end
     views[#views+1]=ns.inspectorPricesChanged()
     views[#views+1]=ns.watchPricesChanged(changed)
+    RefreshTooltips()
     if #views==0 then return end
     local i=0
     local function RefreshView()

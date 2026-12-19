@@ -159,6 +159,7 @@ local function Process(j)
         until #j.work==0 or debugprofilestop()>=deadline
     else
         -- Publication gets its own frame and a final cancellation check.
+        if not AtFactionHouse() then Finish("Market changed; scan discarded");return end
         Commit(j)
         return
     end

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.0-alpha.4 — 2026-12-19
+
+- **Auction scans** now check the faction auction house again before saving results. A complete local scan takes priority over an older or equally timed Umbral snapshot, even when the companion is configured for another faction.
+- **Price expiry** uses the time Umbral observed the market. At 60 minutes, open tooltips and price views fall back to the last complete local scan or show no current price. Historical charts and daily lows remain available.
+- **Optional Windows companion** reports download time, snapshot age and expiry separately. Manual refreshes and restarts respect the hourly limit and longer provider retry delays. Restoring a cached download does not extend its lifetime.
+
+Existing SavedVariables and price history need no migration.
+
 ## 0.1.0-alpha.3 — 2026-12-18
 
 - **Auction Scans:** Fixed scans being cancelled by normal item-cache update events generated while reading auction results.

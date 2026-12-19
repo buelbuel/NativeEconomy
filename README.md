@@ -1,6 +1,6 @@
 # NativeEconomy
 
-**0.1.0-alpha.3 · WoW Forever 1.60.1 · masHugac**
+**0.1.0-alpha.4 · WoW Forever 1.60.1 · masHugac**
 
 NativeEconomy tracks gold, inventory value and auction prices. It adds a watchlist, item charts, tooltip prices and recipe estimates to Blizzard’s interface. It runs on its own with no other addon or external library required.
 
@@ -34,7 +34,7 @@ The old `/nph` alias is available when free. All three windows remember their po
 
 ## Optional Windows companion
 
-Download [NativeEconomy-Companion.exe](NativeEconomy-Companion.exe) from this repository and double-click it. Leave it running to refresh the selected market hourly. Press Enter to restore cached prices or request an online refresh when the one-hour provider cooldown allows. The installed projection or newest valid cached market is preferred. A new installation defaults to EU / normal / horde. See [market selection and build details](tools/companion/README.md).
+Download [NativeEconomy-Companion.exe](NativeEconomy-Companion.exe) from this repository and double-click it. Leave one instance running to check the selected market about once an hour. The console reports download time and the age of Umbral’s snapshot separately. A download or reload never resets the 60-minute price lifetime. If prices expire before the next permitted request, the addon uses the last complete local scan or shows no current prices. Press Enter to restore cached prices or request an online refresh when the hourly cooldown and any longer provider wait allow. The installed projection or newest valid cached market is preferred. A new installation defaults to EU / normal / horde. See [market selection and build details](tools/companion/README.md).
 
 [Umbral Market](https://umbralmarket.com/forever) provides daily history and listing prices from Blizzard’s Battle.net API. Hourly history accumulates as the companion runs. No Blizzard credentials or character uploads are needed. The companion keeps market-specific downloads, request timestamps and hourly observations in `%LOCALAPPDATA%\NativeEconomy`. It restores the generated `Data.lua` after addon updates. Click **Import online history** or use `/reload` to read the file. The game loads it on startup or reload.
 

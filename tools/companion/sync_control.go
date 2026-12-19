@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -21,15 +22,19 @@ func syncFiles(c config) (attempt, backup string) {
 	return prefix + ".attempt", prefix + ".data"
 }
 
-func nextAllowed(now time.Time, last int64) time.Time {
-	if last <= 0 {
-		return now
+type retryError struct {
+	error
+	until time.Time
+}
+
+func logSnapshot(ts int64) {
+	stamp := time.Unix(ts, 0)
+	age := time.Since(stamp)
+	status := "history only"
+	if age >= 0 && age < time.Hour {
+		status = "expires at " + stamp.Add(time.Hour).Format("15:04:05")
 	}
-	next := time.Unix(last, 0).Add(syncInterval)
-	if next.After(now.Add(syncInterval)) {
-		return now.Add(syncInterval)
-	}
-	return next
+	log.Printf("Umbral snapshot %s (%s old, %s). /reload in WoW.", stamp.Format(time.DateTime), age.Truncate(time.Second), status)
 }
 
 func restoreDownload(c config, backup string) error {
@@ -49,29 +54,55 @@ func refresh(ctx context.Context, c config) (time.Time, error) {
 	now := time.Now()
 	var last int64
 	if b, err := os.ReadFile(attempt); err == nil {
-		last, _ = strconv.ParseInt(strings.TrimSpace(string(b)), 10, 64)
+		last, err = strconv.ParseInt(strings.TrimSpace(string(b)), 10, 64)
+		if err != nil || last <= 0 {
+			return now.Add(syncInterval), errors.New("invalid request cooldown")
+		}
 	} else if !os.IsNotExist(err) {
 		return now.Add(syncInterval), err
 	}
-	next := nextAllowed(now, last)
+	next := time.Unix(last, 0).Add(syncInterval)
 	if next.After(now) {
-		err := restoreDownload(c, backup)
-		if err == nil {
-			log.Printf("Latest cached prices ready. /reload in WoW. Next online update: %s.", next.Format("15:04:05"))
-		} else {
-			log.Printf("Online update available at %s; existing data kept.", next.Format("15:04:05"))
+		log.Printf("Online refresh available at %s.", next.Format(time.DateTime))
+		if err := ensureProjection(c); err != nil {
+			return next, err
 		}
-		return next, err
+		// Only read the timestamp for display. Installation always validates the full export.
+		b, err := header(backup)
+		if err != nil {
+			return next, err
+		}
+		_, tail, _ := strings.Cut(string(b), ",updated=")
+		field, _, _ := strings.Cut(tail, ",")
+		ts, err := strconv.ParseInt(field, 10, 64)
+		if err != nil {
+			return next, err
+		}
+		logSnapshot(ts)
+		return next, nil
 	}
-	if err := atomicWrite(attempt, []byte(strconv.FormatInt(now.Unix(), 10))); err != nil {
+	// Reserve the hour before any network I/O, even if the process exits.
+	// Keep the existing Unix-seconds file and round up across restarts.
+	reserve := func(start time.Time) error {
+		return atomicWrite(attempt, []byte(strconv.FormatInt(start.Unix()+1, 10)))
+	}
+	if err := reserve(now); err != nil {
 		return now.Add(syncInterval), err
 	}
-	next = now.Add(syncInterval)
 	log.Print("Downloading latest available prices...")
-	if err := syncPrices(ctx, c); err != nil {
-		return next, err
+	err := syncPrices(ctx, c)
+	// Count from completion so variable request times can't shorten the
+	// interval between two calls to the same bulk endpoint.
+	next = time.Now().Add(syncInterval)
+	var retry *retryError
+	if errors.As(err, &retry) && retry.until.After(next) {
+		next = retry.until
+		log.Printf("Provider requested a wait until %s.", next.Format(time.DateTime))
 	}
-	return next, nil
+	if e := reserve(next.Add(-syncInterval)); e != nil {
+		err = errors.Join(err, e)
+	}
+	return time.Unix(next.Unix()+1, 0), err
 }
 
 func watchPrices(ctx context.Context, c config) error {
@@ -104,7 +135,7 @@ func watchPrices(ctx context.Context, c config) error {
 		if wait < 0 {
 			wait = 0
 		}
-		log.Printf("Next online update: %s. Press Enter to request an update.", next.Format("15:04:05"))
+		log.Printf("Next online attempt: %s. Press Enter to restore cached data.", next.Format("15:04:05"))
 		timer := time.NewTimer(wait)
 	waiting:
 		for {

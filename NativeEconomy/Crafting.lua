@@ -121,7 +121,13 @@ function ns.craftingRefresh(defer)
         recipes=nil
         for row in pairs(rows) do Clear(row) end
     elseif ProfessionsFrame and ProfessionsFrame:IsVisible() then
-        if defer then return RefreshRows end
+        if defer then
+            if InCombatLockdown() then
+                for _,state in pairs(rows) do state.label:Hide() end
+                return
+            end
+            return RefreshRows
+        end
         RefreshRows()
     end
 end

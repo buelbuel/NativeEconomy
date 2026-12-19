@@ -26,16 +26,23 @@ function E.Market()
         marketCache=region.." / "..rules.." / "..faction:lower()
         return marketCache
     end
-    local db=NativeEconomyCharacterDB
-    local known=ns.data and ns.data.market or db and db.lastMarket
-    if type(known)=="string" then
+    -- A missing API or a companion set to another faction must not hide
+    -- this character's local scans.
+    local realm=(GetRealmName() or ""):lower()
+    local r,rule=realm:match("^forever%s+(%a+)%s+(%a+)$")
+    if (r=="eu" or r=="us") and (rule=="normal" or rule=="pvp" or rule=="rp" or rule=="rppvp")
+        and (not region or region==r:upper()) and (not rules or rules==rule) then
+        marketCache=r:upper().." / "..rule.." / "..faction:lower()
+        return marketCache
+    end
+    local function Matches(known)
+        if type(known)~="string" then return end
         local r,rule,f=known:match("^(%u+) / (%a+) / (%a+)$")
         if f==faction:lower() and (r=="EU" or r=="US") and (not region or region==r)
-            and (not rules or rules==rule) then
-            marketCache=known
-            return marketCache
-        end
+            and (not rules or rules==rule) then return known end
     end
+    marketCache=Matches(NativeEconomyCharacterDB.lastMarket) or Matches(ns.data and ns.data.market) or false
+    return marketCache or nil
 end
 -- Only the newest scan and the open UTC day need mutable, direct lookups.
 -- Older observations use small sparse blocks of ",offset:copper,..." so
@@ -59,21 +66,24 @@ function E.ResolvePrices(market)
     online=ns.data and ns.data.version==1 and ns.data.market==market and ns.data or nil
     local latest=scans and scans.hours[#scans.hours]
     local previous=prices
-    local onlineFresh=online and type(online.updated)=="number" and time()-online.updated<3600
-    if latest and (not onlineFresh or latest.at>=online.updated) then
-        prices,updated,source=latest.prices,latest.at,"AH scan"
-        -- The companion can only change on reload. Retain its encoded
-        -- series, but release the superseded in-memory unit-price map.
-        if online then online.current=nil end
-    elseif onlineFresh and online.current then
-        prices,updated,source=online.current,online.updated,"Umbral Market"
+    local now=time()
+    local stamp=online and online.updated
+    if online and type(stamp)=="number" and stamp<=now and now-stamp<3600
+        and online.current and (not latest or stamp>latest.at) then
+        prices,updated,source=online.current,stamp,"Umbral Market"
     else
-        prices,updated,source=nil,nil,nil
+        -- Data.lua can only change on reload. Keep its encoded history.
+        if online then online.current=nil end
+        if latest then
+            prices,updated,source=latest.prices,latest.at,"AH scan"
+        else
+            prices,updated,source=nil,nil,nil
+        end
     end
     charts,chartCount={},0
     E.ClearQuotes()
     if source=="Umbral Market" then
-        expiryTimer=C_Timer.NewTimer(math.max(0,updated+3600-time()),function()
+        expiryTimer=C_Timer.NewTimer(updated+3600-now,function()
             expiryTimer=nil
             local changed=E.ResolvePrices(market)
             ns.pricesChanged(changed)
