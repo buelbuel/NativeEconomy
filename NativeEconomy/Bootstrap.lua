@@ -247,7 +247,7 @@ listener:SetScript("OnEvent", function(self, event, arg, _, auctionID)
             "PLAYER_MONEY", "BAG_UPDATE", "BAG_UPDATE_DELAYED", "BANKFRAME_OPENED", "BANKFRAME_CLOSED",
             "PLAYERBANKSLOTS_CHANGED", "BANK_TABS_CHANGED", "OWNED_AUCTIONS_UPDATED",
             "AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION", "AUCTION_HOUSE_SHOW_NOTIFICATION",
-            "AUCTION_CANCELED", "AUCTION_HOUSE_AUCTIONS_EXPIRED",
+            "AUCTION_CANCELED", "AUCTION_HOUSE_AUCTIONS_EXPIRED", "AUCTION_HOUSE_AUCTION_CREATED",
             "MAIL_SHOW", "MAIL_INBOX_UPDATE", "MAIL_SUCCESS", "MAIL_CLOSED", "PLAYER_LOGOUT",
             "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "REPLICATE_ITEM_LIST_UPDATE",
             "AUCTION_HOUSE_FAVORITES_UPDATED", "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED",
@@ -270,7 +270,7 @@ listener:SetScript("OnEvent", function(self, event, arg, _, auctionID)
         ns.wealthEvent(event)
         ns.craftingEvent(event)
         ns.scanEvent(event)
-        ns.updateInventory()
+        if not E.Enabled("wealth") then ns.holdingsChanged() end
     elseif event == "REPLICATE_ITEM_LIST_UPDATE" or event == "PLAYER_REGEN_DISABLED" then
         ns.scanEvent(event)
     elseif event == "ITEM_KEY_ITEM_INFO_RECEIVED" or event == "AUCTION_HOUSE_FAVORITES_UPDATED"
@@ -279,6 +279,6 @@ listener:SetScript("OnEvent", function(self, event, arg, _, auctionID)
         ns.favoriteEvent(event, arg)
     else
         ns.wealthEvent(event,arg,auctionID)
-        if event == "BAG_UPDATE_DELAYED" and not InCombatLockdown() then ns.updateInventory() end
+        if event == "BAG_UPDATE_DELAYED" and not E.Enabled("wealth") and not InCombatLockdown() then ns.holdingsChanged() end
     end
 end)

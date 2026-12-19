@@ -8,7 +8,7 @@ local layouts = {
     {{"Price","price",120}, {"Name","name",204}, {"Bags","bag",72}, {"Bank","bank",72}},
     {{"Item","name",176}, {"Bid","bid",110}, {"Buyout","buyout",114}, {"Time","expires",68}},
 }
-local selection, sortKey, descending = {}, {"price","name","expires"}, {}
+local selection, sortKey, descending = {}, {"price","name","expires"}, {[3]=true}
 local dirty, stalePrices = true, false
 local pending = {}
 
@@ -38,7 +38,10 @@ local function HoverRow(row)
     if item.availableAt then
         GameTooltip:AddLine("Availability · "..date("%d.%m %H:%M",item.availableAt),0.7,0.7,0.7)
     end
-    if item.sold then GameTooltip:AddLine("Sold · listing value excluded",0.3,1,0.3) end
+    if item.sold then
+        GameTooltip:AddLine("Sold · excluded from owned quantity",0.3,1,0.3)
+        GameTooltip:AddLine("Only verified mail proceeds count toward net worth.",0.8,0.8,0.8,true)
+    end
     GameTooltip:Show()
 end
 
@@ -98,7 +101,7 @@ local function SetupRow(row, item)
         elseif key=="price" then
             value = E.Money(E.Price(item.id))
         elseif key=="buyout" or key=="bid" then
-            value = item.sold and key=="bid" and "Incoming" or E.Money(value)
+            value = item.sold and key=="bid" and (item.expires and "Incoming" or "Check mail") or E.Money(value)
         elseif key=="expires" then
             value = TimeLeft(value)
         else
@@ -119,6 +122,7 @@ end
 local function Sort(items)
     local key,reverse = sortKey[tab],descending[tab]
     table.sort(items,function(a,b)
+        if key=="expires" and a.sold~=b.sold then return a.sold end
         local l,r = a[key],b[key]
         if l~=r then
             if l==nil then return false end
@@ -189,7 +193,7 @@ local function Populate()
         local function Listings(rows,sold)
             if not rows then return end
             for index,a in ipairs(rows) do
-                if not a.expires or a.expires>now then
+                if not (sold and a.invoiced and not a.expires) and (not a.expires or a.expires>now) then
                     local item = Add(a.id,tostring(a.auctionID or -index))
                     item.quantity,item.bid,item.buyout = a.quantity,a.bid,a.buyout
                     item.expires,item.sold = a.expires,sold
@@ -201,8 +205,7 @@ local function Populate()
             Listings(auctions.rows,false)
             Listings(auctions.sold,true)
         end
-        local label=auctions and (auctions.held or auctions.uncertain) and "Unverified listings · Refresh at AH" or "Your auctions"
-        window.note:SetText(label.." · Last checked: "..E.CacheTime(auctions))
+        window.note:SetText(E.AuctionStatus())
         window.empty:SetText("No listings cached. Open your auctions at the auction house.")
     end
     if not E.Enabled("wealth") and tab~=1 then window.note:SetText("Wealth tracking disabled · Cached data only") end
@@ -326,9 +329,6 @@ end
 function ns.favoritesChanged()
     if tab==1 then Invalidate() end
 end
-function ns.holdingsChanged(items,auctions)
-    if tab==2 and items or tab==3 and auctions then Invalidate() end
-end
 function ns.watchPricesChanged(changed)
     if not window then return end
     if changed and tab~=3 then
@@ -336,6 +336,7 @@ function ns.watchPricesChanged(changed)
     end
     if window:IsVisible() and selected then return RefreshDetail end
 end
-function ns.watchInventoryChanged()
-    if window and window.detail:IsVisible() then window.detail:UpdateOwned() end
+function ns.watchHoldingsChanged(items,auctions)
+    if tab==2 and items or tab==3 and auctions then Invalidate()
+    elseif window and window.detail:IsVisible() then window.detail:UpdateOwned() end
 end

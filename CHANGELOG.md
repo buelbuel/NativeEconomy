@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.0-alpha.8 — 2026-12-19
+
+- **Owned Value** replaces **Inventory Value** in the inspector and all three tabs. Both ownership fields include carried items, cached bank stacks, active auctions and confirmed returns. Hover either field for the breakdown and unit price. Bound copies count toward this estimate but stay out of dashboard net worth.
+- **Auctions** shows separate AH and mailbox timestamps and verified mail proceeds. Incoming sales appear first in the default time sort. Collecting an earlier payment leaves later sales in transit.
+- Confirmed posts trigger a single owned-list refresh per batch when needed and allowed by the client. If the AH closes or the client is busy, the addon flags the cache for a refresh.
+- Improved handling of identical sales, unrelated payments and open item windows when holdings change or listings expire.
+
+Existing settings and history carry over. The optional companion is unchanged.
+
 ## 0.1.0-alpha.7 — 2026-12-19
 
 - Native auction notifications now track sales, cancellations and expirations by auction ID. Opening the mailbox and receiving inbox updates reconciles auction invoices and returned items, including offline transactions.

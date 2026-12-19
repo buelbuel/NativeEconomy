@@ -1,6 +1,7 @@
 -- Lua 5.1, from the repository root. No game files or network required.
 local now,cash,queue=1800010000,1000,{}
 function time() return now end
+date=os.date
 function GetMoney() return cash end
 function wipe(t) for k in pairs(t) do t[k]=nil end end
 function issecretvalue() return false end
@@ -28,6 +29,12 @@ C_Bank={CanViewBank=function() return true end,
 C_Container={GetContainerNumSlots=function(b) return b==6 and slots or 2 end,
     GetContainerItemInfo=function(b,i) return items[b] and items[b][i] end}
 C_Item={GetItemNameByID=function(id) return "Item "..id end}
+function C_Item.GetItemCount(id,bank)
+    assert(not bank)
+    local count=0
+    for _,v in ipairs(items[0]) do if v.itemID==id then count=count+v.stackCount end end
+    return count
+end
 local rows,full={},true
 C_AuctionHouse={GetOwnedAuctions=function() return rows end,HasFullOwnedAuctionResults=function() return full end}
 local inbox,total={}
@@ -90,6 +97,7 @@ end
 
 reset()
 assert(ns.economy.BankQuantity(db.bank,90)==8 and not db.bank.items[90])
+assert(ns.economy.OwnedQuantity(90)==8)
 slots=0;event("BANKFRAME_OPENED");flush();event("BANKFRAME_CLOSED")
 assert(db.bankIncomplete and db.bank.bound[90]==8)
 slots=2
@@ -110,6 +118,7 @@ mail(invoice(5,100));expect(2595,"offline partial sale",true)
 mail(invoice(5,100));expect(2595,"repeat inbox",true)
 assert(db.auctions.rows[1].quantity==20)
 login();expect(2595,"partial reload",true)
+assert(ns.economy.OwnedQuantity(1)==15)
 ah(listing(22,1,15,300));expect(2595,"full refresh",false)
 mail(invoice(5,100));expect(2595,"old invoice cannot shrink refreshed stack",false)
 full=false;ah();expect(2595,"incomplete AH result",true);full=true
@@ -136,6 +145,7 @@ expect(1500,"no ID",true)
 assert(#db.auctions.rows==1)
 mail(invoice(5,100));expect(1095,"sale while offline",true)
 assert(#db.auctions.rows==1)
+assert(ns.economy.OwnedQuantity(1)==0)
 reset()
 ah(listing(1,1,5,100))
 mail(attachment(1,5));expect(1500,"offline return")
@@ -184,4 +194,97 @@ mail(invoice(3,150))
 event("MAIL_SHOW");event("MAIL_INBOX_UPDATE");event("MAIL_CLOSED")
 expect(1000,"closed before inbox could be verified",true)
 mail(invoice(3,150));expect(1145,"reopened with verified proceeds")
+-- One total for the inspector, independent of how many copies can be sold.
+reset()
+items[0][1]={itemID=90,stackCount=1,isBound=false}
+event("BAG_UPDATE",0);event("BAG_UPDATE_DELAYED")
+ah(listing(81,90,3,200),listing(82,90,2,100))
+event("AUCTION_CANCELED",82)
+mail(attachment(90,2))
+local owned,bag,bank,active,returned=ns.economy.OwnedQuantity(90)
+assert(owned==14 and bag==1 and bank==8 and active==3 and returned==2)
+items[0][1].stackCount=3
+event("BAG_UPDATE",0);event("BAG_UPDATE_DELAYED")
+mail()
+assert(ns.economy.OwnedQuantity(90)==14)
+event("AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION",4,81)
+expect(1300,"sold and bound items out of net worth",true)
+assert(ns.economy.OwnedQuantity(90)==11)
+login()
+assert(ns.economy.OwnedQuantity(90)==11)
+
+-- An unrelated Wild Hog Shank payment cannot clear an incoming potion.
+reset()
+local potion,tea=listing(91,2,1,37),listing(92,3,260,197)
+potion.status=1
+ah(potion,tea)
+local snapshot=db.auctions.at
+now=now+120
+mail(invoice(1,62))
+expect(27057,"shank proceeds and active tea",true)
+assert(db.awaitingSale and not db.auctions.sold[1].invoiced)
+assert(ns.economy.OwnedQuantity(2)==0 and ns.economy.OwnedQuantity(3)==260)
+assert(db.mail.at>snapshot and db.auctions.at==snapshot)
+assert(ns.economy.AuctionStatus():find("Proceeds 57",1,true))
+ah(potion,tea)
+assert(db.awaitingSale)
+cash=1057
+event("PLAYER_MONEY");mail()
+expect(27057,"shank collected once",true)
+assert(db.mail.pending==0 and db.auctions.sold[1].auctionID==91)
+
+-- Newly posted bags need one owned read, unless Blizzard beat us to it.
+local queries,ready=0,true
+C_AuctionHouse.IsThrottledMessageSystemReady=function() return ready end
+C_AuctionHouse.QueryOwnedAuctions=function() queries=queries+1 end
+event("AUCTION_HOUSE_SHOW")
+for id=93,95 do
+    event("AUCTION_HOUSE_AUCTION_CREATED",id)
+    rows[#rows+1]=listing(id,4,1,6200)
+end
+deadline.fire()
+assert(queries==1 and db.ahIncomplete)
+event("OWNED_AUCTIONS_UPDATED");flush()
+assert(not db.ahIncomplete and ns.economy.OwnedQuantity(4)==3)
+event("AUCTION_HOUSE_CLOSED")
+for id=93,95 do
+    event("AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION",4,id)
+    event("AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION",4,id)
+    rows[id-90].status=1
+end
+expect(27057,"three identical sales with distinct IDs",true)
+assert(#db.auctions.sold==4 and ns.economy.OwnedQuantity(4)==0)
+event("AUCTION_HOUSE_SHOW")
+event("AUCTION_HOUSE_AUCTION_CREATED",95)
+local pending=deadline
+event("OWNED_AUCTIONS_UPDATED");flush()
+assert(pending.off and queries==1 and #db.auctions.sold==4 and #db.auctions.rows==1)
+ready=false
+event("AUCTION_HOUSE_AUCTION_CREATED",96)
+deadline.fire()
+assert(db.ahIncomplete and queries==1)
+event("AUCTION_HOUSE_AUCTION_CREATED",97)
+pending=deadline
+event("AUCTION_HOUSE_CLOSED")
+assert(pending.off)
+reset()
+local packs={}
+for id=1,3 do
+    local pack=listing(id,1,1,6200)
+    pack.status=1
+    packs[id]=pack
+end
+ah(unpack(packs))
+-- Even an identical payment from an older sale is unrelated before delivery.
+mail(invoice(1,6205))
+expect(7200,"earlier payment",true)
+for _,a in ipairs(db.auctions.sold) do assert(not a.invoiced) end
+cash=7200;mail()
+now=now+3001
+mail(invoice(1,6205),invoice(1,6205),invoice(1,6205))
+expect(25800,"three delivered payments exactly once",false)
+for _,a in ipairs(db.auctions.sold) do assert(a.invoiced) end
+login();expect(25800,"three delivered payments after reload",false)
+cash=25800;mail()
+expect(25800,"all three collected",false)
 print("Holdings checks passed")

@@ -131,9 +131,9 @@ local function Reserve(ah,units)
     end
 end
 
-local function CheckSales(ah,invoices,previous)
+local function CheckSales(ah,invoices,previous,now)
     local names,units={},{}
-    local function Compatible(a,sale)
+    local function Compatible(a,sale,sold)
         if names[a.id]==nil then
             local name=C_Item.GetItemNameByID(a.id)
             names[a.id]=not issecretvalue(name) and name or false
@@ -147,7 +147,7 @@ local function CheckSales(ah,invoices,previous)
             ah.uncertain=true
             return a.quantity>=sale.count
         end
-        local matches=amount==price or (sale.buyout and sale.buyout>0 and price==sale.buyout)
+        local matches=(sold and sale.amount==price) or amount==price or (sale.buyout and sale.buyout>0 and price==sale.buyout)
             or amount==a.bid or amount*a.quantity==price*sale.count
             or (a.bid and amount>=a.bid and (not a.buyout or amount<=a.buyout))
         if known and not matches then ah.uncertain=true end
@@ -159,17 +159,23 @@ local function CheckSales(ah,invoices,previous)
             -- A confirmed sold row already left the active total. Consume
             -- its evidence once, even if another stack has the same name.
             if ah.sold and sale.name and (sale.bid or sale.buyout) then
-                local match
+                local matches={}
                 for _,a in ipairs(ah.sold) do
+                    -- Payable mail cannot cover a sale still counting down.
                     if not a.invoiced and a.quantity==sale.count and (a.bid or a.buyout)
-                        and Compatible(a,sale) and names[a.id] then
-                        if match then match=nil;ah.uncertain=true;break end
-                        match=a
+                        and (sale.temp>0 or not a.expires or a.expires<=now)
+                        and Compatible(a,sale,true) and names[a.id] then
+                        matches[#matches+1]=a
                     end
                 end
-                if match then
-                    added=added-match.quantity
-                    match.invoiced=true
+                -- Equal stacks can be settled as a group only when every
+                -- candidate is covered. Never choose an arbitrary auction ID.
+                local covered=#matches*sale.count
+                if covered>added then
+                    ah.uncertain=true
+                else
+                    for _,a in ipairs(matches) do a.invoiced=true end
+                    added=added-covered
                 end
             end
             if added>0 then
@@ -213,7 +219,7 @@ function E.ReconcileInbox(db,opening)
     end
     if ah then
         Reserve(ah,units)
-        if next(invoices) then CheckSales(ah,invoices,db.mail) end
+        if next(invoices) then CheckSales(ah,invoices,db.mail,mail.at) end
     end
     if db.awaitingSale then
         db.awaitingSale=nil

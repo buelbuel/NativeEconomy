@@ -50,25 +50,14 @@ local function CopyLink(parent)
     return box
 end
 
-local function InventoryTooltip(owner)
-    local view = owner:GetParent()
-    local count, price = view.count, E.Price(view.itemID)
-    GameTooltip:SetOwner(owner, "ANCHOR_TOP")
-    GameTooltip:SetText((E.ItemInfo(view.itemID)))
-    GameTooltip:AddDoubleLine("Inventory quantity", tostring(count or "—"), 1,1,1, unpack(E.colors.inventory))
-    GameTooltip:AddDoubleLine("Price per unit", E.Money(price), 1,1,1, unpack(E.colors.gold))
-    GameTooltip:AddDoubleLine("Inventory value", E.Money(count and price and count*price), 1,1,1, unpack(E.colors.inventory))
-    GameTooltip:Show()
-end
-
 local function UpdateOwned(view)
-    local count = C_Item.GetItemCount(view.itemID, false, false, false)
-    if not E.Number(count) then count = nil end
-    view.count = count
+    local count = E.OwnedQuantity(view.itemID)
+    local price = E.Price(view.itemID)
     view.owned:SetText(count or "—")
     view.owned:SetTextColor(unpack(count and E.colors.inventory or E.colors.missing))
-    E.Value(view.value, count and view.price and count*view.price, E.colors.inventory)
-    if GameTooltip:GetOwner() == view.valueHover then InventoryTooltip(view.valueHover) end
+    E.Value(view.value, count and price and count*price, E.colors.inventory)
+    local owner = GameTooltip:GetOwner()
+    if owner == view.valueHover or owner == view.quantityHover then E.OwnedTooltip(owner) end
 end
 
 local function PriceChart(view)
@@ -89,8 +78,7 @@ local function ShowItem(view, id, entry)
     panel:SetPortraitToAsset(icon)
     panel:SetPortraitTexCoord(0,1,0,1)
     view:Show()
-    view.price = E.Price(id)
-    E.Value(view.latest, view.price, E.colors.gold)
+    E.Value(view.latest, E.Price(id), E.colors.gold)
     E.Value(view.median, E.Median7(id), E.colors.gold)
     UpdateOwned(view)
     PriceChart(view)
@@ -102,7 +90,7 @@ function E.Inspector(panel, days, onPeriod)
     view:SetPoint("TOPRIGHT")
     view:SetSize(560, panel:GetHeight())
     view.ShowItem, view.UpdateOwned = ShowItem, UpdateOwned
-    for i, name in ipairs({"Latest Price", "7d Median", "Owned Quantity", "Inventory Value"}) do
+    for i, name in ipairs({"Latest Price", "7d Median", "Owned Quantity", "Owned Value"}) do
         local x = i%2 == 1 and 20 or 288
         local label = E.Text(view, "GameFontHighlightSmall", x, i <= 2 and -40 or -100, 250)
         label:SetText(name)
@@ -111,17 +99,17 @@ function E.Inspector(panel, days, onPeriod)
     view.latest = E.Text(view, "GameFontHighlightLarge", 20, -56, 250)
     view.median = E.Text(view, "GameFontHighlightLarge", 288, -56, 250)
     view.owned = E.Text(view, "GameFontHighlightSmall", 20, -115, 250)
-    local function Hover(x, show)
+    local function Hover(x)
         local hover = CreateFrame("Frame", nil, view)
         hover:SetPoint("TOPLEFT", x, -96)
         hover:SetSize(250, 36)
         hover:EnableMouse(true)
-        hover:SetScript("OnEnter", show)
+        hover:SetScript("OnEnter", E.OwnedTooltip)
         hover:SetScript("OnLeave", GameTooltip_Hide)
         return hover
     end
-    Hover(20, function(self) E.OwnedTooltip(self, view.itemID, view.count) end)
-    view.valueHover = Hover(288, InventoryTooltip)
+    view.quantityHover = Hover(20)
+    view.valueHover = Hover(288)
     view.value = E.Text(view, "GameFontHighlightSmall", 288, -115, 250)
     view.status = E.Text(view, "GameFontHighlightSmall", 20, 35-panel:GetHeight(), 340)
     view.link = CopyLink(view)
@@ -189,7 +177,7 @@ function ns.inspectorPricesChanged()
     if inspector and inspector:IsVisible() then return ns.inspectorRefresh end
 end
 
-function ns.updateInventory()
+function ns.holdingsChanged(items, auctions)
     if inspector and inspector:IsVisible() then inspector:UpdateOwned() end
-    ns.watchInventoryChanged()
+    ns.watchHoldingsChanged(items, auctions)
 end

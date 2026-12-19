@@ -112,6 +112,21 @@ end
 function E.BankQuantity(bank,id)
     if bank then return (bank.items[id] or 0)+(bank.bound and bank.bound[id] or 0) end
 end
+-- Posting on the Sell tab need not refresh Blizzard's owned list. Coalesce
+-- confirmed posts and skip the read if the client already supplied the IDs.
+local posted,postTimer
+local function ClearPosts()
+    if postTimer then postTimer:Cancel() end
+    posted,postTimer=nil,nil
+end
+local function RefreshPosts()
+    postTimer=nil
+    if auctionOpen and E.Enabled("wealth") and not InCombatLockdown()
+        and C_AuctionHouse.IsThrottledMessageSystemReady() then
+        C_AuctionHouse.QueryOwnedAuctions({})
+    end
+end
+
 local function ScanAuctions()
     if not auctionOpen then return end
     if C_AuctionHouse.HasFullOwnedAuctionResults and not C_AuctionHouse.HasFullOwnedAuctionResults() then return end
@@ -134,10 +149,26 @@ local function ScanAuctions()
                 expires=E.Number(a.timeLeftSeconds) and now+a.timeLeftSeconds or nil}
         else return end
     end
+    if posted then
+        for id in pairs(posted) do
+            if seen[id] then posted[id]=nil end
+        end
+        if not next(posted) then ClearPosts() end
+    end
+    -- A payment for a different listing says nothing about these sales.
+    local verified={}
+    if #sold>0 and db.auctions and db.auctions.sold then
+        for _,a in ipairs(db.auctions.sold) do
+            if a.invoiced and a.auctionID then verified[a.auctionID]=true end
+        end
+    end
+    for _,a in ipairs(sold) do
+        a.invoiced=verified[a.auctionID]
+        if not a.invoiced then db.awaitingSale=true end
+    end
     -- Keep the original active-only rows for valuation and older clients.
     db.auctions={rows=active,sold=sold,at=now}
-    db.ahIncomplete=nil
-    if #sold>0 and (not db.mail or db.mail.pending==0) then db.awaitingSale=true end
+    db.ahIncomplete=posted and true or nil
     valuation.unknown=nil
     valuation.expires=nil
     return true
@@ -149,6 +180,19 @@ end
 
 function E.CacheTime(cache)
     return cache and date("%d.%m %H:%M",cache.at) or "Not visited"
+end
+
+function E.AuctionStatus()
+    local ah,mail=db.auctions,db.mail
+    local refresh=db.ahIncomplete or (ah and (ah.held or ah.uncertain))
+    local status="AH snapshot · "..E.CacheTime(ah)..(refresh and " · Refresh owned auctions" or "")
+    local proceeds
+    if db.mailIncomplete or (mail and mail.expires and mail.expires<=time()) then
+        proceeds="Check inbox"
+    elseif mail then
+        proceeds="Proceeds "..E.Money(mail.pending,true)..(mail.partial and " (partial)" or "")
+    end
+    return status.."\nMailbox · "..E.CacheTime(mail)..(proceeds and " · "..proceeds or "")
 end
 
 local function Value(items,location,missingItems)
@@ -210,22 +254,41 @@ local function AuctionTotals(t,now)
     t.unknown=nil
 end
 
-function E.OwnedTooltip(owner,id,count)
-    local _,bank,auctions=E.Holdings()
-    local stored=E.BankQuantity(bank,id)
+-- Use the same reconciled listings and returns as net worth. The item
+-- inspector counts all owned copies, including bound ones at market price.
+function E.OwnedQuantity(id)
+    local count=C_Item.GetItemCount(id,false,false,false)
+    if not E.Number(count) then count=nil end
+    local stored=E.BankQuantity(db.bank,id)
     local now=time()
     if not valuation.expires or now>=valuation.expires then AuctionTotals(valuation,now) end
     local returned=valuation.returns[id] or 0
-    local listed=auctions and ((valuation.auctions[id] or 0)-returned)
+    local listed=db.auctions and ((valuation.auctions[id] or 0)-returned)
+    local total=(count or stored or listed or returned>0) and ((count or 0)+(stored or 0)+(listed or 0)+returned)
+    return total,count,stored,listed,returned
+end
+
+function E.OwnedTooltip(owner)
+    local id=owner:GetParent().itemID
+    local total,count,stored,listed,returned=E.OwnedQuantity(id)
+    local price=E.Price(id)
+    local bank,auctions=db.bank,db.auctions
     GameTooltip:SetOwner(owner,"ANCHOR_TOP")
     GameTooltip:SetText((E.ItemInfo(id)))
     GameTooltip:AddDoubleLine("Inventory",tostring(count or "—"),1,1,1,unpack(E.colors.inventory))
     GameTooltip:AddDoubleLine("Bank · "..E.CacheTime(bank),tostring(stored or "—"),1,1,1,unpack(E.colors.bank))
     GameTooltip:AddDoubleLine("Auctions · "..E.CacheTime(auctions),tostring(listed or "—"),1,1,1,unpack(E.colors.auctions))
     if returned>0 then GameTooltip:AddDoubleLine("Auction returns",tostring(returned),1,1,1,unpack(E.colors.auctions)) end
-    local total=(count or stored or listed or returned>0) and ((count or 0)+(stored or 0)+(listed or 0)+returned)
     GameTooltip:AddDoubleLine("Known total",tostring(total or "—"))
-    GameTooltip:AddLine("Bank includes bound items. Sold auctions are excluded.",0.7,0.7,0.7,true)
+    GameTooltip:AddDoubleLine("Price per unit",E.Money(price),1,1,1,unpack(E.colors.gold))
+    GameTooltip:AddDoubleLine("Owned value",E.Money(total and price and total*price),1,1,1,unpack(E.colors.inventory))
+    GameTooltip:AddLine("Market estimate includes bound items. Sold items are excluded.",0.7,0.7,0.7,true)
+    if not E.Enabled("wealth") or not count or not bank or not auctions or db.bankIncomplete or db.ahIncomplete
+        or db.mailIncomplete or (db.mail and db.mail.partial) or valuation.mailExpired or valuation.uncertainReturn
+        or valuation.expired>0 or auctions.uncertain
+        or (auctions.held and auctions.held[id]) then
+        GameTooltip:AddLine("Partial holdings · check your bank, auctions and mail.",1,0.7,0.3,true)
+    end
     GameTooltip:Show()
 end
 
@@ -336,7 +399,7 @@ local Queue
 -- Exact one-shot deadlines replace the old periodic wealth sampler.
 local function OnExpiry()
     expiryTimer,expiryAt=nil,nil
-    Queue()
+    Queue("auctions")
 end
 local function ScheduleExpiry(t,now)
     local deadline=t.expires
@@ -351,11 +414,12 @@ end
 local function Flush()
     queued=false
     if not db or not E.Enabled("wealth") or InCombatLockdown() then return end
-    local items=(next(dirtyBags) and ScanBags()) or dirty.items
+    local carried=next(dirtyBags)
+    local items=(carried and ScanBags()) or dirty.items
     if dirty.bank then items=ScanBank() or items end
     local auctions=dirty.auctions
     wipe(dirty)
-    if items or auctions then ns.holdingsChanged(items,auctions) end
+    if carried or items or auctions then ns.holdingsChanged(items,auctions) end
     local now=time()
     local t=Totals(now)
     if not t then return end
@@ -590,14 +654,16 @@ function ns.wealthPricesChanged()
     if window and window:IsVisible() then return Reprice end
 end
 function ns.wealthRefresh()
-    ns.holdingsChanged(true,true)
     if not E.Enabled("wealth") then
+        ClearPosts()
         if db.mail or db.returning then db.mailIncomplete=true;valuation.expires=nil end
+        ns.holdingsChanged(true,true)
         if window then window:Hide() end
         if expiryTimer then expiryTimer:Cancel() end
         expiryTimer,expiryAt=nil,nil
         return
     end
+    dirty.items,dirty.auctions=true,true
     for id=0,lastBag do dirtyBags[id]=true end
     if bankOpen then dirty.bank=true end
     Queue()
@@ -657,11 +723,21 @@ function ns.wealthEvent(name,bag,auctionID)
         end
         bankOpen=false
     elseif name=="AUCTION_HOUSE_SHOW" then auctionOpen=true
-    elseif name=="AUCTION_HOUSE_CLOSED" then auctionOpen=false
+    elseif name=="AUCTION_HOUSE_CLOSED" then
+        auctionOpen=false
+        ClearPosts()
     elseif name=="MAIL_CLOSED" then
         if mailQueued then AuctionChanged() end
         mailOpen,mailQueued=nil,nil
     elseif not E.Enabled("wealth") then return
+    elseif name=="AUCTION_HOUSE_AUCTION_CREATED" and auctionOpen and E.Number(bag) and bag>0 then
+        posted=posted or {}
+        if posted[bag] then return end
+        posted[bag]=true
+        db.ahIncomplete=true
+        AuctionChanged()
+        if postTimer then postTimer:Cancel() end
+        postTimer=C_Timer.NewTimer(1,RefreshPosts)
     elseif name=="OWNED_AUCTIONS_UPDATED" then
         if auctionOpen then
             if not ScanAuctions() then db.ahIncomplete=true end
