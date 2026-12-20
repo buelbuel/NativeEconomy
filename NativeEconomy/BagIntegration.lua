@@ -36,14 +36,10 @@ function ns.initBagButtons()
     -- Blizzard reuses the same search box for separate bags and restores
     -- its own anchors and width on every UpdateSearchBox.
     hooksecurefunc(bag, "UpdateSearchBox", Layout)
-    local function DockContext()
-        if ns.openDock then ns.openDock(3) end
-    end
-    bag:HookScript("OnShow", function() Layout();DockContext() end)
-    bag:HookScript("OnHide", function()
-        if ns.closeDock then ns.closeDock(3) end
-    end)
+    bag:HookScript("OnShow", function() Layout();ns.openDock(3) end)
+    bag:HookScript("OnHide", function() ns.closeDock(3) end)
     bag:HookScript("OnSizeChanged", Layout)
     ns.layoutBagButtons = Layout
     Layout()
+    if bag:IsVisible() then ns.openDock(3) end
 end

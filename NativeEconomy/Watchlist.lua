@@ -1,6 +1,6 @@
 local _, ns = ...
 local E = ns.economy
-local window, tab, selected, timer
+local window, tab, selected, timer, pendingDockOpen
 local sections = {[0]="Dashboard", "Watchlist", "Items", "Auctions", "History", "Search"}
 -- One virtualized list for all item tabs. Widths include cell padding.
 local layouts = {
@@ -27,10 +27,12 @@ local function TimeLeft(at)
     return math.ceil(left/60).."m"
 end
 
-local function SelectItem(entry)
+local function SelectItem(entry,temporary)
     selected = entry
-    selection[tab] = entry.token
-    if tab==1 then NativeEconomyCharacterDB.watchSelection = entry.token end
+    if not temporary then
+        selection[tab] = entry.token
+        if tab==1 then NativeEconomyCharacterDB.watchSelection = entry.token end
+    end
     window.scroll:ForEachFrame(function(row, item)
         row.selected:SetShown(item==entry)
     end)
@@ -121,7 +123,7 @@ local function SetupRow(row, item)
         elseif key=="id" then
             value=tostring(value)
         elseif key=="kind" then
-            value = item.kind
+            value = item.kind or "—"
         elseif key=="amount" then
             value = E.Money(value,true)
         elseif key=="at" then
@@ -179,25 +181,38 @@ local function Sort(items)
 end
 
 local function Populate()
+    CancelFilter()
     if timer then timer:Cancel(); timer=nil end
     window:UnregisterEvent("ITEM_DATA_LOAD_RESULT")
     wipe(pending)
     local items, choice = {}, nil
+    local query=tab~=5 and (queries[tab] or ""):match("^%s*(.-)%s*$") or ""
+    local filterID=E.ItemID(query)
+    local needle=query~="" and not filterID and strlower(query)
     local metadata = tab==4 and {}
     local bags,bank,auctions = E.Holdings()
     local now, earliest = time(), nil
     local function Add(id,token,source)
-        local entry = {id=id,token=token}
+        -- Reject before allocating a row. A long history can contain many
+        -- transactions for the same item, including repeated non-matches.
+        if filterID and id~=filterID then return end
         local known=metadata and metadata[id]
+        if metadata and known==false then return end
+        local name,icon,uncached
         if known then
-            entry.name,entry.icon,entry.uncached=known.name,known.icon,known.uncached
+            name,icon,uncached=known.name,known.icon,known.uncached
         elseif id then
-            entry.name,entry.icon=E.ItemInfo(id,source)
-            if not (source and source.name) and not C_Item.IsItemDataCachedByID(id) then entry.uncached=true end
-            if metadata then metadata[id]=entry end
+            name,icon=E.ItemInfo(id,source)
+            if not (source and source.name) and not C_Item.IsItemDataCachedByID(id) then uncached=true end
         else
-            entry.name,entry.icon=source.name,E.icon
+            name,icon=source.name,E.icon
         end
+        if needle and not known and not strlower(name):find(needle,1,true) then
+            if metadata and id then metadata[id]=false end
+            return
+        end
+        local entry={id=id,token=token,name=name,icon=icon,uncached=uncached}
+        if metadata and id and not known then metadata[id]=entry end
         if sortKey[tab]=="price" then entry.price=E.Price(id) end
         items[#items+1] = entry
         if token==selection[tab] then choice=entry end
@@ -206,13 +221,14 @@ local function Populate()
     if tab==1 then
         for token,fav in pairs(NativeEconomyCharacterDB.favorites) do
             local item = Add(fav.key.itemID,token,fav)
-            item.available,item.availableAt = fav.available,fav.availableAt
+            if item then item.available,item.availableAt = fav.available,fav.availableAt end
         end
         window.note:SetText("Availability from the last Favorites search at the auction house.")
         window.empty:SetText("Open Favorites at the auction house to cache your list.")
     elseif tab==2 then
         local function Holding(id)
             local item = Add(id,id)
+            if not item then return end
             item.bag = bags and (bags[id] or 0)
             item.bank = E.BankQuantity(bank,id) or nil
         end
@@ -233,10 +249,12 @@ local function Populate()
             for index,a in ipairs(rows) do
                 if not a.expires or a.expires>now then
                     local item = Add(a.id,(sold and "s" or "a")..tostring(a.auctionID or a.id)..":"..index)
-                    item.quantity,item.bid,item.buyout = a.quantity,a.bid,a.buyout
-                    item.expires,item.sold,item.amount = a.expires,sold,a.amount
-                    if sold then item.buyout=a.amount
-                    else item.uncertain=auctions.held and auctions.held[a.id] end
+                    if item then
+                        item.quantity,item.bid,item.buyout = a.quantity,a.bid,a.buyout
+                        item.expires,item.sold,item.amount = a.expires,sold,a.amount
+                        if sold then item.buyout=a.amount
+                        else item.uncertain=auctions.held and auctions.held[a.id] end
+                    end
                     if a.expires and (not earliest or a.expires<earliest) then earliest=a.expires end
                 end
             end
@@ -251,7 +269,7 @@ local function Populate()
         for i,a in ipairs(E.transactions) do
             if a.at>=now-90*86400 then
                 local item=Add(a.id,i,a)
-                item.quantity,item.kind,item.amount,item.at=a.quantity,a.kind,a.amount,a.at
+                if item then item.quantity,item.kind,item.amount,item.at=a.quantity,a.kind,a.amount,a.at end
             end
         end
         window.note:SetText("Last 90 days · Date first confirmed · — means unavailable")
@@ -265,31 +283,13 @@ local function Populate()
         window.empty:SetText(searching and "Searching…" or empty and "Enter an item name or ID." or "No known matches. Try an item ID or link.")
     end
     if not E.Enabled("wealth") and tab>=2 and tab<=4 then window.note:SetText("Wealth tracking disabled · Cached data only") end
-    -- Local filters never touch the market index or request auction data.
-    if tab>=1 and tab<=4 then
-        local query=(queries[tab] or ""):match("^%s*(.-)%s*$")
-        if query~="" then
-            local needle=strlower(query)
-            local id=E.ItemID(query)
-            local n=0
-            choice=nil
-            for _,item in ipairs(items) do
-                if (id and item.id==id) or (not id and strlower(item.name):find(needle,1,true)) then
-                    n=n+1
-                    items[n]=item
-                    if item.token==selection[tab] then choice=item end
-                end
-            end
-            for i=#items,n+1,-1 do items[i]=nil end
-            if n==0 then window.empty:SetText("No matching items.") end
-        end
-    end
+    if query~="" and #items==0 then window.empty:SetText("No matching items.") end
     Sort(items)
     selected = choice or items[1]
     window.empty:SetShown(not selected)
     window.scroll:SetDataProvider(CreateDataProvider(items),true)
     if selected then
-        SelectItem(selected)
+        SelectItem(selected,query~="" and not choice)
         window.scroll:ScrollToElementData(selected,ScrollBoxConstants.AlignNearest,0,true)
     else
         window.detail:Hide()
@@ -433,7 +433,6 @@ local function Switch(id)
         return
     end
     ns.dashboard(nil)
-    window.scroll:SetPoint("TOPLEFT",20,-96)
     if tab==5 and submitted~=window.search.box:GetText() then Search() else Populate() end
 end
 
@@ -480,6 +479,7 @@ local function CreateWindow()
         local query=self:GetText()
         queries[tab]=query
         if tab==5 then
+            if searching then searching=nil;results={};Populate() end
             if query=="" then
                 selection[5],searching,submitted=nil,nil,""
                 results={}
@@ -548,7 +548,8 @@ local function CreateWindow()
             Populate()
         end
     end)
-    f:SetScript("OnHide",function()
+    f:HookScript("OnHide",function()
+        pendingDockOpen=nil
         CancelFilter()
         f:UnregisterEvent("ITEM_DATA_LOAD_RESULT")
         searching=nil
@@ -583,6 +584,7 @@ end
 
 function ns.openTab(target,toggle,query)
     if InCombatLockdown() then return end
+    pendingDockOpen=nil
     if toggle and window and window:IsShown() and target==tab then window:Hide();return end
     if not window then window=CreateWindow() end
     if query~=nil and target~=0 then queries[target]=tostring(query) end
@@ -590,9 +592,17 @@ function ns.openTab(target,toggle,query)
     window:Raise()
     SelectTab(target+1)
 end
-local pendingDockOpen
+local function LastTab()
+    local state=NativeEconomyCharacterDB.ui
+    local last=tab or (state and state.lastTab)
+    return type(last)=="number" and sections[last] and last or 0
+end
+function ns.closeDock(mode)
+    if pendingDockOpen==mode then pendingDockOpen=nil end
+    if E.DockMode()==mode and window then window:Hide() end
+end
 function ns.openDock(mode)
-    if E.DockMode()~=mode then return end
+    if E.DockMode()~=mode or pendingDockOpen==mode then return end
     pendingDockOpen=mode
     C_Timer.After(0,function()
         if pendingDockOpen~=mode then return end
@@ -601,18 +611,16 @@ function ns.openDock(mode)
         local anchor=E.DockTarget()
         if E.DockMode()~=mode or not anchor or not anchor:IsVisible() then return end
         if window and window:IsShown() then ns.refreshDock();return end
-        local state=NativeEconomyCharacterDB.ui
-        local last=tab or (state and state.lastTab)
-        ns.openTab(type(last)=="number" and sections[last] and last or 0)
+        ns.openTab(LastTab())
     end)
 end
 function ns.resumeDockOpen()
-    if pendingDockOpen then ns.openDock(pendingDockOpen) end
+    local mode=pendingDockOpen
+    pendingDockOpen=nil
+    if mode then ns.openDock(mode) end
 end
 function ns.toggleBagEconomy()
-    local state=NativeEconomyCharacterDB.ui
-    local last=tab or (state and state.lastTab)
-    ns.openTab(type(last)=="number" and sections[last] and last or 0,true)
+    ns.openTab(LastTab(),true)
 end
 
 function ns.inspectorRefresh(days)
