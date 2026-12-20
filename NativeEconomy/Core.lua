@@ -174,9 +174,6 @@ local function InstallTooltips()
     TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item,AddPrices)
 end
 
--- Appearance is applied at login; only NativeEconomy's own controls are skinned.
-local modern
-function E.Modern() return modern==true end
 function E.DockMode()
     local mode=NativeEconomyDB and NativeEconomyDB.dock
     return (mode==1 or mode==3) and mode or 2
@@ -186,60 +183,6 @@ function E.DockTarget()
     if mode==2 then return AuctionHouseFrame end
     if mode==3 then return ContainerFrameCombinedBags end
 end
-function E.SkinButton(b)
-    if not modern then return end
-    for _,r in ipairs({b:GetRegions()}) do
-        if r:IsObjectType("Texture") then r:SetAlpha(0) end
-    end
-    local bg=b:CreateTexture(nil,"BACKGROUND")
-    bg:SetAllPoints()
-    local hover=b:CreateTexture(nil,"HIGHLIGHT")
-    hover:SetAllPoints()
-    hover:SetColorTexture(1,1,1,0.075)
-    b.flatBackground=bg
-    b:SetNormalFontObject(GameFontHighlightSmall)
-    b:SetDisabledFontObject(GameFontDisableSmall)
-    local function Enabled(self)
-        local v=self:IsEnabled() and 0.14 or 0.09
-        bg:SetColorTexture(v,v+0.01,v+0.02,1)
-    end
-    b:HookScript("OnEnable",Enabled)
-    b:HookScript("OnDisable",Enabled)
-    Enabled(b)
-end
-local function ModernPanel(f)
-    if not modern then return end
-    f.NineSlice:Hide()
-    f.Bg:Hide()
-    f.PortraitContainer:Hide()
-    f:SetTitleOffsets(12,-30)
-    f:SetTitleColor(CreateColor(0.85,0.87,0.89,1))
-    local bg=f:CreateTexture(nil,"BACKGROUND")
-    bg:SetAllPoints()
-    bg:SetColorTexture(0.065,0.07,0.08,0.99)
-    local header=f:CreateTexture(nil,"ARTWORK")
-    header:SetPoint("TOPLEFT",1,-1)
-    header:SetPoint("TOPRIGHT",-1,-1)
-    header:SetHeight(22)
-    header:SetColorTexture(0.11,0.12,0.13,1)
-    for _,edge in ipairs({"TOP","BOTTOM","LEFT","RIGHT"}) do
-        local line=f:CreateTexture(nil,"BORDER")
-        if edge=="TOP" or edge=="BOTTOM" then
-            line:SetPoint(edge.."LEFT");line:SetPoint(edge.."RIGHT");line:SetHeight(1)
-        else
-            line:SetPoint("TOP"..edge);line:SetPoint("BOTTOM"..edge);line:SetWidth(1)
-        end
-        line:SetColorTexture(0.23,0.25,0.27,1)
-    end
-    local close=f.CloseButton
-    E.SkinButton(close)
-    close:ClearAllPoints()
-    close:SetPoint("TOPRIGHT",-3,-3)
-    close:SetSize(18,18)
-    local x=close:CreateFontString(nil,"OVERLAY","GameFontHighlight")
-    x:SetPoint("CENTER");x:SetText("×")
-end
-
 function E.Panel()
     local name="NativeEconomyFrame"
     local f=CreateFrame("Frame",name,UIParent,"PortraitFrameFlatTemplate")
@@ -261,7 +204,6 @@ function E.Panel()
         f:SetBackgroundColor(CreateColor(r,g,b,0.97))
     end
     f:SetTitle("NativeEconomy")
-    ModernPanel(f)
     f.CloseButton:SetScript("OnClick",function() f:Hide() end)
     f:SetFrameStrata("FULLSCREEN_DIALOG")
     f:SetToplevel(true)
@@ -285,7 +227,6 @@ function E.Button(parent,label,x,y,width,click,point)
     b:SetPoint(point or "TOPLEFT",x,y)
     b:SetText(label)
     b:SetScript("OnClick",click)
-    E.SkinButton(b)
     return b
 end
 local function UIState()
@@ -469,7 +410,7 @@ function E.Toggle()
 end
 function NativeEconomy_Toggle() E.Toggle() end
 function ns.initEconomy()
-    modern=NativeEconomyDB and NativeEconomyDB.theme==2
+    NativeEconomyDB.theme=nil
     if type(NativeEconomyCharacterDB)~="table" then NativeEconomyCharacterDB={} end
     if type(NativeEconomyCharacterDB.options)~="table" then NativeEconomyCharacterDB.options={} end
     E.icon=C_AddOns.GetAddOnMetadata("NativeEconomy","IconTexture")

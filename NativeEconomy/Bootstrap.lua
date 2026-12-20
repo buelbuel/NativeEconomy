@@ -263,7 +263,7 @@ listener:SetScript("OnEvent", function(self, event, arg, second, auctionID)
         if ns.refreshDock then ns.refreshDock(true) end
     elseif event == "PLAYER_REGEN_ENABLED" then
         if ns.resumeDockOpen then ns.resumeDockOpen() end
-        ns.layoutBagButtons()
+        if ns.layoutBagButtons then ns.layoutBagButtons() end
         if ns.refreshDock then ns.refreshDock() end
         ns.wealthEvent(event)
         ns.craftingEvent(event)

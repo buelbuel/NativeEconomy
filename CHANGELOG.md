@@ -16,7 +16,7 @@
 
 - Simplified the dashboard into a clean text-first asset breakdown without tinted panels or a stacked bar.
 - Optional magnetic docking to the Auction House or Combined Backpack, with matching window height and movable positioning.
-- Native AH-style tabs, plus an optional minimal Modern appearance.
+- Native auction house tabs.
 - Replaced five backpack shortcuts with one coin button that opens the last-used tab.
 
 The addon data model and companion are unchanged.
