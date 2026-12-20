@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-beta.4 — 2026-12-20
+
+- Corrected overlapping native tab artwork using Blizzard's standard tab spacing.
+- Docked windows are locked and close automatically with their selected Auction House or Combined Backpack.
+- Floating mode remains independently movable.
+
 ## 0.1.0-beta.3 — 2026-12-20
 
 - Added consistent search fields to Watchlist, Items, Auctions and History.

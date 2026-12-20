@@ -466,7 +466,7 @@ local function CreateWindow()
         b:SetText(sections[i-1])
         PanelTemplates_TabResize(b,0,nil,f.minTabWidth)
         if i==1 then b:SetPoint("BOTTOMLEFT",f,"BOTTOMLEFT",20,-28)
-        else b:SetPoint("LEFT",f.Tabs[i-1],"RIGHT",E.Modern() and 2 or -15,0) end
+        else b:SetPoint("TOPLEFT",f.Tabs[i-1],"TOPRIGHT",E.Modern() and 2 or 3,0) end
         if E.Modern() then
             E.SkinButton(b)
             b.activeLine=b:CreateTexture(nil,"ARTWORK")
@@ -606,6 +606,11 @@ end
 function ns.openTab(target,toggle,query)
     if InCombatLockdown() then return end
     if toggle and window and window:IsShown() and target==tab then window:Hide();return end
+    local anchor=E.DockTarget()
+    if E.DockMode()~=1 and (not anchor or not anchor:IsVisible()) then
+        print("NativeEconomy | Open "..(E.DockMode()==2 and "the Auction House" or "the Combined Backpack").." or select Floating in Settings.")
+        return
+    end
     if not window then window=CreateWindow() end
     if query~=nil and target~=0 then queries[target]=tostring(query) end
     window:Show()

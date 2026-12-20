@@ -181,6 +181,11 @@ function E.DockMode()
     local mode=NativeEconomyDB and NativeEconomyDB.dock
     return (mode==1 or mode==3) and mode or 2
 end
+function E.DockTarget()
+    local mode=E.DockMode()
+    if mode==2 then return AuctionHouseFrame end
+    if mode==3 then return ContainerFrameCombinedBags end
+end
 function E.SkinButton(b)
     if not modern then return end
     for _,r in ipairs({b:GetRegions()}) do
@@ -242,10 +247,9 @@ function E.Panel()
     f:SetScale(math.min(1,(UIParent:GetWidth()-20)/1080,(UIParent:GetHeight()-30)/520))
     f:SetPoint("CENTER")
     f:SetClampedToScreen(true)
-    f:SetMovable(true)
+    f:SetMovable(E.DockMode()==1)
     f:EnableMouse(true)
     f:RegisterForDrag("LeftButton")
-    f:SetScript("OnDragStart",f.StartMoving)
     E.Position(f)
     f:SetBorder("HeldBagLayout")
     f:SetPortraitTextureSizeAndOffset(36,-4,1)
@@ -293,7 +297,7 @@ end
 -- Store the floating center in UIParent units. Docking never moves the
 -- target frame and does not change the persisted floating position.
 function E.Position(f)
-    local detached,dragging,docked,queued,resetPending
+    local dragging,docked,queued
     local hooked={}
     local function Resize(scale,height)
         if f:GetScale()==scale and math.abs(f:GetHeight()-height)<0.01 then return end
@@ -314,7 +318,7 @@ function E.Position(f)
     end
     local function Geometry()
         local mode=E.DockMode()
-        local target=mode==2 and AuctionHouseFrame or mode==3 and ContainerFrameCombinedBags
+        local target=E.DockTarget()
         if not target or not target:IsVisible() then return end
         local factor=target:GetEffectiveScale()/UIParent:GetEffectiveScale()
         local left,right,top,bottom=target:GetLeft(),target:GetRight(),target:GetTop(),target:GetBottom()
@@ -342,33 +346,51 @@ function E.Position(f)
         else f:SetPoint("TOPRIGHT",target,"TOPLEFT",-8/scale,lift/scale) end
         docked=target
     end
-    local function Refresh(reset)
-        if not f:IsVisible() or dragging or InCombatLockdown() then return end
-        if reset then detached=nil end
-        if detached and E.DockMode()~=1 then return end
+    local function Refresh()
+        if InCombatLockdown() or dragging then return end
+        local floating=E.DockMode()==1
+        f:SetMovable(floating)
+        if not f:IsVisible() then return end
+        if floating then
+            if docked then Float() end
+            return
+        end
+        local anchor=E.DockTarget()
+        if not anchor or not anchor:IsVisible() then
+            f:Hide()
+            return
+        end
+        if not hooked[anchor] then
+            hooked[anchor]=true
+            anchor:HookScript("OnSizeChanged",function() ns.refreshDock() end)
+            anchor:HookScript("OnHide",function(self)
+                if E.DockTarget()==self then f:Hide() end
+            end)
+        end
         local target,side,scale,height,lift=Geometry()
         if target then
-            if not hooked[target] then
-                hooked[target]=true
-                target:HookScript("OnSizeChanged",function() ns.refreshDock() end)
-            end
             Dock(target,side,scale,height,lift)
-        elseif docked or reset then Float() end
+        else
+            -- A small screen can lack adjacent space. Stay locked and
+            -- close with the selected target even in this fallback.
+            Float()
+            docked=anchor
+        end
     end
-    function ns.refreshDock(reset)
-        resetPending=resetPending or reset
+    function ns.closeDock(mode)
+        if E.DockMode()==mode then f:Hide() end
+    end
+    function ns.refreshDock()
         if queued then return end
         queued=true
         C_Timer.After(0,function()
             queued=false
-            local r=resetPending
-            resetPending=nil
-            Refresh(r)
+            Refresh()
         end)
     end
     Float()
     f:SetScript("OnDragStart",function(self)
-        if InCombatLockdown() then return end
+        if E.DockMode()~=1 or InCombatLockdown() then return end
         dragging=true
         self:StartMoving()
     end)
@@ -378,22 +400,15 @@ function E.Position(f)
         dragging=nil
         local factor=self:GetEffectiveScale()/UIParent:GetEffectiveScale()
         local x,y=self:GetCenter()
-        local target,side,scale,height,lift,left,right,top=Geometry()
-        local edge=side=="right" and self:GetLeft() or self:GetRight()
-        local currentTop=self:GetTop()
-        if target and edge and currentTop and not InCombatLockdown()
-            and math.abs(edge*factor-(side=="right" and right+8 or left-8))<=28
-            and math.abs(currentTop*factor-top-lift)<=40 then
-            detached=nil
-            Dock(target,side,scale,height,lift)
-        elseif x and y then
-            detached=true
-            local pos={x=x*factor-UIParent:GetWidth()/2,y=y*factor-UIParent:GetHeight()/2}
-            UIState().main=pos
-            Float(pos)
+        if x and y and E.DockMode()==1 then
+            UIState().main={x=x*factor-UIParent:GetWidth()/2,y=y*factor-UIParent:GetHeight()/2}
         end
+        if E.DockMode()~=1 then ns.refreshDock() end
     end)
-    f:HookScript("OnShow",function() ns.refreshDock(true) end)
+    f:HookScript("OnHide",function(self)
+        if dragging then self:StopMovingOrSizing();dragging=nil end
+    end)
+    f:HookScript("OnShow",function() ns.refreshDock() end)
 end
 function E.PriceStatus()
     local _,at,source=E.Latest()

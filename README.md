@@ -1,6 +1,6 @@
 # NativeEconomy
 
-**0.1.0-beta.3 · WoW Forever 1.60.1 · masHugac**
+**0.1.0-beta.4 · WoW Forever 1.60.1 · masHugac**
 
 NativeEconomy tracks gold, inventory value and auction prices. It adds a watchlist, item charts, tooltip prices and recipe estimates to Blizzard’s interface. It runs on its own with no other addon or external library required.
 
@@ -20,7 +20,7 @@ NativeEconomy tracks gold, inventory value and auction prices. It adds a watchli
 | `/ne search` or `/ne <item ID, link or name>` | Open Search or look up an item directly. |
 | `/ne status` | Show the market, snapshot, owned counts, rejected rows, mailbox state and last-click diagnostics. |
 
-Dashboard, Watchlist, Items, Auctions, History and Search share one window. Dashboard uses the full width for the wealth chart and shows a text-first asset breakdown; shares remain available on hover. In native addon settings, **Window docking** chooses Floating, Auction House (default) or Combined Backpack. The window matches the target's body height when enough screen space is available, preferring the AH's right side or the backpack's left side. Drag away to detach, or drag close to the matching edge to snap back. Reopening the window or target restores docking. The floating position is remembered per character. **Appearance** chooses Native or Modern (a minimal flat dark style); apply the appearance with /reload.
+Dashboard, Watchlist, Items, Auctions, History and Search share one window. Dashboard uses the full width for the wealth chart and shows a text-first asset breakdown; shares remain available on hover. In native addon settings, **Window docking** chooses Floating, Auction House (default) or Combined Backpack. The window matches the target's body height when enough screen space is available, preferring the AH's right side or the backpack's left side. Docked windows are locked, require the selected target to be open, and close with it. If there is not enough room beside the target, the window uses a locked fallback position. Choose Floating for independent access and movement. The floating position is remembered per character. **Appearance** chooses Native or Modern (a minimal flat dark style); apply the appearance with /reload.
 
 **List filters.** Watchlist, Items, Auctions and History each have a search field. Filter the current list by item name, ID or item link; clear the field to restore all rows. Filters are remembered per tab for the current session. No additional auction queries are sent.
 

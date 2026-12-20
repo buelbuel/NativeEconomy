@@ -45,7 +45,9 @@ function ns.initBagButtons()
         if E.DockMode()==3 and ns.refreshDock then ns.refreshDock(true) end
     end
     bag:HookScript("OnShow", function() Layout();DockContext() end)
-    bag:HookScript("OnHide", DockContext)
+    bag:HookScript("OnHide", function()
+        if ns.closeDock then ns.closeDock(3) end
+    end)
     bag:HookScript("OnSizeChanged", Layout)
     ns.layoutBagButtons = Layout
     Layout()

@@ -30,7 +30,7 @@ function ns.registerSettings()
     end
     Choice("dock","Window docking",2,{"Floating","Auction House","Combined Backpack"},E.DockMode,
         function() if ns.refreshDock then ns.refreshDock(true) end end,
-        "Align to the selected window and match its height when there is enough room. Drag away to detach until reopened.")
+        "Docking locks the window and closes it with the selected window. Choose Floating for independent access and movement.")
     Choice("theme","Appearance",1,{"Native","Modern"},function() return store.theme==2 and 2 or 1 end,nil,
         "Modern uses a flat dark style for NativeEconomy's own window. Changes apply after /reload.")
     for _, option in ipairs({{"tooltip","AH prices in item tooltips"},{"wealth","Track wealth and gold"},{"crafting","Show recipe list profit"}}) do

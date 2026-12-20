@@ -256,7 +256,9 @@ listener:SetScript("OnEvent", function(self, event, arg, second, auctionID)
         ns.wealthEvent(event)
         ns.scanEvent(event)
         ns.favoriteEvent(event)
-        if E.DockMode()==2 and ns.refreshDock then ns.refreshDock(true) end
+        if event=="AUCTION_HOUSE_CLOSED" then
+            if ns.closeDock then ns.closeDock(2) end
+        elseif E.DockMode()==2 and ns.refreshDock then ns.refreshDock() end
     elseif event == "DISPLAY_SIZE_CHANGED" or event == "UI_SCALE_CHANGED" then
         if ns.refreshDock then ns.refreshDock(true) end
     elseif event == "PLAYER_REGEN_ENABLED" then
