@@ -231,6 +231,7 @@ listener:SetScript("OnEvent", function(self, event, arg, second, auctionID)
         ns.initFavorites()
         ns.initPurchases()
         ns.initBagButtons()
+        if not ns.layoutBagButtons then self:RegisterEvent("ADDON_LOADED") end
         for _, name in ipairs({
             "GLOBAL_MOUSE_DOWN", "TRADE_SKILL_SHOW", "TRADE_SKILL_CLOSE",
             "PLAYER_MONEY", "BAG_UPDATE", "BAG_UPDATE_DELAYED", "BANKFRAME_OPENED", "BANKFRAME_CLOSED",
@@ -248,6 +249,9 @@ listener:SetScript("OnEvent", function(self, event, arg, second, auctionID)
             "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED", "DISPLAY_SIZE_CHANGED", "UI_SCALE_CHANGED",
         }) do self:RegisterEvent(name) end
         ns.registerSettings()
+    elseif event == "ADDON_LOADED" then
+        ns.initBagButtons()
+        if ns.layoutBagButtons then self:UnregisterEvent(event) end
     elseif event == "GLOBAL_MOUSE_DOWN" then
         if Plain(arg) then OnMouseDown(arg) end
     elseif event == "TRADE_SKILL_SHOW" or event == "TRADE_SKILL_CLOSE" then
