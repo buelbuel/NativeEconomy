@@ -1,23 +1,35 @@
 # NativeEconomy
 
-Market prices, wealth and auction tracking for World of Warcraft: Forever.
+Market prices, wealth and auction tracking for World of Warcraft: Forever. Part of [NativeSuite](https://github.com/buelbuel/NativeSuite). Works independently.
 
 ## Features
 
-- Gold and inventory valuation, wealth history and transaction tracking.
-- Market price charts, item tooltips and watchlist.
-- Auction and mailbox reconciliation.
-- Crafting profit estimates.
-- Optional docking to the Auction House or combined backpack.
+- **Dashboard** tracks gold, unbound inventory, character bank, auctions and wealth history. Hover a balance or the estimate status for details.
+- **Watchlist** mirrors Blizzard’s Favorites. **Items** shows unbound bags and the last verified bank snapshot, including bound bank items. Only unbound items contribute to net worth.
+- **Auctions** shows active listings and incoming sales. **History** records up to 90 days of confirmed sales, purchases, cancellations and expirations. Pending proceeds and uncollected auction items count once when verified.
+- **Search** accepts names, IDs and item links. Select an item to see current pricing, owned quantity and value, daily lows and medians. Dashed chart lines mark medians. Faint connections bridge gaps without inventing observations.
+- Item tooltips show unit and stack prices. Recipe estimates use required materials, minimum output and a 5% auction commission. Deposits and optional materials are excluded.
 
-## Installation
+## Installation and controls
 
-Download from [Releases](https://github.com/buelbuel/NativeEconomy/releases) and extract `NativeEconomy` into `Interface/AddOns`.
+Download the addon ZIP from [GitHub Releases](https://github.com/buelbuel/NativeEconomy/releases) or CurseForge. Extract `NativeEconomy` into `Interface/AddOns`. Check for `Interface/AddOns/NativeEconomy/NativeEconomy.toc`.
 
-Open with `/ne` or the backpack coin button. Alt-right-click a supported item to open its chart. Configure under Settings → AddOns → NativeEconomy. Use Scan AH for local market prices. Visit the bank, owned auctions and mailbox to refresh holdings. Estimates can be incomplete.
+Open Dashboard with `/ne` or the addon compartment. The Combined Backpack coin toggles the last tab. Alt + right-click a supported item outside combat to open its chart. Use `/ne 2447` or `/ne search` if Blizzard reserves the click. Name matches depend on the local item cache.
+
+Under **Settings → AddOns → NativeEconomy**, choose the chart period and docking or toggle tracking, tooltip prices and recipe estimates. Docked windows open and close with the Auction House or Combined Backpack. You can still open NativeEconomy manually when the parent is closed. Floating mode remembers its position per character.
+
+## Pricing and troubleshooting
+
+At a faction capital auction house, choose **Scan AH** and leave it open until the scan finishes. Scans have a 15-minute cooldown. A local scan wins a timestamp tie. Prices are minimum unit buyouts for the selected market. Variants can share a base price. A dash means information is unavailable.
+
+Visit the character bank, Blizzard’s Auctions tab and the full inbox to refresh holdings. Incomplete data can leave estimates partial. Sold items are excluded from owned quantity. Ordinary mail, equipment, unpriced items and account or guild banks are excluded from net worth. Use `/ne status` to check the market, snapshot age and rejected auction results.
 
 ## Optional companion
 
-The Windows companion imports market history and prices from [Umbral Market](https://umbralmarket.com/forever). It is not required to use the addon. Companion distribution is paused following a Microsoft Defender detection. Do not use the affected executable. See [companion documentation](tools/companion/README.md).
+The optional Windows x64 companion imports prices and history from [Umbral Market](https://umbralmarket.com/forever). Provider quotes expire 60 minutes after observation, even after a fresh download. Older history remains chartable. The addon falls back to the last complete local scan when available.
 
-Part of [NativeSuite](https://github.com/buelbuel/NativeSuite).
+Companion distribution is paused following a Microsoft Defender detection. Leave the affected executable removed. Use only separately approved downloads from [GitHub Releases](https://github.com/buelbuel/NativeEconomy/releases) when available. See [companion documentation](tools/companion/README.md).
+
+[Changelog](CHANGELOG.md) · [CurseForge description](curseforge/description.md)
+
+Extracted from [NativeUI Economy at f3bc143](https://github.com/buelbuel/NativeUI/tree/f3bc1438c698383b6d1fcb66a77dd6b745d56e62/NativeUI_PriceHistory). The original project provided no separate license for this code. No new license is granted here.

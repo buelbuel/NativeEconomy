@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.0
+
+- The six tabs share one native WoW window. Dock to the Auction House or Combined Backpack to open and close automatically with it, or move the window freely. Open it manually even when the docking target is closed.
+- Filter large transaction histories faster and return to your original selection after clearing a filter.
+- Umbral quotes switch to a local scan or become unavailable at 60 minutes, even if an update runs late. Historical prices remain on charts.
+- Incomplete inventory and bank transfers are marked partial. Unpriced holdings display a dash instead of a misleading zero. Partial auction results retain the last complete balance.
+- The addon ZIP is standalone. Optional companion downloads and checksums are separate on [GitHub Releases](https://github.com/buelbuel/NativeEconomy/releases).
+
 ## 0.1.0-beta.4 — 2026-12-20
 
 - Corrected overlapping native tab artwork using Blizzard's standard tab spacing.
@@ -16,7 +24,7 @@
 
 - Simplified the dashboard into a clean text-first asset breakdown without tinted panels or a stacked bar.
 - Optional magnetic docking to the Auction House or Combined Backpack, with matching window height and movable positioning.
-- Native AH-style tabs, plus an optional minimal Modern appearance.
+- Native auction house tabs.
 - Replaced five backpack shortcuts with one coin button that opens the last-used tab.
 
 The addon data model and companion are unchanged.
@@ -113,4 +121,4 @@ First CurseForge release.
 
 The addon is standalone. The optional Windows companion provides additional market prices and history from [Umbral Market](https://umbralmarket.com/forever).
 
-[Optional companion on GitHub](https://github.com/buelbuel/NativeEconomy)
+[Optional companion on GitHub Releases](https://github.com/buelbuel/NativeEconomy/releases)

@@ -23,10 +23,13 @@ function E.PruneTransactions(now)
     local kept=0
     wipe(sales)
     wipe(purchases)
-    for _,a in ipairs(log) do
-        if E.Table(a) and E.Number(a.at) and a.at>=now-90*86400 then
+    local type,cutoff=type,now-90*86400
+    for i=1,#log do
+        local a=log[i]
+        if type(a)=="table" and type(a.at)=="number" and a.at>=cutoff
+            and ((type(a.id)=="number" and a.id>0) or (a.id==nil and type(a.name)=="string")) then
             kept=kept+1
-            log[kept]=a
+            if i~=kept then log[kept]=a end
             if a.current then Track(a) end
         end
     end
@@ -78,7 +81,8 @@ function E.AcceptSales(rows,now,mail)
             if b.id==a.id and (not b.quantity or not a.quantity or b.quantity==a.quantity)
                 and (not b.amount or not a.amount or b.amount==a.amount) then
                 local sameTime=not b.expires or not a.expires or math.abs(b.expires-a.expires)<=5
-                if sameTime and b.quantity==a.quantity and b.amount==a.amount then choice=i;break end
+                local settled=b.paid and a.auctionID and a.expires and a.expires<=now
+                if (sameTime or settled) and b.quantity==a.quantity and b.amount==a.amount then choice=i;break end
                 if not exact and (sameTime or (a.auctionID and not b.paid and not b.current)) then choice=i end
             end
         end

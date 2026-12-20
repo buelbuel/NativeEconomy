@@ -3,12 +3,41 @@ package main
 import (
 	"bytes"
 	"errors"
+	"io"
 	"log"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 )
+
+// Limit reads before allocating. Cache files can be interrupted or replaced
+// independently of the companion, including by an addon updater.
+func readLocal(path string) ([]byte, error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() || info.Size() > limit {
+		return nil, errors.New("invalid or oversized local file: " + path)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	b := make([]byte, info.Size())
+	if _, err = io.ReadFull(f, b); err != nil {
+		return nil, err
+	}
+	var extra [1]byte
+	if n, e := f.Read(extra[:]); n != 0 || e != io.EOF {
+		return nil, errors.New("local file changed during read: " + path)
+	}
+	return b, nil
+}
+
+var invalidDownload = errors.New("invalid cached download")
 
 func expectedMarket(c config) string {
 	return strings.ToUpper(c.region) + " / " + c.ruleset + " / " + c.faction
@@ -42,11 +71,11 @@ func prepareCache(c *config) error {
 func ensureProjection(c config) (int64, error) {
 	_, backup := syncFiles(c)
 	target := filepath.Join(c.addon, "Data.lua")
-	current, err := os.ReadFile(target)
+	current, err := readLocal(target)
 	if err != nil && !os.IsNotExist(err) {
 		return 0, err
 	}
-	cached, err := os.ReadFile(backup)
+	cached, err := readLocal(backup)
 	if err != nil && !os.IsNotExist(err) {
 		return 0, err
 	}
@@ -62,7 +91,7 @@ func ensureProjection(c config) (int64, error) {
 		return 0, nil
 	}
 	if cacheErr != nil || market != want {
-		return 0, errors.New("invalid cached download")
+		return 0, invalidDownload
 	}
 	if err := atomicWrite(target, clean); err != nil {
 		return stamp, err
@@ -74,7 +103,7 @@ func ensureProjection(c config) (int64, error) {
 // A double-click retains the installed market. After an addon update the
 // newest verified cache supplies the default if the projection is missing.
 func useCachedMarket(c *config) error {
-	data, err := os.ReadFile(filepath.Join(c.addon, "Data.lua"))
+	data, err := readLocal(filepath.Join(c.addon, "Data.lua"))
 	if err != nil && !os.IsNotExist(err) {
 		return err
 	}
@@ -92,7 +121,7 @@ func useCachedMarket(c *config) error {
 		if m == nil {
 			continue
 		}
-		b, err := os.ReadFile(filepath.Join(c.cacheDir, f.Name()))
+		b, err := readLocal(filepath.Join(c.cacheDir, f.Name()))
 		if err != nil {
 			return err
 		}

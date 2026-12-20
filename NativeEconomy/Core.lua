@@ -6,7 +6,7 @@ E.colors = {
     bank={0.87,0.38,0.95}, auctions={0.50,0.90,0.25}, missing={0.62,0.62,0.62},
 }
 local function plain(v) return not (issecretvalue and issecretvalue(v)) end
-function E.Number(v) return plain(v) and type(v)=="number" and v>=0 end
+function E.Number(v) return plain(v) and type(v)=="number" and v>=0 and v<math.huge end
 function E.Table(v) return plain(v) and type(v)=="table" and not issecrettable(v) end
 function E.Money(v, compact)
     if not E.Number(v) then return "—" end
@@ -190,6 +190,7 @@ function E.Panel()
     f:SetScale(math.min(1,(UIParent:GetWidth()-20)/1080,(UIParent:GetHeight()-30)/520))
     f:SetPoint("CENTER")
     f:SetClampedToScreen(true)
+    f:SetClampRectInsets(-4,4,4,-32)
     f:SetMovable(E.DockMode()==1)
     f:EnableMouse(true)
     f:RegisterForDrag("LeftButton")
@@ -247,24 +248,22 @@ function E.Position(f)
         f:SetHeight(height)
         if f.geometryChanged then f.geometryChanged() end
     end
-    local function Float(pos)
+    local function Float()
         docked=nil
         local scale=math.min(1,(UIParent:GetWidth()-20)/1080,(UIParent:GetHeight()-40)/520)
         if scale<=0 then return end
         Resize(scale,480)
-        pos=pos or UIState().main
+        local pos=UIState().main
         local x=type(pos)=="table" and type(pos.x)=="number" and pos.x or 0
         local y=type(pos)=="table" and type(pos.y)=="number" and pos.y or 0
         f:ClearAllPoints()
         f:SetPoint("CENTER",UIParent,"CENTER",x/scale,y/scale)
     end
-    local function Geometry()
-        local mode=E.DockMode()
-        local target=E.DockTarget()
+    local function Geometry(target,mode)
         if not target then return end
         local factor=target:GetEffectiveScale()/UIParent:GetEffectiveScale()
         local left,right,top,bottom=target:GetLeft(),target:GetRight(),target:GetTop(),target:GetBottom()
-        if not (left and right and top and bottom and factor>0) then return end
+        if hasanysecretvalues(left,right,top,bottom,factor) or not (left and right and top and bottom and factor>0) then return end
         left,right,top,bottom=left*factor,right*factor,top*factor,bottom*factor
         local width,height=UIParent:GetWidth(),top-bottom
         local function Fit(side)
@@ -279,60 +278,50 @@ function E.Position(f)
         local scale,lift=Fit(side)
         if not scale then side=side=="right" and "left" or "right";scale,lift=Fit(side) end
         if not scale then return end
-        return target,side,scale,height/scale,lift,left,right,top
-    end
-    local function Dock(target,side,scale,height,lift)
-        Resize(scale,height)
-        f:ClearAllPoints()
-        if side=="right" then f:SetPoint("TOPLEFT",target,"TOPRIGHT",8/scale,lift/scale)
-        else f:SetPoint("TOPRIGHT",target,"TOPLEFT",-8/scale,lift/scale) end
-        docked=target
+        return {side=side,scale=scale,height=height/scale,lift=lift,left=left,right=right,top=top}
     end
     local function Refresh(reset)
-        if InCombatLockdown() or dragging then return end
-        local floating=E.DockMode()==1
-        f:SetMovable(floating)
-        if not f:IsVisible() then return end
-        if floating then
+        if InCombatLockdown() or dragging or not f:IsVisible() then return end
+        local mode=E.DockMode()
+        f:SetMovable(mode==1)
+        if mode==1 then
             if docked or reset then Float() end
             return
         end
-        local anchor=E.DockTarget()
-        if anchor and not hooked[anchor] then
-            hooked[anchor]=true
-            anchor:HookScript("OnSizeChanged",function() ns.refreshDock() end)
-            anchor:HookScript("OnHide",function(self)
-                if E.DockTarget()==self then f:Hide() end
+        local target=E.DockTarget()
+        if target and not hooked[target] then
+            hooked[target]=true
+            if mode==2 then
+                target:HookScript("OnHide",function() ns.closeDock(2) end)
+                target:HookScript("OnShow",function() ns.openDock(2) end)
+            end
+            target:HookScript("OnSizeChanged",function(self)
+                if f:IsVisible() and E.DockTarget()==self then ns.refreshDock() end
             end)
         end
-        local mode=E.DockMode()
-        local target,side,scale,height,lift,left,right,top=Geometry()
-        if target then
-            lastGeometry[mode]={side=side,scale=scale,height=height,lift=lift,left=left,right=right,top=top}
-        end
-        if target and target:IsVisible() then
-            Dock(target,side,scale,height,lift)
-        elseif lastGeometry[mode] then
-            local g=lastGeometry[mode]
+        local visible=target and target:IsVisible()
+        local g=Geometry(target,mode)
+        if g then lastGeometry[mode]=g
+        elseif not visible then g=lastGeometry[mode] end
+        if not g then
+            Float()
+        else
             Resize(g.scale,g.height)
             f:ClearAllPoints()
-            if g.side=="right" then
-                f:SetPoint("TOPLEFT",UIParent,"BOTTOMLEFT",(g.right+8)/g.scale,(g.top+g.lift)/g.scale)
+            local right=g.side=="right"
+            local point=right and "TOPLEFT" or "TOPRIGHT"
+            if visible then
+                f:SetPoint(point,target,right and "TOPRIGHT" or "TOPLEFT",(right and 8 or -8)/g.scale,g.lift/g.scale)
             else
-                f:SetPoint("TOPRIGHT",UIParent,"BOTTOMLEFT",(g.left-8)/g.scale,(g.top+g.lift)/g.scale)
+                local x=right and g.right+8 or g.left-8
+                f:SetPoint(point,UIParent,"BOTTOMLEFT",x/g.scale,(g.top+g.lift)/g.scale)
             end
-            docked=mode
-        else
-            -- A small screen can lack adjacent space. Stay locked and
-            -- close with the selected target even in this fallback.
-            Float()
-            docked=mode
         end
-    end
-    function ns.closeDock(mode)
-        if E.DockMode()==mode then f:Hide() end
+        docked=true
     end
     function ns.refreshDock(reset)
+        if reset then wipe(lastGeometry) end
+        if not f:IsVisible() then return end
         resetPending=resetPending or reset
         if queued then return end
         queued=true
@@ -363,7 +352,7 @@ function E.Position(f)
     f:HookScript("OnHide",function(self)
         if dragging then self:StopMovingOrSizing();dragging=nil end
     end)
-    f:HookScript("OnShow",function() ns.refreshDock() end)
+    f:HookScript("OnShow",function() ns.refreshDock(E.DockMode()==1) end)
 end
 function E.PriceStatus()
     local _,at,source=E.Latest()
@@ -410,8 +399,13 @@ function E.Toggle()
 end
 function NativeEconomy_Toggle() E.Toggle() end
 function ns.initEconomy()
+    NativeEconomyDB.theme=nil
     if type(NativeEconomyCharacterDB)~="table" then NativeEconomyCharacterDB={} end
     if type(NativeEconomyCharacterDB.options)~="table" then NativeEconomyCharacterDB.options={} end
+    local db=NativeEconomyCharacterDB
+    if not E.Number(db.lastScanAttempt) or db.lastScanAttempt>time() then db.lastScanAttempt=nil end
+    local days=db.watchPeriod
+    if days~=1 and days~=7 and days~=30 and days~=90 then db.watchPeriod=nil end
     E.icon=C_AddOns.GetAddOnMetadata("NativeEconomy","IconTexture")
     E.ResolvePrices(E.Market())
     InstallTooltips()

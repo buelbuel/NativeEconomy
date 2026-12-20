@@ -41,28 +41,62 @@ end
 -- Older observations use small sparse blocks of ",offset:copper,..." so
 -- reading one item never decodes the rest of the market.
 local function ArchivePrice(sample,id,key,needle)
-    if sample.prices then return sample.prices[id] end
-    local block=sample.blocks[key]
-    if not block then return end
-    local _,pos=block:find(needle,1,true)
-    if pos then return tonumber(block:sub(pos+1,block:find(",",pos+1,true)-1)) end
+    local p
+    if sample.prices then
+        p=sample.prices[id]
+    else
+        local block=sample.blocks[key]
+        if type(block)~="string" then return end
+        local _,pos=block:find(needle,1,true)
+        local stop=pos and block:find(",",pos+1,true)
+        if stop then p=tonumber(block:sub(pos+1,stop-1)) end
+    end
+    if type(p)=="number" and p>0 and p<math.huge then return p end
+end
+
+-- Check the small timestamp axes once per snapshot. Price rows stay lazy.
+local function Axis(t,limit,now,daily)
+    if not E.Table(t) or #t==0 or #t>limit then return end
+    local prev=0
+    for i=1,#t do
+        local stamp=t[i]
+        if not E.Number(stamp) or stamp<=prev or stamp>now or stamp%(daily and 86400 or 1)~=0 then return end
+        prev=stamp
+    end
+    return prev
+end
+local function LocalSeries(t)
+    if not E.Table(t) then return false end
+    local prev=0
+    for i=1,#t do
+        local v=t[i]
+        if not E.Table(v) or not E.Number(v.at) or v.at<=prev
+            or not (E.Table(v.prices) or (i<#t and v.prices==nil and E.Table(v.blocks))) then return false end
+        prev=v.at
+    end
+    return true
 end
 
 local prices,updated,source,online,scans
 local expiryTimer
 function E.LocalScans() return scans end
+function E.OnlineItems() return online and online.daily end
 local charts,chartCount={},0
 function E.ResolvePrices(market)
     if expiryTimer then expiryTimer:Cancel();expiryTimer=nil end
     local root=NativeEconomyCharacterDB
-    scans=market and root.localScans and root.localScans[market]
-    online=market and ns.data and ns.data.version==1 and ns.data.market==market
-        and E.Table(ns.data.daily) and E.Table(ns.data.hourly) and E.Table(ns.data.days) and E.Table(ns.data.hours) and ns.data or nil
-    local latest=scans and scans.hours[#scans.hours]
-    local previous=prices
     local now=time()
+    local saved=market and E.Table(root.localScans) and root.localScans[market]
+    scans=E.Table(saved) and LocalSeries(saved.hours) and LocalSeries(saved.days) and saved or nil
+    local data=ns.data
+    online=market and E.Table(data) and data.version==1 and data.market==market
+        and E.Table(data.daily) and E.Table(data.hourly) and E.Number(data.updated)
+        and Axis(data.days,90,now,true) and Axis(data.hours,25,now)==data.updated and data or nil
+    local latest=scans and scans.hours[#scans.hours]
+    if latest and latest.at>now then latest=nil end
+    local previous=prices
     local stamp=online and online.updated
-    if online and type(stamp)=="number" and stamp<=now and now-stamp<3600
+    if online and now-stamp<3600
         and E.Table(online.current) and next(online.current) and (not latest or stamp>latest.at) then
         prices,updated,source=online.current,stamp,"Umbral Market"
     else
@@ -88,7 +122,12 @@ end
 function E.Latest()
     -- Historical Umbral data remains available to charts, but a provider
     -- snapshot is never a current price after its first 60 minutes.
-    if source=="Umbral Market" and updated and time()-updated>=3600 then return end
+    if source=="Umbral Market" and time()-updated>=3600 then
+        -- A frame stall can delay the timer. Switch before serving the
+        -- lookup so even the first request after expiry sees the fallback.
+        local changed=E.ResolvePrices(online.market)
+        ns.pricesChanged(changed)
+    end
     return prices,updated,source
 end
 function E.HasPrices() return E.Latest()~=nil end
@@ -97,7 +136,7 @@ function E.Price(id)
     if not E.Latest() or (secret and secret(id)) or type(id)~="number" or id<=0 then return end
     -- The index contains only validated buyouts or plain SavedVariables.
     local p=prices[id]
-    if type(p)=="number" and p>0 then return p end
+    if type(p)=="number" and p>0 and p<math.huge then return p end
 end
 
 -- Both writers store timestamps in ascending order. Merge once, retaining
@@ -116,6 +155,7 @@ function E.History(id,hourly,days)
 
     local samples=scans and (hourly and scans.hours or scans.days) or empty
     local encoded=online and (hourly and online.hourly or online.daily)[id]
+    if type(encoded)~="string" or encoded:find(",,",1,true) or encoded:sub(1,1)=="," then encoded=nil end
     local stamps=encoded and (hourly and online.hours or online.days) or empty
     local read=encoded and encoded:gmatch("[^,]+")
     local block,needle=math.floor(id/64),","..(id%64)..":"
@@ -136,7 +176,7 @@ function E.History(id,hourly,days)
         if stamp==b then
             local raw=read()
             price=tonumber(raw)
-            if not price or price<=0 then price=nil end
+            if not price or price<=0 or price>=math.huge then price=nil end
             j=j+1
         end
         if stamp==a then
