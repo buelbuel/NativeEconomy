@@ -1,1 +1,1 @@
-Market prices, wealth, auction history and crafting estimates for WoW Forever.
+Track market prices, wealth, auctions and crafting estimates in WoW Forever. An optional Windows companion updates market data from Umbral Market.

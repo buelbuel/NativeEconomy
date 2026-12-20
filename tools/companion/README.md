@@ -1,6 +1,6 @@
 # NativeEconomy companion
 
-The addon works without a companion. Download the Windows x64 companion only from [GitHub Releases](https://github.com/buelbuel/NativeEconomy/releases) when explicitly offered. Check the SHA-256 against the release checksum and scan with current Microsoft Defender definitions. Leave quarantined files removed.
+The optional Windows x64 companion imports and updates Umbral Market prices and history for NativeEconomy. Download `NativeEconomy-Companion.exe` from [GitHub Releases](https://github.com/buelbuel/NativeEconomy/releases).
 
 The companion locates a nearby installed addon or checks known Forever installation paths. It runs independently and only writes the generated price file and its own cache. It never reads or modifies character SavedVariables.
 
@@ -16,4 +16,12 @@ Keep the addon folder writable by your Windows user. Cache files live under `%LO
 
 ## Build
 
-Build the Windows companion separately from the addon ZIP. Scan the executable with current Microsoft Defender definitions before use or distribution.
+From a clean checkout, run `python3 tools/package.py` at the repository root with Go and Git installed. The addon ZIP, Windows executable and checksums go into `dist/`. Go embeds `icon_windows_amd64.syso` automatically.
+
+Only when changing the logo, regenerate the icon and resource from the repository root with ImageMagick and Go.
+
+```sh
+cd tools/companion
+convert ../../curseforge/logo/NativeEconomy.png -define icon:auto-resize=256,128,64,48,32,24,16 assets/icon.ico
+go run github.com/akavel/rsrc@v0.10.2 -arch amd64 -ico assets/icon.ico -o icon_windows_amd64.syso
+```

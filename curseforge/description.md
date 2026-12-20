@@ -9,6 +9,6 @@ NativeEconomy adds market prices and personal economy tracking to World of Warcr
 
 Open with `/ne` or the backpack coin button. Configure under Settings → AddOns → NativeEconomy.
 
-The optional Windows companion imports prices from [Umbral Market](https://umbralmarket.com/forever). The addon works without it. Companion distribution is paused following a Microsoft Defender detection. See [GitHub Releases](https://github.com/buelbuel/NativeEconomy/releases) for approved downloads.
+The addon works on its own. Download the optional Windows companion from [GitHub Releases](https://github.com/buelbuel/NativeEconomy/releases) to import and update prices and history from [Umbral Market](https://umbralmarket.com/forever).
 
 Part of [NativeSuite](https://github.com/buelbuel/NativeSuite).

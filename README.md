@@ -28,7 +28,7 @@ Visit the character bank, Blizzard’s Auctions tab and the full inbox to refres
 
 The optional Windows x64 companion imports prices and history from [Umbral Market](https://umbralmarket.com/forever). Provider quotes expire 60 minutes after observation, even after a fresh download. Older history remains chartable. The addon falls back to the last complete local scan when available.
 
-Companion distribution is paused following a Microsoft Defender detection. Leave the affected executable removed. Use only separately approved downloads from [GitHub Releases](https://github.com/buelbuel/NativeEconomy/releases) when available. See [companion documentation](tools/companion/README.md).
+Download [NativeEconomy-Companion.exe](https://github.com/buelbuel/NativeEconomy/releases/latest/download/NativeEconomy-Companion.exe) from [GitHub Releases](https://github.com/buelbuel/NativeEconomy/releases). See the [companion guide](tools/companion/README.md) for market selection and updates.
 
 [Changelog](CHANGELOG.md) · [CurseForge description](curseforge/description.md)
 

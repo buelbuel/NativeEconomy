@@ -6,7 +6,7 @@
 - Filter large transaction histories faster and return to your original selection after clearing a filter.
 - Umbral quotes switch to a local scan or become unavailable at 60 minutes, even if an update runs late. Historical prices remain on charts.
 - Incomplete inventory and bank transfers are marked partial. Unpriced holdings display a dash instead of a misleading zero. Partial auction results retain the last complete balance.
-- The addon ZIP is standalone. Optional companion downloads and checksums are separate on [GitHub Releases](https://github.com/buelbuel/NativeEconomy/releases).
+- The addon works on its own. Download the optional Windows companion from [GitHub Releases](https://github.com/buelbuel/NativeEconomy/releases) to update Umbral Market prices and history.
 
 ## 0.1.0-beta.4 — 2026-12-20
 
