@@ -19,20 +19,18 @@ function ns.registerSettings()
         for i,days in ipairs(E.periods) do options:Add(i,E.PeriodLabel(days)) end
         return options:GetData()
     end,"Choose the initial item chart period.")
-    local function Choice(key,label,default,options,get,apply,description)
-        local proxy=Settings.RegisterProxySetting(category,"NativeEconomy_"..key,
-            Settings.VarType.Number,label,default,get,function(v) store[key]=v; if apply then apply() end end)
-        Settings.CreateDropdown(category,proxy,function()
-            local values=Settings.CreateControlTextContainer()
-            for i,name in ipairs(options) do values:Add(i,name) end
-            return values:GetData()
-        end,description)
-    end
-    Choice("dock","Window docking",2,{"Floating","Auction House","Combined Backpack"},E.DockMode,
-        function() if ns.refreshDock then ns.refreshDock(true) end end,
-        "Docking locks the window and closes it with the selected window. Choose Floating for independent access and movement.")
-    Choice("theme","Appearance",1,{"Native","Modern"},function() return store.theme==2 and 2 or 1 end,nil,
-        "Modern uses a flat dark style for NativeEconomy's own window. Changes apply after /reload.")
+    local dock=Settings.RegisterProxySetting(category,"NativeEconomy_dock",Settings.VarType.Number,
+        "Window docking",2,E.DockMode,function(value)
+            store.dock=value
+            if ns.refreshDock then ns.refreshDock(true) end
+        end)
+    Settings.CreateDropdown(category,dock,function()
+        local options=Settings.CreateControlTextContainer()
+        options:Add(1,"Floating")
+        options:Add(2,"Auction House")
+        options:Add(3,"Combined Backpack")
+        return options:GetData()
+    end,"Docking locks the window to the selected frame. Choose Floating to move it independently.")
     for _, option in ipairs({{"tooltip","AH prices in item tooltips"},{"wealth","Track wealth and gold"},{"crafting","Show recipe list profit"}}) do
         local key,label=option[1],option[2]
         local proxy=Settings.RegisterProxySetting(category,"NativeEconomy_"..key,

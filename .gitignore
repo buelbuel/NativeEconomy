@@ -4,8 +4,10 @@ Thumbs.db
 NativeEconomy/.hourly-*.json
 NativeEconomy/.ne-*
 tools/companion/companion
-tools/companion/NativeEconomy-Companion.exe
 tools/companion/*.test
 
 dist/
 *.zip
+
+*.exe
+SHA256SUMS*

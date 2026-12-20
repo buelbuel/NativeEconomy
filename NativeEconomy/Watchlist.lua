@@ -72,12 +72,10 @@ local function SetupRow(row, item)
         row.stripe:SetAllPoints()
         row.selected = row:CreateTexture(nil,"ARTWORK")
         row.selected:SetAllPoints()
-        if E.Modern() then row.selected:SetColorTexture(0.30,0.42,0.45,0.42)
-        else row.selected:SetAtlas("auctionhouse-ui-row-select");row.selected:SetBlendMode("ADD") end
+        row.selected:SetAtlas("auctionhouse-ui-row-select");row.selected:SetBlendMode("ADD")
         local highlight = row:CreateTexture(nil,"HIGHLIGHT")
         highlight:SetAllPoints()
-        if E.Modern() then highlight:SetColorTexture(1,1,1,0.06)
-        else highlight:SetAtlas("auctionhouse-ui-row-highlight");highlight:SetBlendMode("ADD") end
+        highlight:SetAtlas("auctionhouse-ui-row-highlight");highlight:SetBlendMode("ADD")
         row.icon = row:CreateTexture(nil,"OVERLAY")
         row.icon:SetSize(15,15)
         row.star = row:CreateTexture(nil,"OVERLAY")
@@ -95,10 +93,7 @@ local function SetupRow(row, item)
         row:SetScript("OnLeave",GameTooltip_Hide)
         row:SetScript("OnHide",function(self) if GameTooltip:GetOwner()==self then GameTooltip:Hide() end end)
     end
-    if E.Modern() then
-        local shade=item.index%2==1 and 0.085 or 0.105
-        row.stripe:SetColorTexture(shade,shade+0.008,shade+0.014,1)
-    else row.stripe:SetAtlas(item.index%2==1 and "auctionhouse-rowstripe-1" or "auctionhouse-rowstripe-2") end
+    row.stripe:SetAtlas(item.index%2==1 and "auctionhouse-rowstripe-1" or "auctionhouse-rowstripe-2")
     row.selected:SetShown(item==selected)
     row.star:SetShown(tab==1)
     if item.uncached and C_Item.IsItemDataCachedByID(item.id) then
@@ -444,13 +439,6 @@ end
 
 local function SelectTab(id)
     PanelTemplates_SetTab(window,id)
-    if E.Modern() then
-        for i,b in ipairs(window.Tabs) do
-            b.flatBackground:SetColorTexture(i==id and 0.17 or 0.10,i==id and 0.20 or 0.11,i==id and 0.22 or 0.12,1)
-            b.Text:SetPoint("CENTER",b,"CENTER",0,0)
-            b.activeLine:SetShown(i==id)
-        end
-    end
     Switch(id)
 end
 local function CreateWindow()
@@ -466,15 +454,7 @@ local function CreateWindow()
         b:SetText(sections[i-1])
         PanelTemplates_TabResize(b,0,nil,f.minTabWidth)
         if i==1 then b:SetPoint("BOTTOMLEFT",f,"BOTTOMLEFT",20,-28)
-        else b:SetPoint("TOPLEFT",f.Tabs[i-1],"TOPRIGHT",E.Modern() and 2 or 3,0) end
-        if E.Modern() then
-            E.SkinButton(b)
-            b.activeLine=b:CreateTexture(nil,"ARTWORK")
-            b.activeLine:SetPoint("BOTTOMLEFT");b.activeLine:SetPoint("BOTTOMRIGHT")
-            b.activeLine:SetHeight(2)
-            b.activeLine:SetColorTexture(0.48,0.68,0.70,1)
-            b.activeLine:Hide()
-        end
+        else b:SetPoint("TOPLEFT",f.Tabs[i-1],"TOPRIGHT",3,0) end
         b:SetScript("OnClick",function(self)
             SelectTab(self:GetID())
             PlaySound(SOUNDKIT.IG_CHARACTER_INFO_TAB)
@@ -523,7 +503,6 @@ local function CreateWindow()
     f.headers = {}
     for i=1,5 do
         local h = CreateFrame("Button",nil,list,"ColumnDisplayButtonShortTemplate")
-        E.SkinButton(h)
         h.arrow = h:CreateTexture(nil,"OVERLAY")
         h.arrow:SetAtlas("auctionhouse-ui-sortarrow",true)
         h.arrow:SetPoint("RIGHT",-5,0)
@@ -541,8 +520,7 @@ local function CreateWindow()
     f.scroll:SetWidth(468)
     local bg = list:CreateTexture(nil,"BACKGROUND")
     bg:SetAllPoints(f.scroll)
-    if E.Modern() then bg:SetColorTexture(0.075,0.08,0.09,1)
-    else bg:SetAtlas("auctionhouse-background-index") end
+    bg:SetAtlas("auctionhouse-background-index")
     local bar = CreateFrame("EventFrame",nil,list,"MinimalScrollBar")
     bar:SetPoint("TOPLEFT",f.scroll,"TOPRIGHT",5,0)
     bar:SetPoint("BOTTOMLEFT",f.scroll,"BOTTOMRIGHT",5,0)
