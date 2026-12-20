@@ -606,11 +606,6 @@ end
 function ns.openTab(target,toggle,query)
     if InCombatLockdown() then return end
     if toggle and window and window:IsShown() and target==tab then window:Hide();return end
-    local anchor=E.DockTarget()
-    if E.DockMode()~=1 and (not anchor or not anchor:IsVisible()) then
-        print("NativeEconomy | Open "..(E.DockMode()==2 and "the Auction House" or "the Combined Backpack").." or select Floating in Settings.")
-        return
-    end
     if not window then window=CreateWindow() end
     if query~=nil and target~=0 then queries[target]=tostring(query) end
     window:Show()
