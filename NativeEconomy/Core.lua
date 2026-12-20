@@ -299,6 +299,7 @@ end
 function E.Position(f)
     local dragging,docked,queued,resetPending
     local hooked={}
+    local lastGeometry={}
     local function Resize(scale,height)
         if f:GetScale()==scale and math.abs(f:GetHeight()-height)<0.01 then return end
         f:SetScale(scale)
@@ -319,7 +320,7 @@ function E.Position(f)
     local function Geometry()
         local mode=E.DockMode()
         local target=E.DockTarget()
-        if not target or not target:IsVisible() then return end
+        if not target then return end
         local factor=target:GetEffectiveScale()/UIParent:GetEffectiveScale()
         local left,right,top,bottom=target:GetLeft(),target:GetRight(),target:GetTop(),target:GetBottom()
         if not (left and right and top and bottom and factor>0) then return end
@@ -356,25 +357,35 @@ function E.Position(f)
             return
         end
         local anchor=E.DockTarget()
-        if not anchor or not anchor:IsVisible() then
-            f:Hide()
-            return
-        end
-        if not hooked[anchor] then
+        if anchor and not hooked[anchor] then
             hooked[anchor]=true
             anchor:HookScript("OnSizeChanged",function() ns.refreshDock() end)
             anchor:HookScript("OnHide",function(self)
                 if E.DockTarget()==self then f:Hide() end
             end)
         end
-        local target,side,scale,height,lift=Geometry()
+        local mode=E.DockMode()
+        local target,side,scale,height,lift,left,right,top=Geometry()
         if target then
+            lastGeometry[mode]={side=side,scale=scale,height=height,lift=lift,left=left,right=right,top=top}
+        end
+        if target and target:IsVisible() then
             Dock(target,side,scale,height,lift)
+        elseif lastGeometry[mode] then
+            local g=lastGeometry[mode]
+            Resize(g.scale,g.height)
+            f:ClearAllPoints()
+            if g.side=="right" then
+                f:SetPoint("TOPLEFT",UIParent,"BOTTOMLEFT",(g.right+8)/g.scale,(g.top+g.lift)/g.scale)
+            else
+                f:SetPoint("TOPRIGHT",UIParent,"BOTTOMLEFT",(g.left-8)/g.scale,(g.top+g.lift)/g.scale)
+            end
+            docked=mode
         else
             -- A small screen can lack adjacent space. Stay locked and
             -- close with the selected target even in this fallback.
             Float()
-            docked=anchor
+            docked=mode
         end
     end
     function ns.closeDock(mode)
