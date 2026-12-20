@@ -23,10 +23,13 @@ function E.PruneTransactions(now)
     local kept=0
     wipe(sales)
     wipe(purchases)
-    for _,a in ipairs(log) do
-        if E.Table(a) and E.Number(a.at) and a.at>=now-90*86400 and (E.Number(a.id) or type(a.name)=="string") then
+    local type,cutoff=type,now-90*86400
+    for i=1,#log do
+        local a=log[i]
+        if type(a)=="table" and type(a.at)=="number" and a.at>=cutoff
+            and ((type(a.id)=="number" and a.id>0) or (a.id==nil and type(a.name)=="string")) then
             kept=kept+1
-            log[kept]=a
+            if i~=kept then log[kept]=a end
             if a.current then Track(a) end
         end
     end

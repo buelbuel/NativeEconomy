@@ -837,14 +837,19 @@ end
 -- including partial gold-only records, even if an adjacent row is damaged.
 local function CheckHistory()
     local kept,last,ordered=0,0,true
-    for _,v in ipairs(history) do
-        if E.Table(v) and E.Number(v.at) and (E.Number(v.gold) or E.Number(v.net)) then
-            if not E.Number(v.gold) then v.gold=nil end
-            if not E.Number(v.net) then v.net=nil end
-            if v.at<last then ordered=false end
-            last=v.at
-            kept=kept+1
-            history[kept]=v
+    -- These are plain SavedVariables, never live API values.
+    local type=type
+    for i=1,#history do
+        local v=history[i]
+        if type(v)=="table" and type(v.at)=="number" and v.at>=0 then
+            if type(v.gold)~="number" or v.gold<0 then v.gold=nil end
+            if type(v.net)~="number" or v.net<0 then v.net=nil end
+            if v.gold or v.net then
+                if v.at<last then ordered=false end
+                last=v.at
+                kept=kept+1
+                if i~=kept then history[kept]=v end
+            end
         end
     end
     for i=#history,kept+1,-1 do history[i]=nil end
