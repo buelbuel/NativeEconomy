@@ -48,9 +48,11 @@ Invoices can lack an auction ID. NativeEconomy keeps uncertain listing records, 
 
 ## Optional Windows companion
 
-Download [NativeEconomy-Companion.exe](NativeEconomy-Companion.exe) from this repository and double-click it. Leave one instance running to check the selected market about once an hour. The console reports download time and the age of Umbral’s snapshot separately. A download or reload never resets the 60-minute price lifetime. If prices expire before the next permitted request, the addon uses the last complete local scan or shows no current prices. Press Enter to restore cached prices or request an online refresh when the hourly cooldown and any longer provider wait allow. The installed projection or newest valid cached market is preferred. A new installation defaults to EU / normal / horde. See [market selection and build details](tools/companion/README.md).
+**Distribution paused.** Windows Defender reported `Trojan:Win32/Sabsik.FL.A!ml` on the beta.1 companion. Leave the executable removed while the detection is investigated. The addon ZIP contains no executable. Use **Scan AH** at a supported auction house for local prices.
 
-[Umbral Market](https://umbralmarket.com/forever) provides daily history and listing prices from Blizzard’s Battle.net API. Hourly history accumulates as the companion runs. No Blizzard credentials or character uploads are needed. The companion keeps market-specific downloads, request timestamps and hourly observations in `%LOCALAPPDATA%\NativeEconomy`. On Windows it listens for file changes to restore `Data.lua` after updates. If the entire addon folder was replaced, restart the companion or press Enter to restore the file. Click **Import online history** or use `/reload` to read the file. The game loads it on startup or reload.
+The companion source supports hourly refreshes for the selected market. The console reports download time and the age of Umbral’s snapshot separately. A download or reload never resets the 60-minute price lifetime. If prices expire before the next permitted request, the addon uses the last complete local scan or shows no current prices. Press Enter to restore cached prices or request an online refresh when the hourly cooldown and any longer provider wait allow. The installed projection or newest valid cached market is preferred. A new installation defaults to EU / normal / horde. See [market selection and build details](tools/companion/README.md).
+
+[Umbral Market](https://umbralmarket.com/forever) provides daily history and listing prices from Blizzard’s Battle.net API. Hourly history accumulates as the companion runs. No Blizzard credentials or character uploads are needed. The companion keeps market-specific downloads, request timestamps and hourly observations in `%LOCALAPPDATA%\NativeEconomy`. This source revision restores a cached `Data.lua` at startup, on Enter or at the next scheduled refresh after an addon update. Click **Import online history** or use `/reload` to read the file. The game loads it on startup or reload.
 
 ## Upgrading from alpha.10
 
@@ -66,4 +68,4 @@ Extracted from [NativeUI Economy at f3bc143](https://github.com/buelbuel/NativeU
 
 ## Releases
 
-Download the addon from [GitHub Releases](https://github.com/buelbuel/NativeEconomy/releases). See [CHANGELOG.md](CHANGELOG.md) for user-facing changes. The addon ZIP contains only installable addon folders. The optional companion remains available separately in the repository. Release notes use the latest changelog entry and can be copied directly to CurseForge.
+Download the addon from [GitHub Releases](https://github.com/buelbuel/NativeEconomy/releases). See [CHANGELOG.md](CHANGELOG.md) for user-facing changes. The addon ZIP contains only installable addon folders. Release notes use the latest changelog entry and can be copied directly to CurseForge.

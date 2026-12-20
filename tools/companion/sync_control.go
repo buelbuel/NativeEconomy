@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"log"
 	"os"
 	"path/filepath"
@@ -38,25 +37,9 @@ func logSnapshot(ts int64) {
 	log.Printf("Umbral snapshot %s (%s old, %s). /reload in WoW.", stamp.Format(time.DateTime), age.Truncate(time.Second), status)
 }
 
-// The header is only a freshness guard. Full validation precedes installation.
-func snapshotTime(path string) (int64, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return 0, err
-	}
-	defer f.Close()
-	b, err := io.ReadAll(io.LimitReader(f, 1024))
-	if err != nil {
-		return 0, err
-	}
-	_, tail, _ := strings.Cut(string(b), ",updated=")
-	field, _, _ := strings.Cut(tail, ",")
-	return strconv.ParseInt(field, 10, 64)
-}
-
 func refresh(ctx context.Context, c config) (time.Time, error) {
-	attempt, backup := syncFiles(c)
-	restoreErr := ensureProjection(c)
+	attempt, _ := syncFiles(c)
+	stamp, restoreErr := ensureProjection(c)
 	now := time.Now()
 	var last int64
 	if b, err := os.ReadFile(attempt); err == nil {
@@ -73,14 +56,10 @@ func refresh(ctx context.Context, c config) (time.Time, error) {
 		if restoreErr != nil {
 			return next, restoreErr
 		}
-		ts, err := snapshotTime(backup)
-		if os.IsNotExist(err) {
+		if stamp == 0 {
 			return next, errors.New("no download cached yet")
 		}
-		if err != nil {
-			return next, err
-		}
-		logSnapshot(ts)
+		logSnapshot(stamp)
 		return next, nil
 	}
 	if restoreErr != nil {
@@ -95,7 +74,7 @@ func refresh(ctx context.Context, c config) (time.Time, error) {
 		return now.Add(syncInterval), err
 	}
 	log.Print("Downloading latest available prices...")
-	err := syncPrices(ctx, c)
+	err := syncPrices(ctx, c, stamp)
 	// Count from completion so variable request times can't shorten the
 	// interval between two calls to the same bulk endpoint.
 	next = time.Now().Add(syncInterval)
@@ -126,7 +105,6 @@ func watchPrices(ctx context.Context, c config) error {
 		}
 	}()
 	fmt.Println("NativeEconomy — Enter: refresh / restore downloaded prices. Ctrl+C: quit.")
-	changes := watchAddon(c.addon)
 	for {
 		next, err := refresh(ctx, c)
 		if err != nil {
@@ -135,28 +113,15 @@ func watchPrices(ctx context.Context, c config) error {
 		if ctx.Err() != nil {
 			return nil
 		}
-		wait := time.Until(next)
-		if wait < 0 {
-			wait = 0
-		}
 		log.Printf("Next online attempt: %s. Press Enter to restore cached data.", next.Format("15:04:05"))
-		timer := time.NewTimer(wait)
-	waiting:
-		for {
-			select {
-			case <-ctx.Done():
-				timer.Stop()
-				return nil
-			case <-requests:
-				timer.Stop()
-				break waiting
-			case <-timer.C:
-				break waiting
-			case <-changes:
-				if err := ensureProjection(c); err != nil {
-					log.Printf("Cache restore: %v", err)
-				}
-			}
+		timer := time.NewTimer(time.Until(next))
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return nil
+		case <-requests:
+			timer.Stop()
+		case <-timer.C:
 		}
 	}
 }
