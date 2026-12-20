@@ -14,6 +14,10 @@ local selection, sortKey, descending = {}, {"price","name","expires","at","name"
 local dirty, stalePrices = true, false
 local pending = {}
 local results,searching,submitted={}
+local queries,restoring,filterTimer={},false,nil
+local function CancelFilter()
+    if filterTimer then filterTimer:Cancel();filterTimer=nil end
+end
 
 local function TimeLeft(at)
     if not at then return "—" end
@@ -169,7 +173,7 @@ local function Sort(items)
         local column = layouts[tab][i]
         header:SetShown(column~=nil)
         if column then
-            header:SetPoint("TOPLEFT",20+x,tab==5 and -76 or -46)
+            header:SetPoint("TOPLEFT",20+x,-76)
             header:SetWidth(column[3])
             header:SetText(column[1])
             header.arrow:SetShown(column[2]==key)
@@ -266,6 +270,25 @@ local function Populate()
         window.empty:SetText(searching and "Searching…" or empty and "Enter an item name or ID." or "No known matches. Try an item ID or link.")
     end
     if not E.Enabled("wealth") and tab>=2 and tab<=4 then window.note:SetText("Wealth tracking disabled · Cached data only") end
+    -- Local filters never touch the market index or request auction data.
+    if tab>=1 and tab<=4 then
+        local query=(queries[tab] or ""):match("^%s*(.-)%s*$")
+        if query~="" then
+            local needle=strlower(query)
+            local id=E.ItemID(query)
+            local n=0
+            choice=nil
+            for _,item in ipairs(items) do
+                if (id and item.id==id) or (not id and strlower(item.name):find(needle,1,true)) then
+                    n=n+1
+                    items[n]=item
+                    if item.token==selection[tab] then choice=item end
+                end
+            end
+            for i=#items,n+1,-1 do items[i]=nil end
+            if n==0 then window.empty:SetText("No matching items.") end
+        end
+    end
     Sort(items)
     selected = choice or items[1]
     window.empty:SetShown(not selected)
@@ -377,7 +400,18 @@ local function Search()
     Batch()
 end
 
+local function ApplyQuery()
+    if not tab or tab==0 then return end
+    CancelFilter()
+    if tab==5 then Search()
+    else
+        window.search.box:ClearFocus()
+        Populate()
+    end
+end
+
 local function Switch(id)
+    CancelFilter()
     if timer then timer:Cancel();timer=nil end
     searching=nil
     window:UnregisterEvent("ITEM_DATA_LOAD_RESULT")
@@ -388,8 +422,13 @@ local function Switch(id)
     window.section=sections[tab]
     window.disabled:SetShown(tab==0 and not E.Enabled("wealth"))
     window.list:SetShown(tab~=0)
-    window.search:SetShown(tab==5)
+    window.search:SetShown(tab~=0)
     window.search.box:ClearFocus()
+    if tab~=0 then
+        restoring=true
+        window.search.box:SetText(queries[tab] or "")
+        restoring=false
+    end
     if tab==0 then
         selected=nil
         window.detail:Hide()
@@ -399,7 +438,7 @@ local function Switch(id)
         return
     end
     ns.dashboard(nil)
-    window.scroll:SetPoint("TOPLEFT",20,tab==5 and -96 or -66)
+    window.scroll:SetPoint("TOPLEFT",20,-96)
     if tab==5 and submitted~=window.search.box:GetText() then Search() else Populate() end
 end
 
@@ -455,16 +494,30 @@ local function CreateWindow()
     box:SetPoint("LEFT",6,0)
     box:SetSize(346,22)
     box:SetAutoFocus(false)
-    box:SetScript("OnEnterPressed",Search)
+    box:SetScript("OnEnterPressed",ApplyQuery)
     box:HookScript("OnTextChanged",function(self)
-        if tab==5 and self:GetText()=="" then
-            selection[5],searching,submitted=nil,nil,""
-            results={}
-            Populate()
+        if restoring or not tab or tab==0 then return end
+        local query=self:GetText()
+        queries[tab]=query
+        if tab==5 then
+            if query=="" then
+                selection[5],searching,submitted=nil,nil,""
+                results={}
+                Populate()
+            end
+            return
         end
+        CancelFilter()
+        if query=="" then Populate();return end
+        local current=tab
+        -- Coalesce keystrokes, especially for a long transaction history.
+        filterTimer=C_Timer.NewTimer(0.15,function()
+            filterTimer=nil
+            if tab==current and window:IsVisible() then Populate() end
+        end)
     end)
     box:SetScript("OnEscapePressed",function(self) self:ClearFocus() end)
-    E.Button(search,"Search",0,0,104,Search,"RIGHT")
+    E.Button(search,"Search",0,0,104,ApplyQuery,"RIGHT")
     search.box=box
     f.search=search
     f.headers = {}
@@ -483,7 +536,7 @@ local function CreateWindow()
         f.headers[i] = h
     end
     f.scroll = CreateFrame("Frame",nil,list,"WowScrollBoxList")
-    f.scroll:SetPoint("TOPLEFT",20,-66)
+    f.scroll:SetPoint("TOPLEFT",20,-96)
     f.scroll:SetPoint("BOTTOMLEFT",20,46)
     f.scroll:SetWidth(468)
     local bg = list:CreateTexture(nil,"BACKGROUND")
@@ -518,6 +571,7 @@ local function CreateWindow()
         end
     end)
     f:SetScript("OnHide",function()
+        CancelFilter()
         f:UnregisterEvent("ITEM_DATA_LOAD_RESULT")
         searching=nil
         if timer then timer:Cancel(); timer=nil end
@@ -553,7 +607,7 @@ function ns.openTab(target,toggle,query)
     if InCombatLockdown() then return end
     if toggle and window and window:IsShown() and target==tab then window:Hide();return end
     if not window then window=CreateWindow() end
-    if query~=nil then window.search.box:SetText(tostring(query)) end
+    if query~=nil and target~=0 then queries[target]=tostring(query) end
     window:Show()
     window:Raise()
     SelectTab(target+1)

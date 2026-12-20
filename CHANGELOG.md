@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-beta.3 — 2026-12-20
+
+- Added consistent search fields to Watchlist, Items, Auctions and History.
+- Local filters remember their text per tab and support item names, IDs and links.
+- Dashboard remains unchanged; Search retains its full local market lookup.
+
 ## 0.1.0-beta.2 — 2026-12-20
 
 - Simplified the dashboard into a clean text-first asset breakdown without tinted panels or a stacked bar.
