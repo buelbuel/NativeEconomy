@@ -1,10 +1,20 @@
 local _, ns = ...
 local E = ns.economy
 
+local dockBag, layoutBag
 function ns.initBagButtons()
     local bag, search = ContainerFrameCombinedBags, BagItemSearchBox
+    if not bag then return end
+    -- Dock visibility is independent of the search box and cosmetic launcher.
+    if dockBag~=bag then
+        dockBag=bag
+        bag:HookScript("OnShow",function() ns.openDock(3) end)
+        bag:HookScript("OnHide",function() ns.closeDock(3) end)
+        if bag:IsVisible() then ns.openDock(3) end
+    end
+    if not search or layoutBag==bag then return end
+    layoutBag=bag
     local button
-    if not bag or not search then return end
     local function Layout()
         if InCombatLockdown() then return end
         if not bag:IsShown() or search:GetParent() ~= bag or not search:IsShown() then
@@ -36,10 +46,8 @@ function ns.initBagButtons()
     -- Blizzard reuses the same search box for separate bags and restores
     -- its own anchors and width on every UpdateSearchBox.
     hooksecurefunc(bag, "UpdateSearchBox", Layout)
-    bag:HookScript("OnShow", function() Layout();ns.openDock(3) end)
-    bag:HookScript("OnHide", function() ns.closeDock(3) end)
+    bag:HookScript("OnShow", Layout)
     bag:HookScript("OnSizeChanged", Layout)
     ns.layoutBagButtons = Layout
     Layout()
-    if bag:IsVisible() then ns.openDock(3) end
 end
