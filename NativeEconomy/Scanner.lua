@@ -197,3 +197,63 @@ function ns.scanEvent(name)
         C_Timer.After(0,ns.scanStatusChanged)
     else ns.scanStatusChanged() end
 end
+
+-- A browse minimum is a unit buyout for commodities. Other items can
+-- have bids, so wait for the detailed buyout rows before pricing them.
+local function BaseItem(key)
+    if not E.Table(key) or not E.Number(key.itemID) or key.itemID<=0
+        or hasanysecretvalues(key.itemLevel,key.itemSuffix,key.battlePetSpeciesID)
+        or (key.itemSuffix or 0)~=0 or (key.battlePetSpeciesID or 0)~=0 then return end
+    return key.itemID
+end
+
+local function Browse(rows,now)
+    if not E.Table(rows) then return end
+    for _,row in ipairs(rows) do
+        local id=E.Table(row) and BaseItem(row.itemKey)
+        if id and E.Number(row.totalQuantity) and row.totalQuantity>0 and E.Number(row.minPrice) and row.minPrice>0 then
+            local info=AH.GetItemKeyInfo(row.itemKey)
+            if E.Table(info) and not issecretvalue(info.isCommodity) and info.isCommodity then
+                E.SearchPrice(id,row.minPrice,now)
+            end
+        end
+    end
+end
+
+function ns.searchEvent(event,key)
+    if InCombatLockdown() or not AuctionHouseFrame or not AuctionHouseFrame:IsShown()
+        or not E.Market() or not E.AtFactionHouse() then return end
+    local now=time()
+    if event=="AUCTION_HOUSE_BROWSE_RESULTS_UPDATED" then return Browse(AH.GetBrowseResults(),now) end
+    if event=="AUCTION_HOUSE_BROWSE_RESULTS_ADDED" then return Browse(key,now) end
+
+    local commodity=event=="COMMODITY_SEARCH_RESULTS_UPDATED" or event=="COMMODITY_SEARCH_RESULTS_ADDED"
+    local id,n,read
+    if commodity then
+        if not E.Number(key) or key<=0 or not AH.HasFullCommoditySearchResults(key) then return end
+        id,n,read=key,AH.GetNumCommoditySearchResults(key),AH.GetCommoditySearchResultInfo
+    else
+        id=BaseItem(key)
+        if not id or not AH.HasFullItemSearchResults(key) then return end
+        n,read=AH.GetNumItemSearchResults(key),AH.GetItemSearchResultInfo
+    end
+    if not E.Number(n) then return end
+    local lowest
+    for i=1,n do
+        local row=read(key,i)
+        if not E.Table(row) or not E.Number(row.quantity) or row.quantity<=0 then return end
+        local price
+        if commodity then
+            if not E.Number(row.itemID) or row.itemID~=id or not E.Number(row.unitPrice) or row.unitPrice<=0 then return end
+            price=row.unitPrice
+        else
+            if BaseItem(row.itemKey)~=id or issecretvalue(row.buyoutAmount) then return end
+            if row.buyoutAmount~=nil then
+                if not E.Number(row.buyoutAmount) then return end
+                price=math.floor(row.buyoutAmount/row.quantity+0.5)
+            end
+        end
+        if price and price>0 and (not lowest or price<lowest) then lowest=price end
+    end
+    if lowest then E.SearchPrice(id,lowest,now) end
+end

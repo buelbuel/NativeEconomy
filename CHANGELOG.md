@@ -2,6 +2,7 @@
 
 ## 1.1.0
 
+- Newer faction Auction House searches update individual prices, even when the lowest listing has gone up. Other items keep their original prices and timestamps.
 - Item tooltips compare auction proceeds with vendor value for the stack. Hold Shift to see the commission, break-even price and potential deposit loss.
 - Choose the minimum extra profit per listing in Settings. The default is 5 silver. You can also turn recommendations off.
 - The [optional Windows companion](https://github.com/buelbuel/NativeEconomy/releases/latest/download/NativeEconomy-Companion.exe) now has a native window with refresh status, market and installation details, a folder picker and optional system tray controls. Run `/reload` in WoW after updating prices.

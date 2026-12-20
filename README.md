@@ -28,7 +28,7 @@ The default minimum advantage is **5 silver per listing**. Smaller gains favor t
 
 ## Pricing and troubleshooting
 
-At a faction capital auction house, choose **Scan AH** and leave it open until the scan finishes. Scans have a 15-minute cooldown. A local scan wins a timestamp tie. Prices are minimum unit buyouts for the selected market. Variants can share a base price. A dash means information is unavailable.
+At a faction capital auction house, choose **Scan AH** and leave it open until the scan finishes. Scans have a 15-minute cooldown. A local scan wins a timestamp tie. A newer Auction House search updates just the items it prices. Tooltips show **AH search** and the age of that result. The full scan and its history keep their original timestamps. Prices are minimum unit buyouts for the selected market. Variants can share a base price. A dash means information is unavailable.
 
 Visit the character bank, Blizzard’s Auctions tab and the full inbox to refresh holdings. Incomplete data can leave estimates partial. Sold items are excluded from owned quantity. Ordinary mail, equipment, unpriced items and account or guild banks are excluded from net worth. Use `/ne status` to check the market, snapshot age and rejected auction results.
 

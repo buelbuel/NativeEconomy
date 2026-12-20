@@ -77,7 +77,7 @@ local function LocalSeries(t)
     return true
 end
 
-local prices,updated,source,online,scans
+local prices,updated,source,online,scans,searches
 local expiryTimer
 function E.LocalScans() return scans end
 function E.OnlineItems() return online and online.daily end
@@ -94,6 +94,17 @@ function E.ResolvePrices(market)
         and Axis(data.days,90,now,true) and Axis(data.hours,25,now)==data.updated and data or nil
     local latest=scans and scans.hours[#scans.hours]
     if latest and latest.at>now then latest=nil end
+    -- Keep just one observation per item, separate from complete scans.
+    -- A new scan may finish processing after a more recent search.
+    searches=scans and E.Table(scans.searches) and scans.searches or nil
+    if searches then
+        for id,q in pairs(searches) do
+            if not E.Number(id) or id==0 or not E.Table(q) or not E.Number(q.price) or q.price==0
+                or not E.Number(q.at) or q.at>now or q.at<=0 or latest and q.at<latest.at then
+                searches[id]=nil
+            end
+        end
+    end
     local previous=prices
     local stamp=online and online.updated
     if online and now-stamp<3600
@@ -130,13 +141,56 @@ function E.Latest()
     end
     return prices,updated,source
 end
-function E.HasPrices() return E.Latest()~=nil end
+function E.HasPrices()
+    return E.Latest()~=nil or (searches~=nil and next(searches)~=nil)
+end
+
+local function Lookup(id)
+    local q=id and searches and searches[id]
+    if q and (not updated or q.at>=updated) then return q.price,q.at,"AH search" end
+    local p=prices and prices[id]
+    if type(p)~="number" or p<=0 or p>=math.huge then p=nil end
+    return p,updated,source
+end
+
+function E.PriceInfo(id)
+    E.Latest()
+    return Lookup(id)
+end
+
 local secret=issecretvalue
 function E.Price(id)
-    if not E.Latest() or (secret and secret(id)) or type(id)~="number" or id<=0 then return end
-    -- The index contains only validated buyouts or plain SavedVariables.
-    local p=prices[id]
-    if type(p)=="number" and p>0 and p<math.huge then return p end
+    if (secret and secret(id)) or type(id)~="number" or id<=0 then return end
+    return (E.PriceInfo(id))
+end
+
+-- Publish immediately for lookups, but refresh visible views only once
+-- for a batch of browse rows and the matching detail events.
+local queued,changed
+local function PublishSearch()
+    local reprice=changed
+    queued,changed=false,false
+    ns.pricesChanged(reprice)
+end
+function E.SearchPrice(id,price,at)
+    if not searches then
+        local root=NativeEconomyCharacterDB
+        if not E.Table(root.localScans) then root.localScans={} end
+        scans=scans or {hours={},days={}}
+        root.localScans[E.Market()]=scans
+        searches={}
+        scans.searches=searches
+    end
+    local q=searches[id]
+    if q and q.at==at and q.price==price then return end
+    changed=changed or price~=Lookup(id)
+    q=q or {}
+    q.price,q.at=price,at
+    searches[id]=q
+    if not queued then
+        queued=true
+        C_Timer.After(0,PublishSearch)
+    end
 end
 
 -- Both writers store timestamps in ascending order. Merge once, retaining

@@ -374,6 +374,7 @@ local function Search()
     local current=E.Latest()
     Source(current)
     local scans=E.LocalScans()
+    if scans and E.Table(scans.searches) then Source(scans.searches) end
     local last=scans and scans.hours[#scans.hours]
     if last and last.prices~=current then Source(last.prices) end
     Source(E.OnlineItems())

@@ -245,7 +245,8 @@ listener:SetScript("OnEvent", function(self, event, arg, second, auctionID)
             "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "REPLICATE_ITEM_LIST_UPDATE",
             "AUCTION_HOUSE_FAVORITES_UPDATED", "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED",
             "AUCTION_HOUSE_BROWSE_RESULTS_ADDED", "AUCTION_HOUSE_BROWSE_FAILURE",
-            "ITEM_KEY_ITEM_INFO_RECEIVED",
+            "ITEM_KEY_ITEM_INFO_RECEIVED", "ITEM_SEARCH_RESULTS_UPDATED", "ITEM_SEARCH_RESULTS_ADDED",
+            "COMMODITY_SEARCH_RESULTS_UPDATED", "COMMODITY_SEARCH_RESULTS_ADDED",
             "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED", "DISPLAY_SIZE_CHANGED", "UI_SCALE_CHANGED",
         }) do self:RegisterEvent(name) end
         ns.registerSettings()
@@ -279,8 +280,13 @@ listener:SetScript("OnEvent", function(self, event, arg, second, auctionID)
         if not E.Enabled("wealth") then ns.holdingsChanged() end
     elseif event == "REPLICATE_ITEM_LIST_UPDATE" or event == "PLAYER_REGEN_DISABLED" then
         ns.scanEvent(event)
+    elseif event == "COMMODITY_SEARCH_RESULTS_UPDATED" or event == "COMMODITY_SEARCH_RESULTS_ADDED"
+        or event == "ITEM_SEARCH_RESULTS_UPDATED" or event == "ITEM_SEARCH_RESULTS_ADDED" then
+        ns.searchEvent(event,arg)
+    elseif event == "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED" or event == "AUCTION_HOUSE_BROWSE_RESULTS_ADDED" then
+        ns.searchEvent(event,arg)
+        ns.favoriteEvent(event,arg)
     elseif event == "ITEM_KEY_ITEM_INFO_RECEIVED" or event == "AUCTION_HOUSE_FAVORITES_UPDATED"
-        or event == "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED" or event == "AUCTION_HOUSE_BROWSE_RESULTS_ADDED"
         or event == "AUCTION_HOUSE_BROWSE_FAILURE" then
         ns.favoriteEvent(event, arg)
     else

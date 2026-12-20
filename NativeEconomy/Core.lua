@@ -41,9 +41,8 @@ local function Quote(id,now)
     local slot=id%128
     local q=quotes[slot]
     local day=math.floor(now/86400)
-    local _,priceAt,priceSource=E.Latest()
-    if not q or q.id~=id or q.day~=day or q.priceAt~=priceAt or q.priceSource~=priceSource then
-        local price=E.Price(id)
+    local price,priceAt,priceSource=E.PriceInfo(id)
+    if not q or q.id~=id or q.day~=day or q.priceAt~=priceAt or q.priceSource~=priceSource or q.price~=price then
         q={id=id,day=day,priceAt=priceAt,priceSource=priceSource,
             price=price,unit=price and E.Money(price) or "Not listed"}
         quotes[slot]=q
@@ -148,13 +147,13 @@ local function AddPrices(tooltip,data)
     if not E.Table(primary) or data~=primary then return end
     local id=TooltipItemID(tooltip,data)
     if not id then return end
-    local prices,at,source=E.Latest()
-    state.id=id
     local now=time()
     local q=Quote(id,now)
+    local at,source=q.priceAt,q.priceSource
+    state.id=id
     local count,location,info,bound=TooltipStack(tooltip,id)
     if not E.Number(count) or count<1 then count=1 end
-    if prices then
+    if at then
         local color=q.price and E.colors.gold or E.colors.missing
         tooltip:AddDoubleLine("AH latest / unit",q.unit,0.85,0.75,0.42,unpack(color))
         if count>1 and q.price then
@@ -382,8 +381,9 @@ function E.Position(f)
     end)
     f:HookScript("OnShow",function() ns.refreshDock(E.DockMode()==1) end)
 end
-function E.PriceStatus()
-    local _,at,source=E.Latest()
+function E.PriceStatus(id)
+    local _,at,source=E.PriceInfo(id)
+    if not at and E.HasPrices() then return "AH searches · partial coverage" end
     if not at then return "|cff9e9e9eNo market prices loaded|r" end
     return source.." · "..date("%H:%M",at).." · "..math.max(0,math.floor((time()-at)/60)).."m old"
 end

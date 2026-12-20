@@ -60,7 +60,7 @@ local function UpdateOwned(view)
 end
 
 local function PriceChart(view)
-    view.status:SetText(E.PriceStatus())
+    view.status:SetText(E.PriceStatus(view.itemID))
     local plot = view.plot
     local points, start, finish = E.History(view.itemID, plot.days == 1, plot.days)
     if plot.samples ~= points or plot.start ~= start then
