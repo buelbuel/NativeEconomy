@@ -297,7 +297,7 @@ end
 -- Store the floating center in UIParent units. Docking never moves the
 -- target frame and does not change the persisted floating position.
 function E.Position(f)
-    local dragging,docked,queued
+    local dragging,docked,queued,resetPending
     local hooked={}
     local function Resize(scale,height)
         if f:GetScale()==scale and math.abs(f:GetHeight()-height)<0.01 then return end
@@ -346,13 +346,13 @@ function E.Position(f)
         else f:SetPoint("TOPRIGHT",target,"TOPLEFT",-8/scale,lift/scale) end
         docked=target
     end
-    local function Refresh()
+    local function Refresh(reset)
         if InCombatLockdown() or dragging then return end
         local floating=E.DockMode()==1
         f:SetMovable(floating)
         if not f:IsVisible() then return end
         if floating then
-            if docked then Float() end
+            if docked or reset then Float() end
             return
         end
         local anchor=E.DockTarget()
@@ -380,12 +380,15 @@ function E.Position(f)
     function ns.closeDock(mode)
         if E.DockMode()==mode then f:Hide() end
     end
-    function ns.refreshDock()
+    function ns.refreshDock(reset)
+        resetPending=resetPending or reset
         if queued then return end
         queued=true
         C_Timer.After(0,function()
             queued=false
-            Refresh()
+            local r=resetPending
+            resetPending=nil
+            Refresh(r)
         end)
     end
     Float()
