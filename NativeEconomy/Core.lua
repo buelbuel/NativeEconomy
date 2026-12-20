@@ -174,6 +174,67 @@ local function InstallTooltips()
     TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item,AddPrices)
 end
 
+-- Appearance is applied at login; only NativeEconomy's own controls are skinned.
+local modern
+function E.Modern() return modern==true end
+function E.DockMode()
+    local mode=NativeEconomyDB and NativeEconomyDB.dock
+    return (mode==1 or mode==3) and mode or 2
+end
+function E.SkinButton(b)
+    if not modern then return end
+    for _,r in ipairs({b:GetRegions()}) do
+        if r:IsObjectType("Texture") then r:SetAlpha(0) end
+    end
+    local bg=b:CreateTexture(nil,"BACKGROUND")
+    bg:SetAllPoints()
+    local hover=b:CreateTexture(nil,"HIGHLIGHT")
+    hover:SetAllPoints()
+    hover:SetColorTexture(1,1,1,0.075)
+    b.flatBackground=bg
+    b:SetNormalFontObject(GameFontHighlightSmall)
+    b:SetDisabledFontObject(GameFontDisableSmall)
+    local function Enabled(self)
+        local v=self:IsEnabled() and 0.14 or 0.09
+        bg:SetColorTexture(v,v+0.01,v+0.02,1)
+    end
+    b:HookScript("OnEnable",Enabled)
+    b:HookScript("OnDisable",Enabled)
+    Enabled(b)
+end
+local function ModernPanel(f)
+    if not modern then return end
+    f.NineSlice:Hide()
+    f.Bg:Hide()
+    f.PortraitContainer:Hide()
+    f:SetTitleOffsets(12,-30)
+    f:SetTitleColor(CreateColor(0.85,0.87,0.89,1))
+    local bg=f:CreateTexture(nil,"BACKGROUND")
+    bg:SetAllPoints()
+    bg:SetColorTexture(0.065,0.07,0.08,0.99)
+    local header=f:CreateTexture(nil,"ARTWORK")
+    header:SetPoint("TOPLEFT",1,-1)
+    header:SetPoint("TOPRIGHT",-1,-1)
+    header:SetHeight(22)
+    header:SetColorTexture(0.11,0.12,0.13,1)
+    for _,edge in ipairs({"TOP","BOTTOM","LEFT","RIGHT"}) do
+        local line=f:CreateTexture(nil,"BORDER")
+        if edge=="TOP" or edge=="BOTTOM" then
+            line:SetPoint(edge.."LEFT");line:SetPoint(edge.."RIGHT");line:SetHeight(1)
+        else
+            line:SetPoint("TOP"..edge);line:SetPoint("BOTTOM"..edge);line:SetWidth(1)
+        end
+        line:SetColorTexture(0.23,0.25,0.27,1)
+    end
+    local close=f.CloseButton
+    E.SkinButton(close)
+    close:ClearAllPoints()
+    close:SetPoint("TOPRIGHT",-3,-3)
+    close:SetSize(18,18)
+    local x=close:CreateFontString(nil,"OVERLAY","GameFontHighlight")
+    x:SetPoint("CENTER");x:SetText("×")
+end
+
 function E.Panel()
     local name="NativeEconomyFrame"
     local f=CreateFrame("Frame",name,UIParent,"PortraitFrameFlatTemplate")
@@ -196,6 +257,7 @@ function E.Panel()
         f:SetBackgroundColor(CreateColor(r,g,b,0.97))
     end
     f:SetTitle("NativeEconomy")
+    ModernPanel(f)
     f.CloseButton:SetScript("OnClick",function() f:Hide() end)
     f:SetFrameStrata("FULLSCREEN_DIALOG")
     f:SetToplevel(true)
@@ -219,6 +281,7 @@ function E.Button(parent,label,x,y,width,click,point)
     b:SetPoint(point or "TOPLEFT",x,y)
     b:SetText(label)
     b:SetScript("OnClick",click)
+    E.SkinButton(b)
     return b
 end
 local function UIState()
@@ -227,20 +290,110 @@ local function UIState()
     db.ui=type(db.ui)=="table" and db.ui or {}
     return db.ui
 end
+-- Store the floating center in UIParent units. Docking never moves the
+-- target frame and does not change the persisted floating position.
 function E.Position(f)
-    local state=UIState()
-    local pos=state.main
-    if type(pos)=="table" and type(pos.x)=="number" and type(pos.y)=="number" then
-        f:ClearAllPoints()
-        f:SetPoint("CENTER",UIParent,"CENTER",pos.x,pos.y)
+    local detached,dragging,docked,queued,resetPending
+    local hooked={}
+    local function Resize(scale,height)
+        if f:GetScale()==scale and math.abs(f:GetHeight()-height)<0.01 then return end
+        f:SetScale(scale)
+        f:SetHeight(height)
+        if f.geometryChanged then f.geometryChanged() end
     end
+    local function Float(pos)
+        docked=nil
+        local scale=math.min(1,(UIParent:GetWidth()-20)/1080,(UIParent:GetHeight()-40)/520)
+        if scale<=0 then return end
+        Resize(scale,480)
+        pos=pos or UIState().main
+        local x=type(pos)=="table" and type(pos.x)=="number" and pos.x or 0
+        local y=type(pos)=="table" and type(pos.y)=="number" and pos.y or 0
+        f:ClearAllPoints()
+        f:SetPoint("CENTER",UIParent,"CENTER",x/scale,y/scale)
+    end
+    local function Geometry()
+        local mode=E.DockMode()
+        local target=mode==2 and AuctionHouseFrame or mode==3 and ContainerFrameCombinedBags
+        if not target or not target:IsVisible() then return end
+        local factor=target:GetEffectiveScale()/UIParent:GetEffectiveScale()
+        local left,right,top,bottom=target:GetLeft(),target:GetRight(),target:GetTop(),target:GetBottom()
+        if not (left and right and top and bottom and factor>0) then return end
+        left,right,top,bottom=left*factor,right*factor,top*factor,bottom*factor
+        local width,height=UIParent:GetWidth(),top-bottom
+        local function Fit(side)
+            local space=side=="right" and width-right-16 or left-16
+            local scale=math.min(1,factor,space/1080,height/360)
+            if scale<0.58 then return end
+            local lift=math.max(0,32*scale+4-bottom)
+            if top+lift>UIParent:GetHeight()-4 then return end
+            return scale,lift
+        end
+        local side=mode==2 and "right" or "left"
+        local scale,lift=Fit(side)
+        if not scale then side=side=="right" and "left" or "right";scale,lift=Fit(side) end
+        if not scale then return end
+        return target,side,scale,height/scale,lift,left,right,top
+    end
+    local function Dock(target,side,scale,height,lift)
+        Resize(scale,height)
+        f:ClearAllPoints()
+        if side=="right" then f:SetPoint("TOPLEFT",target,"TOPRIGHT",8/scale,lift/scale)
+        else f:SetPoint("TOPRIGHT",target,"TOPLEFT",-8/scale,lift/scale) end
+        docked=target
+    end
+    local function Refresh(reset)
+        if not f:IsVisible() or dragging or InCombatLockdown() then return end
+        if reset then detached=nil end
+        if detached and E.DockMode()~=1 then return end
+        local target,side,scale,height,lift=Geometry()
+        if target then
+            if not hooked[target] then
+                hooked[target]=true
+                target:HookScript("OnSizeChanged",function() ns.refreshDock() end)
+            end
+            Dock(target,side,scale,height,lift)
+        elseif docked or reset then Float() end
+    end
+    function ns.refreshDock(reset)
+        resetPending=resetPending or reset
+        if queued then return end
+        queued=true
+        C_Timer.After(0,function()
+            queued=false
+            local r=resetPending
+            resetPending=nil
+            Refresh(r)
+        end)
+    end
+    Float()
+    f:SetScript("OnDragStart",function(self)
+        if InCombatLockdown() then return end
+        dragging=true
+        self:StartMoving()
+    end)
     f:SetScript("OnDragStop",function(self)
+        if not dragging then return end
         self:StopMovingOrSizing()
+        dragging=nil
+        local factor=self:GetEffectiveScale()/UIParent:GetEffectiveScale()
         local x,y=self:GetCenter()
-        if x and y then
-            UIState().main={x=x-UIParent:GetWidth()/2,y=y-UIParent:GetHeight()/2}
+        local target,side,scale,height,lift,left,right,top=Geometry()
+        local edge=side=="right" and self:GetLeft() or self:GetRight()
+        local currentTop=self:GetTop()
+        if target and edge and currentTop and not InCombatLockdown()
+            and math.abs(edge*factor-(side=="right" and right+8 or left-8))<=28
+            and math.abs(currentTop*factor-top-lift)<=40 then
+            detached=nil
+            Dock(target,side,scale,height,lift)
+        elseif x and y then
+            detached=true
+            local pos={x=x*factor-UIParent:GetWidth()/2,y=y*factor-UIParent:GetHeight()/2}
+            UIState().main=pos
+            Float(pos)
         end
     end)
+    f:HookScript("OnShow",function() ns.refreshDock(true) end)
 end
 function E.PriceStatus()
     local _,at,source=E.Latest()
@@ -287,6 +440,7 @@ function E.Toggle()
 end
 function NativeEconomy_Toggle() E.Toggle() end
 function ns.initEconomy()
+    modern=NativeEconomyDB and NativeEconomyDB.theme==2
     if type(NativeEconomyCharacterDB)~="table" then NativeEconomyCharacterDB={} end
     if type(NativeEconomyCharacterDB.options)~="table" then NativeEconomyCharacterDB.options={} end
     E.icon=C_AddOns.GetAddOnMetadata("NativeEconomy","IconTexture")

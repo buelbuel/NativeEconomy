@@ -1,6 +1,6 @@
 # NativeEconomy
 
-**0.1.0-beta.1 · WoW Forever 1.60.1 · masHugac**
+**0.1.0-beta.2 · WoW Forever 1.60.1 · masHugac**
 
 NativeEconomy tracks gold, inventory value and auction prices. It adds a watchlist, item charts, tooltip prices and recipe estimates to Blizzard’s interface. It runs on its own with no other addon or external library required.
 
@@ -14,13 +14,13 @@ NativeEconomy tracks gold, inventory value and auction prices. It adds a watchli
 
 | Entry point | Action |
 | --- | --- |
-| Coin in the Combined Backpack, AddOn compartment or `/ne` | Toggle the dashboard. |
-| Star, bag, hammer and book in the Combined Backpack | Open Watchlist, Items, Auctions or History directly in one shared window. |
+| Coin in the Combined Backpack | Toggle the last-used NativeEconomy tab. |
+| AddOn compartment or `/ne` | Toggle the dashboard. |
 | Alt + right-click a bag item, AH browse result, profession reagent or output | Open the item’s chart in Search outside combat. Blizzard retains its normal click behavior. |
 | `/ne search` or `/ne <item ID, link or name>` | Open Search or look up an item directly. |
 | `/ne status` | Show the market, snapshot, owned counts, rejected rows, mailbox state and last-click diagnostics. |
 
-Dashboard, Watchlist, Items, Auctions, History and Search share one window. The window remembers its position per character. Dashboard places net worth, the asset bar and the valuation summary above the full-width chart. The strip shows each category’s share of the total. The four values remain readable even when a share is zero.
+Dashboard, Watchlist, Items, Auctions, History and Search share one window. Dashboard uses the full width for the wealth chart and shows a text-first asset breakdown; shares remain available on hover. In native addon settings, **Window docking** chooses Floating, Auction House (default) or Combined Backpack. The window matches the target's body height when enough screen space is available, preferring the AH's right side or the backpack's left side. Drag away to detach, or drag close to the matching edge to snap back. Reopening the window or target restores docking. The floating position is remembered per character. **Appearance** chooses Native or Modern (a minimal flat dark style); apply the appearance with /reload.
 
 **Search.** Enter an item name, ID or item link and press Enter or click Search. Choose a row to display its chart. Partial names match up to 100 locally known items from favorites, holdings, transactions and market data. Results depend on which names the game has cached. Use the item ID or link when a name is missing. Search works away from the auction house and sends no AH queries.
 

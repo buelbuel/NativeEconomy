@@ -68,12 +68,12 @@ local function SetupRow(row, item)
         row.stripe:SetAllPoints()
         row.selected = row:CreateTexture(nil,"ARTWORK")
         row.selected:SetAllPoints()
-        row.selected:SetAtlas("auctionhouse-ui-row-select")
-        row.selected:SetBlendMode("ADD")
+        if E.Modern() then row.selected:SetColorTexture(0.30,0.42,0.45,0.42)
+        else row.selected:SetAtlas("auctionhouse-ui-row-select");row.selected:SetBlendMode("ADD") end
         local highlight = row:CreateTexture(nil,"HIGHLIGHT")
         highlight:SetAllPoints()
-        highlight:SetAtlas("auctionhouse-ui-row-highlight")
-        highlight:SetBlendMode("ADD")
+        if E.Modern() then highlight:SetColorTexture(1,1,1,0.06)
+        else highlight:SetAtlas("auctionhouse-ui-row-highlight");highlight:SetBlendMode("ADD") end
         row.icon = row:CreateTexture(nil,"OVERLAY")
         row.icon:SetSize(15,15)
         row.star = row:CreateTexture(nil,"OVERLAY")
@@ -91,7 +91,10 @@ local function SetupRow(row, item)
         row:SetScript("OnLeave",GameTooltip_Hide)
         row:SetScript("OnHide",function(self) if GameTooltip:GetOwner()==self then GameTooltip:Hide() end end)
     end
-    row.stripe:SetAtlas(item.index%2==1 and "auctionhouse-rowstripe-1" or "auctionhouse-rowstripe-2")
+    if E.Modern() then
+        local shade=item.index%2==1 and 0.085 or 0.105
+        row.stripe:SetColorTexture(shade,shade+0.008,shade+0.014,1)
+    else row.stripe:SetAtlas(item.index%2==1 and "auctionhouse-rowstripe-1" or "auctionhouse-rowstripe-2") end
     row.selected:SetShown(item==selected)
     row.star:SetShown(tab==1)
     if item.uncached and C_Item.IsItemDataCachedByID(item.id) then
@@ -380,6 +383,8 @@ local function Switch(id)
     window:UnregisterEvent("ITEM_DATA_LOAD_RESULT")
     wipe(pending)
     tab=id-1
+    NativeEconomyCharacterDB.ui=NativeEconomyCharacterDB.ui or {}
+    NativeEconomyCharacterDB.ui.lastTab=tab
     window.section=sections[tab]
     window.disabled:SetShown(tab==0 and not E.Enabled("wealth"))
     window.list:SetShown(tab~=0)
@@ -398,14 +403,46 @@ local function Switch(id)
     if tab==5 and submitted~=window.search.box:GetText() then Search() else Populate() end
 end
 
+local function SelectTab(id)
+    PanelTemplates_SetTab(window,id)
+    if E.Modern() then
+        for i,b in ipairs(window.Tabs) do
+            b.flatBackground:SetColorTexture(i==id and 0.17 or 0.10,i==id and 0.20 or 0.11,i==id and 0.22 or 0.12,1)
+            b.Text:SetPoint("CENTER",b,"CENTER",0,0)
+            b.activeLine:SetShown(i==id)
+        end
+    end
+    Switch(id)
+end
 local function CreateWindow()
     local f = E.Panel()
-    f.tabs = CreateFrame("Frame",nil,f,"TabSystemTemplate")
-    f.tabs:SetPoint("TOPLEFT",f,"BOTTOMLEFT",14,3)
-    f.tabs.minTabWidth = 100
-    for i=0,#sections do f.tabs:AddTab(sections[i]) end
-    f.tabs:SetTabSelectedCallback(Switch)
-    f.disabled=E.Text(f,"GameFontHighlight",20,-232,1040)
+    -- Use the native AH's base tab template and bottom alignment.
+    f.Tabs={}
+    f.minTabWidth=100
+    f.numTabs=#sections+1
+    for i=1,f.numTabs do
+        local b=CreateFrame("Button",f:GetName().."Tab"..i,f,"PanelTabButtonTemplate")
+        f.Tabs[i]=b
+        b:SetID(i)
+        b:SetText(sections[i-1])
+        PanelTemplates_TabResize(b,0,nil,f.minTabWidth)
+        if i==1 then b:SetPoint("BOTTOMLEFT",f,"BOTTOMLEFT",20,-28)
+        else b:SetPoint("LEFT",f.Tabs[i-1],"RIGHT",E.Modern() and 2 or -15,0) end
+        if E.Modern() then
+            E.SkinButton(b)
+            b.activeLine=b:CreateTexture(nil,"ARTWORK")
+            b.activeLine:SetPoint("BOTTOMLEFT");b.activeLine:SetPoint("BOTTOMRIGHT")
+            b.activeLine:SetHeight(2)
+            b.activeLine:SetColorTexture(0.48,0.68,0.70,1)
+            b.activeLine:Hide()
+        end
+        b:SetScript("OnClick",function(self)
+            SelectTab(self:GetID())
+            PlaySound(SOUNDKIT.IG_CHARACTER_INFO_TAB)
+        end)
+    end
+    f.disabled=E.Text(f,"GameFontHighlight",20,0,1040)
+    f.disabled:ClearAllPoints();f.disabled:SetPoint("CENTER")
     f.disabled:SetJustifyH("CENTER")
     f.disabled:SetText("Enable wealth tracking in Settings to use the dashboard.")
     local list=CreateFrame("Frame",nil,f)
@@ -433,6 +470,7 @@ local function CreateWindow()
     f.headers = {}
     for i=1,5 do
         local h = CreateFrame("Button",nil,list,"ColumnDisplayButtonShortTemplate")
+        E.SkinButton(h)
         h.arrow = h:CreateTexture(nil,"OVERLAY")
         h.arrow:SetAtlas("auctionhouse-ui-sortarrow",true)
         h.arrow:SetPoint("RIGHT",-5,0)
@@ -450,7 +488,8 @@ local function CreateWindow()
     f.scroll:SetWidth(468)
     local bg = list:CreateTexture(nil,"BACKGROUND")
     bg:SetAllPoints(f.scroll)
-    bg:SetAtlas("auctionhouse-background-index")
+    if E.Modern() then bg:SetColorTexture(0.075,0.08,0.09,1)
+    else bg:SetAtlas("auctionhouse-background-index") end
     local bar = CreateFrame("EventFrame",nil,list,"MinimalScrollBar")
     bar:SetPoint("TOPLEFT",f.scroll,"TOPRIGHT",5,0)
     bar:SetPoint("BOTTOMLEFT",f.scroll,"BOTTOMRIGHT",5,0)
@@ -458,8 +497,10 @@ local function CreateWindow()
     view:SetElementExtent(21)
     view:SetElementInitializer("Button",SetupRow)
     ScrollUtil.InitScrollBoxListWithScrollBar(f.scroll,bar,view)
-    f.note = E.Text(list,"GameFontDisableSmall",20,-445,480)
-    f.empty = E.Text(list,"GameFontHighlight",540,-232,500)
+    f.note = E.Text(list,"GameFontDisableSmall",20,0,480)
+    f.note:ClearAllPoints();f.note:SetPoint("BOTTOMLEFT",20,18)
+    f.empty = E.Text(list,"GameFontHighlight",540,0,500)
+    f.empty:ClearAllPoints();f.empty:SetPoint("RIGHT",-20,0)
     f.empty:SetJustifyH("CENTER")
     f.detail = E.Inspector(f,NativeEconomyCharacterDB.watchPeriod or E.DefaultDays(),function(days)
         NativeEconomyCharacterDB.watchPeriod = days
@@ -481,6 +522,17 @@ local function CreateWindow()
         searching=nil
         if timer then timer:Cancel(); timer=nil end
     end)
+    local geometryQueued
+    f.geometryChanged=function()
+        if geometryQueued then return end
+        geometryQueued=true
+        C_Timer.After(0,function()
+            geometryQueued=nil
+            if not f:IsVisible() then return end
+            if tab==0 then ns.dashboardResized()
+            else f.detail:RefreshGeometry() end
+        end)
+    end
     selection[1] = NativeEconomyCharacterDB.watchSelection
     return f
 end
@@ -504,7 +556,12 @@ function ns.openTab(target,toggle,query)
     if query~=nil then window.search.box:SetText(tostring(query)) end
     window:Show()
     window:Raise()
-    window.tabs:SetTab(target+1)
+    SelectTab(target+1)
+end
+function ns.toggleBagEconomy()
+    local state=NativeEconomyCharacterDB.ui
+    local last=tab or (state and state.lastTab)
+    ns.openTab(type(last)=="number" and sections[last] and last or 0,true)
 end
 
 function ns.inspectorRefresh(days)

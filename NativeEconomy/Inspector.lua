@@ -87,7 +87,8 @@ end
 function E.Inspector(panel, days, onPeriod)
     local view = CreateFrame("Frame", nil, panel)
     view:SetPoint("TOPRIGHT")
-    view:SetSize(560, panel:GetHeight())
+    view:SetPoint("BOTTOMRIGHT")
+    view:SetWidth(560)
     view.ShowItem, view.UpdateOwned = ShowItem, UpdateOwned
     local fields = {"latest", "median", "owned", "value"}
     for i, name in ipairs({"Latest Price", "7d Median", "Owned Quantity", "Owned Value"}) do
@@ -108,12 +109,17 @@ function E.Inspector(panel, days, onPeriod)
             view[i==3 and "quantityHover" or "valueHover"] = hover
         end
     end
-    view.status = E.Text(view, "GameFontHighlightSmall", 20, 35-panel:GetHeight(), 340)
+    view.status = E.Text(view, "GameFontHighlightSmall", 20, 0, 340)
+    view.status:ClearAllPoints();view.status:SetPoint("BOTTOMLEFT",20,23)
     view.link = CopyLink(view)
     view.plot = E.Chart(view, days, function(period)
         if onPeriod then onPeriod(period) end
         PriceChart(view)
     end)
+    view.RefreshGeometry=function(self)
+        self.plot.start=nil
+        if self.itemID and self:IsVisible() then PriceChart(self) end
+    end
     view:SetScript("OnHide", function() view.link:Hide() end)
     view:Hide()
     return view

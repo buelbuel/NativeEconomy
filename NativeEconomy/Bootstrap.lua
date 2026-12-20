@@ -245,7 +245,7 @@ listener:SetScript("OnEvent", function(self, event, arg, second, auctionID)
             "AUCTION_HOUSE_FAVORITES_UPDATED", "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED",
             "AUCTION_HOUSE_BROWSE_RESULTS_ADDED", "AUCTION_HOUSE_BROWSE_FAILURE",
             "ITEM_KEY_ITEM_INFO_RECEIVED",
-            "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED",
+            "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED", "DISPLAY_SIZE_CHANGED", "UI_SCALE_CHANGED",
         }) do self:RegisterEvent(name) end
         ns.registerSettings()
     elseif event == "GLOBAL_MOUSE_DOWN" then
@@ -256,8 +256,12 @@ listener:SetScript("OnEvent", function(self, event, arg, second, auctionID)
         ns.wealthEvent(event)
         ns.scanEvent(event)
         ns.favoriteEvent(event)
+        if E.DockMode()==2 and ns.refreshDock then ns.refreshDock(true) end
+    elseif event == "DISPLAY_SIZE_CHANGED" or event == "UI_SCALE_CHANGED" then
+        if ns.refreshDock then ns.refreshDock(true) end
     elseif event == "PLAYER_REGEN_ENABLED" then
         ns.layoutBagButtons()
+        if ns.refreshDock then ns.refreshDock() end
         ns.wealthEvent(event)
         ns.craftingEvent(event)
         ns.scanEvent(event)

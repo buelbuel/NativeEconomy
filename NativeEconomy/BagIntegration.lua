@@ -20,12 +20,8 @@ function ns.initBagButtons()
         end
         if not tools then
             tools = CreateFrame("Frame", nil, bag)
-            tools:SetSize(126,22)
-            Button(0, E.icon, "Economy Dashboard", E.Toggle)
-            Button(26, "auctionhouse-icon-favorite", "Watchlist", function() ns.openTab(1,true) end)
-            Button(52, "Interface\\Icons\\INV_Misc_Bag_08", "Items", function() ns.openTab(2,true) end)
-            Button(78, "Interface\\Icons\\INV_Hammer_04", "Auctions", function() ns.openTab(3,true) end)
-            Button(104, "Interface\\Icons\\INV_Misc_Book_09", "History", function() ns.openTab(4,true) end)
+            tools:SetSize(22,22)
+            Button(0, E.icon, "NativeEconomy · Open last tab", ns.toggleBagEconomy)
         end
         -- Forever anchors search at (62,-37). Mouse mode uses a fixed
         -- width and a sort button. Gamepad mode stretches to the right edge.
@@ -45,7 +41,11 @@ function ns.initBagButtons()
     -- Blizzard reuses the same search box for separate bags and restores
     -- its own anchors and width on every UpdateSearchBox.
     hooksecurefunc(bag, "UpdateSearchBox", Layout)
-    bag:HookScript("OnShow", Layout)
+    local function DockContext()
+        if E.DockMode()==3 and ns.refreshDock then ns.refreshDock(true) end
+    end
+    bag:HookScript("OnShow", function() Layout();DockContext() end)
+    bag:HookScript("OnHide", DockContext)
     bag:HookScript("OnSizeChanged", Layout)
     ns.layoutBagButtons = Layout
     Layout()

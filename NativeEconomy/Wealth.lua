@@ -478,28 +478,14 @@ end
 local function Render(t,now,redraw)
     local f=window
     local loaded=E.HasPrices()
-    local sum=(loaded or t.pending>0) and t.net or t.gold
     E.Value(f.net, (loaded or t.pending>0) and t.net, E.colors.net)
-    local offset=0
     for _,row in ipairs(f.assets) do
         local v=t[row.key]
         if row.key=="ah" then
             v=(loaded and (db.auctions or t.returned+t.purchased>0) or t.pending>0) and (v+t.pending) or nil
         elseif row.key~="gold" and (not loaded or (row.key=="bank" and not db.bank)) then v=nil end
         E.Value(row.value, v, row.color)
-        local width=sum>0 and f.distribution:GetWidth()*(v or 0)/sum or 0
-        if row.offset~=offset then
-            row.segment:SetPoint("TOPLEFT",f.distribution,"TOPLEFT",offset,0)
-            row.offset=offset
-        end
-        if row.width~=width then
-            row.segment:SetWidth(math.max(0.01,width))
-            row.segment:SetShown(width>0)
-            row.width=width
-        end
-        offset=offset+width
     end
-    f.distribution:SetAlpha(loaded and 1 or 0.4)
     f.valuation=t
     local notes=t.notes
     local status=t.complete and "All tracked assets priced" or (notes[1] or "Valuation details")
@@ -662,42 +648,24 @@ function ns.dashboard(parent)
         f.net=E.Text(f,"GameFontHighlightLarge",20,-59,170)
         f.net:SetWordWrap(false)
         f.assets={}
-        local bar=CreateFrame("Frame",nil,f)
-        bar:SetSize(648,46)
-        bar:SetPoint("TOPLEFT",196,-37)
-        local bg=bar:CreateTexture(nil,"BACKGROUND")
-        bg:SetAllPoints()
-        bg:SetColorTexture(0.10,0.10,0.11,1)
-        -- Keep the share strip proportional. A narrow or zero share must
-        -- never hide a category's value or its tooltip.
-        f.distribution=CreateFrame("Frame",nil,bar)
-        f.distribution:SetSize(648,7)
-        f.distribution:SetPoint("TOPLEFT")
+        -- Text-first asset breakdown; shares remain available on hover.
         local colors={{0.90,0.76,0.48},{0.46,0.80,0.74},{0.78,0.63,0.83},{0.67,0.82,0.51}}
         local keys={"gold","bag","bank","ah"}
+        local valueColor={0.88,0.89,0.91}
         for i,name in ipairs({"Gold","Inventory","Bank","Auctions"}) do
-            local color=colors[i]
-            local segment=f.distribution:CreateTexture(nil,"ARTWORK")
-            segment:SetHeight(7)
-            segment:SetColorTexture(unpack(color))
-            segment:Hide()
-            local hover=CreateFrame("Frame",nil,bar)
-            hover:SetPoint("TOPLEFT",(i-1)*162,0)
-            hover:SetSize(162,46)
-            local tint=hover:CreateTexture(nil,"BACKGROUND")
-            tint:SetPoint("TOPLEFT",0,-7)
-            tint:SetPoint("BOTTOMRIGHT",-1,0)
-            tint:SetColorTexture(color[1],color[2],color[3],0.13)
-            local label=E.Text(hover,"GameFontHighlightSmall",10,-11,142)
+            local hover=CreateFrame("Frame",nil,f)
+            hover:SetPoint("TOPLEFT",196+(i-1)*162,-38)
+            hover:SetSize(162,42)
+            local label=E.Text(hover,"GameFontHighlightSmall",10,-6,142)
             label:SetText(name)
-            label:SetTextColor(unpack(color))
-            local value=E.Text(hover,"GameFontHighlightSmall",10,-26,142)
+            label:SetTextColor(unpack(colors[i]))
+            local value=E.Text(hover,"GameFontHighlight",10,-21,142)
             value:SetWordWrap(false)
             hover.key,hover.title=keys[i],name
             hover:EnableMouse(true)
             hover:SetScript("OnEnter",AssetTooltip)
             hover:SetScript("OnLeave",GameTooltip_Hide)
-            f.assets[i]={hover=hover,segment=segment,value=value,color=color,key=keys[i]}
+            f.assets[i]={hover=hover,value=value,color=valueColor,key=keys[i]}
         end
         local coverage=CreateFrame("Frame",nil,f)
         coverage:SetSize(206,30);coverage:SetPoint("TOPRIGHT",-20,-45)
@@ -744,8 +712,10 @@ function ns.dashboard(parent)
             {key="gold",label="Gold",color=E.colors.gold,points={}},
         }
         f.plot=E.Chart(f,7,function() if f.valuation then Render(f.valuation,time(),true) end end)
-        f.status=E.Text(f,"GameFontHighlightSmall",20,-419,820)
-        f.scanHint=E.Text(f,"GameFontDisableSmall",20,-445,820)
+        f.status=E.Text(f,"GameFontHighlightSmall",20,0,820)
+        f.status:ClearAllPoints();f.status:SetPoint("BOTTOMLEFT",20,49)
+        f.scanHint=E.Text(f,"GameFontDisableSmall",20,0,820)
+        f.scanHint:ClearAllPoints();f.scanHint:SetPoint("BOTTOMLEFT",20,23)
         f.scan=E.Button(f,"Scan AH",-20,46,160,E.StartScan,"BOTTOMRIGHT")
         local load=E.Button(f,"Import online history",-20,20,160,E.LoadDownloadedPrices,"BOTTOMRIGHT")
         f.import=load
@@ -764,6 +734,11 @@ function ns.dashboard(parent)
     window:Show()
     ns.scanStatusChanged()
     if t then Save(t,now);Render(t,now,true) end
+end
+function ns.dashboardResized()
+    if window and window:IsVisible() and window.valuation then
+        Render(window.valuation,time(),true)
+    end
 end
 function ns.scanStatusChanged()
     if not window or not window:IsVisible() then return end

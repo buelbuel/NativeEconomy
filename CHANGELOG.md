@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.0-beta.2 — 2026-12-20
+
+- Simplified the dashboard into a clean text-first asset breakdown without tinted panels or a stacked bar.
+- Optional magnetic docking to the Auction House or Combined Backpack, with matching window height and movable positioning.
+- Native AH-style tabs, plus an optional minimal Modern appearance.
+- Replaced five backpack shortcuts with one coin button that opens the last-used tab.
+
+The addon data model and companion are unchanged.
+
 ## 0.1.0-beta.1 — 2026-12-19
 
 - **Auctions** keeps split sales separate, handles incomplete owned results and clears settled rows. Verified invoices can fill missing transaction details.
