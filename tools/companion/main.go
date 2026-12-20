@@ -69,7 +69,7 @@ func get(ctx context.Context, endpoint string, query url.Values, dst any) error 
 	if err != nil {
 		return err
 	}
-	req.Header.Set("User-Agent", "NativeEconomy-Companion/0.1.0-beta.1")
+	req.Header.Set("User-Agent", "NativeEconomy-Companion/1.0.0")
 	req.Header.Set("Accept", "application/json")
 	res, err := client.Do(req)
 	if err != nil {
@@ -207,7 +207,7 @@ func dailyPrices(r historyResponse) (map[int][]int64, error) {
 
 func readCache(path, region string, house int) (cache, error) {
 	var c cache
-	b, err := os.ReadFile(path)
+	b, err := readLocal(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return cache{Version: 1, Region: region, House: house}, nil
 	}
@@ -404,10 +404,13 @@ func syncPrices(ctx context.Context, c config, latest int64) error {
 	if err != nil {
 		return err
 	}
+	data := luaData(market, items.TS, history.Days, hours, daily, hourly, current)
+	if len(blob) > limit || len(data) > limit {
+		return errors.New("generated data exceeds cache size limit")
+	}
 	if err = atomicWrite(cachePath, blob); err != nil {
 		return err
 	}
-	data := luaData(market, items.TS, history.Days, hours, daily, hourly, current)
 	if err = atomicWrite(backup, data); err != nil {
 		return err
 	}
@@ -448,8 +451,8 @@ func run() error {
 	default:
 		return errors.New("invalid faction")
 	}
-	if _, err := os.Stat(filepath.Join(c.addon, "NativeEconomy.toc")); err != nil {
-		return fmt.Errorf("not the installed NativeEconomy folder: %w", err)
+	if info, err := os.Stat(filepath.Join(c.addon, "NativeEconomy.toc")); err != nil || !info.Mode().IsRegular() {
+		return errors.New("select the addon folder containing NativeEconomy.toc")
 	}
 	if err := prepareCache(&c); err != nil {
 		return err

@@ -42,7 +42,7 @@ func refresh(ctx context.Context, c config) (time.Time, error) {
 	stamp, restoreErr := ensureProjection(c)
 	now := time.Now()
 	var last int64
-	if b, err := os.ReadFile(attempt); err == nil {
+	if b, err := readLocal(attempt); err == nil {
 		last, err = strconv.ParseInt(strings.TrimSpace(string(b)), 10, 64)
 		if err != nil || last <= 0 {
 			return now.Add(syncInterval), errors.New("invalid request cooldown")
@@ -63,6 +63,9 @@ func refresh(ctx context.Context, c config) (time.Time, error) {
 		return next, nil
 	}
 	if restoreErr != nil {
+		if !errors.Is(restoreErr, invalidDownload) {
+			return now.Add(syncInterval), restoreErr
+		}
 		log.Printf("Cache restore: %v", restoreErr)
 	}
 	// Reserve the hour before any network I/O, even if the process exits.
