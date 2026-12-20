@@ -233,7 +233,7 @@ listener:SetScript("OnEvent", function(self, event, arg, second, auctionID)
         ns.initBagButtons()
         if not ns.layoutBagButtons then self:RegisterEvent("ADDON_LOADED") end
         for _, name in ipairs({
-            "GLOBAL_MOUSE_DOWN", "TRADE_SKILL_SHOW", "TRADE_SKILL_CLOSE",
+            "MODIFIER_STATE_CHANGED", "GLOBAL_MOUSE_DOWN", "TRADE_SKILL_SHOW", "TRADE_SKILL_CLOSE",
             "PLAYER_MONEY", "BAG_UPDATE", "BAG_UPDATE_DELAYED", "BANKFRAME_OPENED", "BANKFRAME_CLOSED",
             "PLAYERBANKSLOTS_CHANGED", "BANK_TABS_CHANGED", "OWNED_AUCTIONS_UPDATED", "AUCTION_HOUSE_THROTTLED_SYSTEM_READY",
             "ITEM_PURCHASED", "AUCTION_HOUSE_PURCHASE_COMPLETED", "AUCTION_HOUSE_SHOW_ERROR",
@@ -252,6 +252,10 @@ listener:SetScript("OnEvent", function(self, event, arg, second, auctionID)
     elseif event == "ADDON_LOADED" then
         ns.initBagButtons()
         if ns.layoutBagButtons then self:UnregisterEvent(event) end
+    elseif event == "MODIFIER_STATE_CHANGED" then
+        if Plain(arg) and (arg=="LSHIFT" or arg=="RSHIFT") and E.Enabled("selling") and not InCombatLockdown() then
+            E.RefreshTooltips()
+        end
     elseif event == "GLOBAL_MOUSE_DOWN" then
         if Plain(arg) then OnMouseDown(arg) end
     elseif event == "TRADE_SKILL_SHOW" or event == "TRADE_SKILL_CLOSE" then

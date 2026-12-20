@@ -18,6 +18,14 @@ Open Dashboard with `/ne` or the addon compartment. The Combined Backpack coin t
 
 Under **Settings → AddOns → NativeEconomy**, choose the chart period and docking or toggle tracking, tooltip prices and recipe estimates. Docked windows open and close with the Auction House or Combined Backpack. You can still open NativeEconomy manually when the parent is closed. Floating mode remembers its position per character.
 
+## Selling recommendations
+
+Hover an item to compare its vendor value with the estimated proceeds of a faction auction. Bag tooltips use the hovered stack. Items and owned-value details use up to one unbound stack from bags, then bank stock if bags are empty. A generic item link uses one unit.
+
+Hold **Shift** for the [5% faction cut](https://umbralmarket.com/forever/auction-houses), break-even price, advantage and potential deposit loss for the selected duration. A sale returns the deposit. An expired listing loses it. Estimates use the latest eligible quote and cannot predict a sale.
+
+The default minimum advantage is **5 silver per listing**. Smaller gains favor the vendor. A qualifying gain that one expiry could erase is marked marginal. Adjust the minimum from any profit to 1 gold or disable recommendations in Settings. All selling stays manual.
+
 ## Pricing and troubleshooting
 
 At a faction capital auction house, choose **Scan AH** and leave it open until the scan finishes. Scans have a 15-minute cooldown. A local scan wins a timestamp tie. Prices are minimum unit buyouts for the selected market. Variants can share a base price. A dash means information is unavailable.
@@ -26,7 +34,7 @@ Visit the character bank, Blizzard’s Auctions tab and the full inbox to refres
 
 ## Optional companion
 
-The optional Windows x64 companion imports prices and history from [Umbral Market](https://umbralmarket.com/forever). Provider quotes expire 60 minutes after observation, even after a fresh download. Older history remains chartable. The addon falls back to the last complete local scan when available.
+The optional Windows x64 companion shows the selected installation, market and refresh times in a native window. It can minimize to the system tray. It imports prices and history from [Umbral Market](https://umbralmarket.com/forever). Provider quotes expire 60 minutes after observation, even after a fresh download. Older history remains chartable. The addon falls back to the last complete local scan when available.
 
 Download [NativeEconomy-Companion.exe](https://github.com/buelbuel/NativeEconomy/releases/latest/download/NativeEconomy-Companion.exe) from [GitHub Releases](https://github.com/buelbuel/NativeEconomy/releases). See the [companion guide](tools/companion/README.md) for market selection and updates.
 

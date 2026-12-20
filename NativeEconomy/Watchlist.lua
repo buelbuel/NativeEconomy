@@ -69,6 +69,13 @@ local function HoverRow(row)
     GameTooltip:Show()
 end
 
+local function Listing(row,id)
+    local item=row:GetElementData()
+    if not item or item.id~=id then return end
+    if tab==2 then return E.StockListing(id) end
+    if tab==3 and not item.sold then return item.quantity end
+end
+
 local function SetupRow(row, item)
     if not row.cells then
         row.stripe = row:CreateTexture(nil,"BACKGROUND")
@@ -92,6 +99,7 @@ local function SetupRow(row, item)
             row.cells[i] = cell
         end
         row:SetScript("OnClick",function(self) SelectItem(self:GetElementData()) end)
+        row.neListing,row.neRefresh=Listing,HoverRow
         row:SetScript("OnEnter",HoverRow)
         row:SetScript("OnLeave",GameTooltip_Hide)
         row:SetScript("OnHide",function(self) if GameTooltip:GetOwner()==self then GameTooltip:Hide() end end)

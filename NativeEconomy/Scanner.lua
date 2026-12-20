@@ -5,7 +5,7 @@ local request,job,message
 local cooldown=900
 -- Keep neutral houses out of the faction database. Only known faction
 -- capital maps are enabled.
-local function AtFactionHouse()
+function E.AtFactionHouse()
     local faction=UnitFactionGroup("player")
     if issecretvalue and issecretvalue(faction) then return false end
     local allowed=E.cities[faction]
@@ -30,7 +30,7 @@ function E.ScanState()
     if InCombatLockdown() then return false,"Scan AH","Unavailable in combat" end
     if not AH or not AH.ReplicateItems or not AH.GetReplicateItemInfo or not AH.GetNumReplicateItems then return false,"Scan AH","Full scan API unavailable" end
     if not AuctionHouseFrame or not AuctionHouseFrame:IsShown() then return false,"Scan AH","Open faction auction house" end
-    if not AtFactionHouse() or not E.Market() then return false,"Scan AH","Faction capital / known market required" end
+    if not E.AtFactionHouse() or not E.Market() then return false,"Scan AH","Faction capital / known market required" end
     local db=NativeEconomyCharacterDB
     local remaining=math.max(0,(db and db.lastScanAttempt or 0)+cooldown-time())
     if remaining>0 then return false,string.format("Scan in %d:%02d",math.floor(remaining/60),remaining%60),message,true end
@@ -159,7 +159,7 @@ local function Process(j)
         until #j.work==0 or debugprofilestop()>=deadline
     else
         -- Publication gets its own frame and a final cancellation check.
-        if not AtFactionHouse() then Finish("Market changed; scan discarded");return end
+        if not E.AtFactionHouse() then Finish("Market changed; scan discarded");return end
         Commit(j)
         return
     end
@@ -177,7 +177,7 @@ function ns.scanEvent(name)
     if name=="REPLICATE_ITEM_LIST_UPDATE" then
         if not request then return end
         local token=request
-        if not AtFactionHouse() or E.Market()~=token.market then Finish("Market changed; scan discarded");return end
+        if not E.AtFactionHouse() or E.Market()~=token.market then Finish("Market changed; scan discarded");return end
         local count=AH.GetNumReplicateItems()
         if not E.Number(count) or count<=0 or count~=math.floor(count) then Finish("Empty scan; previous prices kept");return end
         -- GetReplicateItemInfo emits this event again as individual item data

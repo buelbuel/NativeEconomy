@@ -409,6 +409,10 @@ function E.OwnedTooltip(owner)
     GameTooltip:AddDoubleLine("Known total",tostring(total or "—"))
     GameTooltip:AddDoubleLine("Price per unit",E.Money(price),1,1,1,unpack(E.colors.gold))
     GameTooltip:AddDoubleLine("Owned value",E.Money(total and price and total*price),1,1,1,unpack(E.colors.inventory))
+    if E.Enabled("selling") and E.Enabled("wealth") and not InCombatLockdown() then
+        local n,_,_,bound=E.StockListing(id)
+        if bags[id] or stored and stored>0 then E.AddSelling(GameTooltip,id,n,price,nil,nil,nil,bound) end
+    end
     GameTooltip:AddLine("Market estimate includes bound items. Sold items are excluded.",0.7,0.7,0.7,true)
     local now=time()
     if not E.Enabled("wealth") or not count or not bank or not auctions or db.bankIncomplete or db.ahIncomplete

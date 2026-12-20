@@ -2,7 +2,7 @@
 ## Title: NativeEconomy
 ## Notes: Wealth, auction history, market prices and crafting estimates. Data by Umbral Market: https://umbralmarket.com/forever
 ## Author: masHugac
-## Version: 1.0.0
+## Version: 1.1.0
 ## IconTexture: Interface\Icons\INV_Misc_Coin_01
 ## AddonCompartmentFunc: NativeEconomy_Toggle
 ## SavedVariables: NativeEconomyDB
@@ -11,6 +11,7 @@ Data.lua
 Core.lua
 Prices.lua
 Scanner.lua
+Selling.lua
 Chart.lua
 Inspector.lua
 Reconcile.lua

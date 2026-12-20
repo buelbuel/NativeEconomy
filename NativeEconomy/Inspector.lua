@@ -104,6 +104,7 @@ function E.Inspector(panel, days, onPeriod)
             hover:SetPoint("TOPLEFT", x, -40)
             hover:SetSize(124, 42)
             hover:EnableMouse(true)
+            hover.neRefresh=E.OwnedTooltip
             hover:SetScript("OnEnter", E.OwnedTooltip)
             hover:SetScript("OnLeave", GameTooltip_Hide)
             view[i==3 and "quantityHover" or "valueHover"] = hover

@@ -76,22 +76,48 @@ local function TooltipItemID(tooltip,data)
     end
 end
 
--- Only use quantities from the actual tooltip owner, not a character's
--- total inventory count or an unrelated auction.
+-- Prefer Blizzard's actual tooltip target over an aggregate inventory count.
+local function BagStack(bag,slot,id)
+    if not plain(bag) or type(bag)~="number" or not E.Number(slot) or slot<1 then return end
+    local info=C_Container.GetContainerItemInfo(bag,slot)
+    if not E.Table(info) or not E.Number(info.itemID) or info.itemID~=id or not E.Number(info.stackCount) then return end
+    local location
+    if bag>=0 and bag<=NUM_TOTAL_BAG_FRAMES and E.Enabled("selling") then
+        location=ItemLocation:CreateFromBagAndSlot(bag,slot)
+    end
+    return info.stackCount,location,info
+end
 local function TooltipStack(tooltip,id)
-    local owner=tooltip.GetOwner and tooltip:GetOwner()
+    local owner=tooltip:GetOwner()
+    if owner and owner:IsForbidden() then return end
+    if owner and owner.neListing then return owner:neListing(id) end
+    local ah=AuctionHouseFrame
+    if ah and ah:IsShown() then
+        local sell=ah.CommoditiesSellFrame
+        if not sell or not sell:IsShown() then sell=ah.ItemSellFrame end
+        if owner and sell and sell:IsShown() and sell.ItemDisplay and
+            (owner==sell.ItemDisplay or owner==sell.ItemDisplay.ItemButton) then
+            local item=sell:GetItem()
+            if item and item:IsValid() then
+                local itemID=C_Item.GetItemID(item)
+                if E.Number(itemID) and itemID==id then return sell:GetQuantity(),item end
+            end
+        end
+    end
+    local primary=tooltip:GetPrimaryTooltipInfo()
+    if E.Table(primary) and plain(primary.getterName) and E.Table(primary.getterArgs) then
+        if primary.getterName=="GetBagItem" then
+            return BagStack(primary.getterArgs[1],primary.getterArgs[2],id)
+        elseif primary.getterName=="GetInventoryItem" and plain(primary.getterArgs[1])
+            and primary.getterArgs[1]=="player" then
+            return 1,nil,nil,true
+        end
+    end
     for i=1,16 do
         if not owner then break end
         if owner.GetBagID and owner.GetID then
-            local bag,slot=owner:GetBagID(),owner:GetID()
-            if plain(bag) and type(bag)=="number" and E.Number(slot) and slot>=1 then
-                local info=C_Container.GetContainerItemInfo(bag,slot)
-                if E.Table(info) and E.Number(info.itemID) and info.itemID==id and E.Number(info.stackCount) then
-                    return info.stackCount
-                end
-            end
-        end
-        if owner.GetRowData then
+            return BagStack(owner:GetBagID(),owner:GetID(),id)
+        elseif owner.GetRowData then
             local row=owner:GetRowData()
             if E.Table(row) and E.Table(row.itemKey) and E.Number(row.itemKey.itemID)
                 and row.itemKey.itemID==id and E.Number(row.quantity) and E.Number(row.auctionID) then
@@ -110,7 +136,7 @@ end
 local tooltips={}
 local function AddMedian(tooltip,q)
     if q.formatted then
-        tooltip:AddDoubleLine("7d median of daily lows",q.formatted,0.65,0.65,0.65,unpack(E.colors.gold))
+        tooltip:AddDoubleLine(q.price and "7d median of daily lows" or "Historical · 7d median",q.formatted,0.65,0.65,0.65,unpack(E.colors.gold))
     end
 end
 
@@ -122,27 +148,29 @@ local function AddPrices(tooltip,data)
     if not E.Table(primary) or data~=primary then return end
     local id=TooltipItemID(tooltip,data)
     if not id then return end
-    state.id=id
     local prices,at,source=E.Latest()
-    if not prices then
-        tooltip:AddLine("AH: no prices — scan from Economy",unpack(E.colors.missing))
-        return
-    end
+    state.id=id
     local now=time()
     local q=Quote(id,now)
-    local color=q.price and E.colors.gold or E.colors.missing
-    tooltip:AddDoubleLine("AH latest / unit",q.unit,0.85,0.75,0.42,unpack(color))
-    local count=TooltipStack(tooltip,id)
-    if count and count>1 then
-        if count~=q.count then
-            q.count=count
-            q.label="AH latest / x"..count
-            q.stack=q.price and E.Money(q.price*count) or q.unit
+    local count,location,info,bound=TooltipStack(tooltip,id)
+    if not E.Number(count) or count<1 then count=1 end
+    if prices then
+        local color=q.price and E.colors.gold or E.colors.missing
+        tooltip:AddDoubleLine("AH latest / unit",q.unit,0.85,0.75,0.42,unpack(color))
+        if count>1 and q.price then
+            if count~=q.count then
+                q.count=count
+                q.label="AH latest / ×"..count
+                q.stack=E.Money(q.price*count)
+            end
+            tooltip:AddDoubleLine(q.label,q.stack,0.85,0.75,0.42,unpack(color))
         end
-        tooltip:AddDoubleLine(q.label,q.stack,0.85,0.75,0.42,unpack(color))
+        if now-at>7200 then tooltip:AddLine("AH snapshot older than 2 hours",0.9,0.5,0.2) end
+        tooltip:AddLine(source.." · "..math.max(0,math.floor((now-at)/60)).."m old",0.55,0.55,0.55)
+    elseif not E.Enabled("selling") then
+        tooltip:AddLine("AH: no prices — scan from Economy",unpack(E.colors.missing))
     end
-    if now-at>7200 then tooltip:AddLine("AH snapshot older than 2 hours",0.9,0.5,0.2) end
-    tooltip:AddLine(source.." · "..math.max(0,math.floor((now-at)/60)).."m old",0.55,0.55,0.55)
+    E.AddSelling(tooltip,id,count,q.price,data,location,info,bound)
     state.pending=q.median==nil
     if not state.pending then
         AddMedian(tooltip,q)
@@ -363,11 +391,15 @@ function E.ClearQuotes()
     quotes={}
     for _,state in pairs(tooltips) do state.pending=nil end
 end
-local function RefreshTooltips()
+function E.RefreshTooltips()
     for tooltip,state in pairs(tooltips) do
-        if state.id and not tooltip:IsForbidden() and tooltip:IsVisible() then
-            if tooltip.RebuildFromTooltipInfo then tooltip:RebuildFromTooltipInfo()
-            else tooltip:Hide() end
+        if not tooltip:IsForbidden() and tooltip:IsVisible() then
+            local owner=tooltip:GetOwner()
+            if owner and not owner:IsForbidden() and owner.neRefresh and not InCombatLockdown() then
+                owner:neRefresh()
+            elseif state.id then
+                tooltip:RebuildFromTooltipInfo()
+            end
         end
     end
 end
@@ -379,7 +411,7 @@ function ns.pricesChanged(changed)
         views[#views+1]=ns.craftingRefresh(true)
     end
     views[#views+1]=ns.watchPricesChanged(changed)
-    RefreshTooltips()
+    E.RefreshTooltips()
     if #views==0 then return end
     local i=0
     local function RefreshView()
@@ -399,7 +431,6 @@ function E.Toggle()
 end
 function NativeEconomy_Toggle() E.Toggle() end
 function ns.initEconomy()
-    NativeEconomyDB.theme=nil
     if type(NativeEconomyCharacterDB)~="table" then NativeEconomyCharacterDB={} end
     if type(NativeEconomyCharacterDB.options)~="table" then NativeEconomyCharacterDB.options={} end
     local db=NativeEconomyCharacterDB

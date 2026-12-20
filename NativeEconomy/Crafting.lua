@@ -44,7 +44,7 @@ local function Estimate(recipe)
         if not p then return end
         cost=cost+p*items[i+1]
     end
-    local profit=math.floor(price*items.count*0.95)-cost
+    local profit=E.SaleNet(price*items.count)-cost
     estimates[id]={profit=profit,text=(items.variable and "≥" or "")..E.Signed(profit)}
     return estimates[id]
 end

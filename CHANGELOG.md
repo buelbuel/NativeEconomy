@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.0
+
+- Item tooltips compare auction proceeds with vendor value for the stack. Hold Shift to see the commission, break-even price and potential deposit loss.
+- Choose the minimum extra profit per listing in Settings. The default is 5 silver. You can also turn recommendations off.
+- The [optional Windows companion](https://github.com/buelbuel/NativeEconomy/releases/latest/download/NativeEconomy-Companion.exe) now has a native window with refresh status, market and installation details, a folder picker and optional system tray controls. Run `/reload` in WoW after updating prices.
+
 ## 1.0.0
 
 - The six tabs share one native WoW window. Dock to the Auction House or Combined Backpack to open and close automatically with it, or move the window freely. Open it manually even when the docking target is closed.
