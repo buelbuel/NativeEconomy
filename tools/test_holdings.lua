@@ -731,4 +731,15 @@ now=now+90
 login();ah(sold(504,1,2,150,0))
 assert(transactions()==1 and #ns.economy.sales==0)
 expect(1150,"late settled row",false)
+-- Damage in a disposable cache cannot erase valid history or other markets.
+local marketData=NativeEconomyCharacterDB.markets.m
+local saved=marketData.history[1]
+local other={history={{at=now,gold=10}}}
+NativeEconomyCharacterDB.markets.other=other
+marketData.history[#marketData.history+1]={at="bad",net=10}
+db.auctions={at=now,rows={{id=1}}}
+db.bank="bad"
+login()
+assert(marketData.history[1]==saved and NativeEconomyCharacterDB.markets.other==other)
+assert(not db.auctions and not db.bank and db.ahIncomplete)
 print("Holdings, sales, returns, purchases, combat, partial collection and reload checks passed")

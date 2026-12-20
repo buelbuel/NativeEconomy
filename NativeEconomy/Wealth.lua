@@ -833,6 +833,24 @@ local function Inbox()
     AuctionChanged()
 end
 
+-- Only the active character/market is opened. Keep valid observations,
+-- including partial gold-only records, even if an adjacent row is damaged.
+local function CheckHistory()
+    local kept,last,ordered=0,0,true
+    for _,v in ipairs(history) do
+        if E.Table(v) and E.Number(v.at) and (E.Number(v.gold) or E.Number(v.net)) then
+            if not E.Number(v.gold) then v.gold=nil end
+            if not E.Number(v.net) then v.net=nil end
+            if v.at<last then ordered=false end
+            last=v.at
+            kept=kept+1
+            history[kept]=v
+        end
+    end
+    for i=#history,kept+1,-1 do history[i]=nil end
+    if not ordered then table.sort(history,function(a,b) return a.at<b.at end) end
+end
+
 function ns.wealthEvent(name,bag,auctionID,second)
     if name=="PLAYER_LOGIN" then
         initialGold=GetMoney()
@@ -846,9 +864,20 @@ function ns.wealthEvent(name,bag,auctionID,second)
         if not E.Table(data.transactions) then data.transactions={} end
         if not E.Table(data.holdings) then data.holdings={} end
         db,history,E.transactions=data.holdings,data.history,data.transactions
+        CheckHistory()
         if db.bank and not (E.Table(db.bank) and E.Number(db.bank.at) and E.Table(db.bank.items)
             and (not db.bank.bound or E.Table(db.bank.bound))) then db.bank=nil end
         if db.auctions and not (E.Table(db.auctions) and E.Number(db.auctions.at) and E.Table(db.auctions.rows)) then db.auctions=nil end
+        if db.auctions then
+            for _,a in ipairs(db.auctions.rows) do
+                if not E.Table(a) or not E.Number(a.id) or not E.Number(a.quantity)
+                    or (a.expires and not E.Number(a.expires)) then
+                    db.auctions=nil
+                    db.ahIncomplete="Unreadable auction cache"
+                    break
+                end
+            end
+        end
         if db.mail and not (E.Table(db.mail) and E.Number(db.mail.at) and E.Number(db.mail.pending)
             and E.Table(db.mail.returns)) then db.mail=nil;db.mailIncomplete=true end
         if not E.Table(db.returning) then db.returning=nil end

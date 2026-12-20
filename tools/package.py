@@ -11,11 +11,7 @@ addon = root / "NativeEconomy"
 out = root / "dist"
 
 
-def run(*args, cwd=root):
-    return subprocess.check_output(args, cwd=cwd, text=True).strip()
-
-
-if run("git", "status", "--porcelain"):
+if subprocess.check_output(["git", "status", "--porcelain"], cwd=root):
     raise SystemExit("Package a clean checkout so source and build metadata agree.")
 toc = addon / "NativeEconomy.toc"
 lines = toc.read_text(encoding="utf-8").splitlines()
@@ -25,7 +21,7 @@ if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
 if not (addon / "Data.lua").read_bytes().rstrip().endswith(b"ns.data = nil"):
     raise SystemExit("Refusing to package a local market download.")
 files = [toc.name] + [s for s in lines if s and not s.startswith("#")]
-if set(files) != {toc.name, *(p.name for p in addon.glob("*.lua"))}:
+if len(files) != len(set(files)) or set(files) != {toc.name, *(p.name for p in addon.glob("*.lua"))}:
     raise SystemExit("Check the Lua file list in NativeEconomy.toc.")
 out.mkdir(exist_ok=True)
 archive = out / f"NativeEconomy-{version}.zip"
