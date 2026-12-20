@@ -682,4 +682,53 @@ ah(listing(311,secret,2,100),listing(312,5,1,40))
 expect(1100,"secret field isolated",true)
 assert(#db.auctions.rows==1)
 issecretvalue=function() return false end
+-- A partial non-empty result cannot settle the missing rows.
+reset()
+ah(listing(501,1,2,100),sold(502,2,1,45,300))
+local verified=db.auctions.at
+full=false
+now=now+10
+ah(listing(501,1,2,100))
+expect(1245,"partial owned list retains the last complete balance",true)
+assert(db.auctions.at==verified and transactions()==1)
+full=true
+
+-- A stack moving into another bag must not also survive in an unreadable source.
+reset()
+ah()
+items[0][1]={itemID=12,stackCount=4,isBound=false}
+event("BAG_UPDATE",0);event("BAG_UPDATE_DELAYED")
+expect(1400,"carried stack",false)
+items[1]=items[0];items[0]={{itemID=12}}
+event("BAG_UPDATE",0);event("BAG_UPDATE",1);event("BAG_UPDATE_DELAYED")
+expect(1400,"unreadable transfer source",true)
+items[0]={}
+event("BAG_UPDATE",0);event("BAG_UPDATE_DELAYED")
+expect(1400,"inventory verified",false)
+items[1]=nil
+
+-- Keep the bank snapshot for inspection, but do not count a withdrawal twice.
+reset()
+ah()
+items[6][2]={itemID=13,stackCount=2,isBound=false}
+event("BANKFRAME_OPENED");flush()
+expect(1200,"verified bank",false)
+items[0][1]=items[6][2];items[6][2]=nil;slots=0
+event("BAG_UPDATE",0);event("BAG_UPDATE",6);event("BAG_UPDATE_DELAYED")
+expect(1200,"withdrawal with incomplete bank",true)
+assert(db.bank.items[13]==2 and ns.economy.OwnedQuantity(13)==2)
+slots=2
+event("BAG_UPDATE",6);event("BAG_UPDATE_DELAYED")
+expect(1200,"verified withdrawal",false)
+event("BANKFRAME_CLOSED")
+
+-- A settled sold row can reappear with a zero countdown after a reload.
+reset()
+ah(sold(504,1,2,150,30))
+now=now+31
+mail(invoice(2,155));cash=1150;mail()
+now=now+90
+login();ah(sold(504,1,2,150,0))
+assert(transactions()==1 and #ns.economy.sales==0)
+expect(1150,"late settled row",false)
 print("Holdings, sales, returns, purchases, combat, partial collection and reload checks passed")

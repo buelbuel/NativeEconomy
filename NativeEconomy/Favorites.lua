@@ -70,7 +70,12 @@ end
 
 function ns.initFavorites()
     local db = NativeEconomyCharacterDB
-    db.favorites = db.favorites or {}
+    if not E.Table(db.favorites) then db.favorites={} end
+    for token,entry in pairs(db.favorites) do
+        if not E.Table(entry) or not E.Table(entry.key) or not E.Number(entry.key.itemID) or entry.key.itemID==0 then
+            db.favorites[token]=nil
+        end
+    end
     -- Results have no query ID. Observe the native request and invalidate it
     -- if another browse operation takes over, including one from another addon.
     hooksecurefunc(AH, "SearchForFavorites", function() browsing = true end)

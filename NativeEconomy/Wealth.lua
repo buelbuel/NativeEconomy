@@ -26,7 +26,7 @@ local function ReadBag(id,out,bound,required)
             if dest then dest[info.itemID]=(dest[info.itemID] or 0)+info.stackCount end
         end
     end
-    if bound and slots>0 and C_Container.GetContainerNumFreeSlots then
+    if slots>0 and C_Container.GetContainerNumFreeSlots then
         local free=C_Container.GetContainerNumFreeSlots(id)
         if not E.Number(free) or occupied+free~=slots then return false end
     end
@@ -39,14 +39,25 @@ local function ScanBags()
     local changed
     for id in pairs(dirtyBags) do
         local items={}
-        if ReadBag(id,items) then
-            if contents[id] then
-                for item,n in pairs(contents[id]) do delta[item]=(delta[item] or 0)-n end
-            end
+        local complete=ReadBag(id,items)
+        -- Never keep a stale source stack while counting its destination.
+        -- Retry unreadable containers on the next native bag update.
+        if contents[id] then
+            for item,n in pairs(contents[id]) do delta[item]=(delta[item] or 0)-n end
+        end
+        if complete then
             for item,n in pairs(items) do delta[item]=(delta[item] or 0)+n end
             contents[id]=items
             dirtyBags[id]=nil
+        else
+            contents[id]=nil
         end
+    end
+    local incomplete=next(dirtyBags)~=nil
+    if valuation.bagIncomplete~=incomplete then
+        valuation.bagIncomplete=incomplete
+        valuation.unknown=nil
+        changed=true
     end
     for item,n in pairs(delta) do
         if n~=0 then
@@ -91,10 +102,10 @@ local function ScanBank()
     local items,bound={},{}
     if not ReadBank(items,bound) then
         db.bankIncomplete=true
-        valuation.unknown=nil
+        valuation.bank,valuation.unknown=nil,nil
         return
     end
-    if not db.bank or not Same(db.bank.items,items) then valuation.bank=nil end
+    if db.bankIncomplete or not db.bank or not Same(db.bank.items,items) then valuation.bank=nil end
     db.bank={items=items,bound=next(bound) and bound or nil,at=time()}
     db.bankIncomplete=nil
     valuation.unknown=nil
@@ -160,8 +171,11 @@ local function ScanAuctions()
     if issecretvalue(full) or type(full)~="boolean" then db.ahIncomplete="Owned results unavailable"; return end
     local count=AH.GetNumOwnedAuctions()
     if not E.Number(count) or count~=math.floor(count) then db.ahIncomplete="Owned count unavailable"; return end
-    if count==0 and not full then db.ahIncomplete="Empty owned list still loading"; return end
-    if not auctionOpen and (count==0 or not full) and not (AuctionHouseFrame and AuctionHouseFrame:IsShown()) then return end
+    if not full then
+        db.ahIncomplete=count==0 and "Empty owned list still loading" or "Partial owned results"
+        return
+    end
+    if not auctionOpen and count==0 and not (AuctionHouseFrame and AuctionHouseFrame:IsShown()) then return end
     local now=time()
     local ah,sold={rows={},at=now},{}
     local bad,reason=0,nil
@@ -183,10 +197,9 @@ local function ScanAuctions()
         end
     end
     if bad>0 then reason=reason.." ("..bad.." skipped)" end
-    if not full then reason=reason or "Partial owned results" end
     if count>0 and bad==count then db.ahIncomplete=reason;return end
-    if full and (not posted or not next(posted)) then ClearPosts()
-    elseif posted and next(posted) then reason=reason or "Posted ID absent from owned list" end
+    if not posted or not next(posted) then ClearPosts()
+    else reason=reason or "Posted ID absent from owned list" end
     -- Most owned refreshes change only the active listings. Compare the
     -- indexed lots before walking history or rebuilding matching buckets.
     local same=#sold==#E.sales
@@ -371,7 +384,7 @@ end
 function E.OwnedQuantity(id)
     local count=C_Item.GetItemCount(id,false,false,false)
     if not E.Number(count) then count=nil end
-    local stored=E.BankQuantity(db.bank,id)
+    local stored=not db.bankIncomplete and E.BankQuantity(db.bank,id) or nil
     local now=time()
     if not valuation.expires or now>=valuation.expires then AuctionTotals(valuation,now) end
     local returned=valuation.returns[id] or 0
@@ -412,9 +425,10 @@ end
 local function Totals(now)
     local gold=GetMoney()
     if not E.Number(gold) then return end
+    local loaded=E.HasPrices()
     local t=valuation
     if not t.bag then t.bag,t.bagMissing=Value(bags) end
-    if not t.bank then t.bank,t.bankMissing=Value(db.bank and db.bank.items) end
+    if not t.bank then t.bank,t.bankMissing=Value(not db.bankIncomplete and db.bank and db.bank.items) end
     if not t.expires or now>=t.expires then AuctionTotals(t,now) end
     if not t.ah then t.ah,t.ahMissing=Value(t.auctions) end
     t.gold,t.net=gold,gold+t.bag+t.bank+t.ah+t.pending
@@ -426,7 +440,8 @@ local function Totals(now)
         t.mailFresh=mail
         t.unknown,t.bankFresh,t.ahFresh,t.lastExpired=unknown,bank,ah,t.expired
         local notes={}
-        if not E.HasPrices() then notes[#notes+1]="No market prices" end
+        if not loaded then notes[#notes+1]="No market prices" end
+        if t.bagIncomplete then notes[#notes+1]="Incomplete inventory scan" end
         if unknown>0 then notes[#notes+1]=unknown.." unpriced units" end
         if not db.bank then notes[#notes+1]="Bank not visited"
         elseif not bank then notes[#notes+1]="Bank cache older than 1h" end
@@ -475,15 +490,25 @@ local function Save(t,now)
     end
     return true
 end
+-- A genuinely empty category is worth zero. If every held unit lacks
+-- a quote, show the unknown value even when other items have prices.
+local function AssetValue(t,key)
+    if key=="gold" then return t.gold end
+    if not E.HasPrices() then return end
+    local amount=t[key]
+    if not amount or (amount==0 and t[key.."Missing"]>0) then return end
+    if key=="bag" and t.bagIncomplete and amount==0 then return end
+    if key=="bank" and (not db.bank or db.bankIncomplete) then return end
+    if key=="ah" and not db.auctions and t.returned+t.purchased==0 then return end
+    return amount
+end
 local function Render(t,now,redraw)
     local f=window
     local loaded=E.HasPrices()
     E.Value(f.net, (loaded or t.pending>0) and t.net, E.colors.net)
     for _,row in ipairs(f.assets) do
-        local v=t[row.key]
-        if row.key=="ah" then
-            v=(loaded and (db.auctions or t.returned+t.purchased>0) or t.pending>0) and (v+t.pending) or nil
-        elseif row.key~="gold" and (not loaded or (row.key=="bank" and not db.bank)) then v=nil end
+        local v=AssetValue(t,row.key)
+        if row.key=="ah" and t.pending>0 then v=(v or 0)+t.pending end
         E.Value(row.value, v, row.color)
     end
     f.valuation=t
@@ -578,8 +603,8 @@ local function AssetTooltip(owner)
     local t,key=window.valuation,owner.key
     if not t then return end
     local cache=key=="bank" and db.bank or key=="ah" and db.auctions or nil
-    local value=t[key]
-    if key=="ah" and value then value=value+t.pending end
+    local value=AssetValue(t,key)
+    if key=="ah" and t.pending>0 then value=(value or 0)+t.pending end
     GameTooltip:SetOwner(owner,"ANCHOR_TOP")
     GameTooltip:SetText(owner.title)
     if key=="gold" then
@@ -591,7 +616,11 @@ local function AssetTooltip(owner)
     else
         if key~="bag" then GameTooltip:AddDoubleLine("Last checked",E.CacheTime(cache)) end
         if key=="ah" then AuctionDetails(t) end
-        if key=="bank" and db.bankIncomplete then GameTooltip:AddLine("Last scan incomplete",1,0.7,0.3) end
+        if key=="bank" and db.bankIncomplete then
+            GameTooltip:AddLine("Last scan incomplete. Cached items excluded until verified.",1,0.7,0.3,true)
+            GameTooltip:Show()
+            return
+        end
         if key=="bank" and cache.bound then
             local bound=0
             for _,n in pairs(cache.bound) do bound=bound+n end
@@ -616,7 +645,7 @@ local function AssetTooltip(owner)
         end
         GameTooltip:AddDoubleLine("Items / units",kinds.." / "..units)
         GameTooltip:AddDoubleLine("Unpriced units",tostring(t[key.."Missing"]))
-        GameTooltip:AddDoubleLine(key=="ah" and "Listings and mailed items" or "Market value",E.Money(E.HasPrices() and t[key]))
+        GameTooltip:AddDoubleLine(key=="ah" and "Listings and mailed items" or "Market value",E.Money(AssetValue(t,key)))
         for _,item in ipairs(top) do
             GameTooltip:AddDoubleLine(E.ItemInfo(item.id).." ×"..item.n,E.Money(item.amount),1,1,1,unpack(E.colors.gold))
         end
@@ -681,9 +710,9 @@ function ns.dashboard(parent)
             GameTooltip:SetText("Valuation details")
             for _,note in ipairs(t.notes) do GameTooltip:AddLine(note,unpack(E.colors.missing)) end
             local list={}
-            if t.unknown>0 then
+            if t.unknown and t.unknown>0 then
                 Value(bags,"Inventory",list)
-                Value(db.bank and db.bank.items,"Bank",list)
+                Value(not db.bankIncomplete and db.bank and db.bank.items,"Bank",list)
                 Value(t.auctions,"Auctions",list)
             end
             table.sort(list,function(a,b)
@@ -693,6 +722,10 @@ function ns.dashboard(parent)
             if #list>0 then
                 GameTooltip:AddLine("Items without a known unit price:",unpack(E.colors.missing))
                 for i,item in ipairs(list) do
+                    if i>15 then
+                        GameTooltip:AddLine("And "..(#list-15).." more entries",unpack(E.colors.missing))
+                        break
+                    end
                     local name=C_Item.GetItemNameByID and C_Item.GetItemNameByID(item.id)
                     if issecretvalue and issecretvalue(name) then name=nil end
                     GameTooltip:AddDoubleLine((name or ("Item #"..item.id)).." ×"..item.count,item.location,1,1,1,0.75,0.75,0.75)
@@ -807,12 +840,18 @@ function ns.wealthEvent(name,bag,auctionID,second)
         local root=NativeEconomyCharacterDB
         if type(root.markets)~="table" then root.markets={} end
         market=E.Market() or "unknown"
-        local data=root.markets[market] or {}
+        local data=E.Table(root.markets[market]) and root.markets[market] or {}
         root.markets[market]=data
-        data.history=data.history or {}
-        data.transactions=data.transactions or {}
-        data.holdings=data.holdings or {}
+        if not E.Table(data.history) then data.history={} end
+        if not E.Table(data.transactions) then data.transactions={} end
+        if not E.Table(data.holdings) then data.holdings={} end
         db,history,E.transactions=data.holdings,data.history,data.transactions
+        if db.bank and not (E.Table(db.bank) and E.Number(db.bank.at) and E.Table(db.bank.items)
+            and (not db.bank.bound or E.Table(db.bank.bound))) then db.bank=nil end
+        if db.auctions and not (E.Table(db.auctions) and E.Number(db.auctions.at) and E.Table(db.auctions.rows)) then db.auctions=nil end
+        if db.mail and not (E.Table(db.mail) and E.Number(db.mail.at) and E.Number(db.mail.pending)
+            and E.Table(db.mail.returns)) then db.mail=nil;db.mailIncomplete=true end
+        if not E.Table(db.returning) then db.returning=nil end
         E.PruneTransactions(time())
         ns.wealthRefresh()
         return
@@ -829,7 +868,7 @@ function ns.wealthEvent(name,bag,auctionID,second)
     elseif name=="BANKFRAME_CLOSED" then
         if dirty.bank and E.Enabled("wealth") then
             db.bankIncomplete=true
-            valuation.unknown=nil
+            valuation.bank,valuation.unknown=nil,nil
         end
         bankOpen=false
         if db.bankIncomplete then Queue("items") end
