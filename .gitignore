@@ -1,10 +1,18 @@
 .DS_Store
 Thumbs.db
 
+# Local companion state and generated prices (Data.lua is a tracked stub).
 NativeEconomy/.hourly-*.json
 NativeEconomy/.ne-*
 tools/companion/companion
-tools/companion/NativeEconomy-Companion.exe
 tools/companion/*.test
 
-dist/
+# Local packaging and release output
+/dist/
+/build/
+/release/
+/SHA256SUMS*
+*.zip
+*.exe
+*.tar.gz
+*.7z
