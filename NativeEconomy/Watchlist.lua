@@ -617,6 +617,25 @@ function ns.openTab(target,toggle,query)
     window:Raise()
     SelectTab(target+1)
 end
+local pendingDockOpen
+function ns.openDock(mode)
+    if E.DockMode()~=mode then return end
+    pendingDockOpen=mode
+    C_Timer.After(0,function()
+        if pendingDockOpen~=mode then return end
+        if InCombatLockdown() then return end
+        pendingDockOpen=nil
+        local anchor=E.DockTarget()
+        if E.DockMode()~=mode or not anchor or not anchor:IsVisible() then return end
+        if window and window:IsShown() then ns.refreshDock();return end
+        local state=NativeEconomyCharacterDB.ui
+        local last=tab or (state and state.lastTab)
+        ns.openTab(type(last)=="number" and sections[last] and last or 0)
+    end)
+end
+function ns.resumeDockOpen()
+    if pendingDockOpen then ns.openDock(pendingDockOpen) end
+end
 function ns.toggleBagEconomy()
     local state=NativeEconomyCharacterDB.ui
     local last=tab or (state and state.lastTab)
