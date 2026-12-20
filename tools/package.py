@@ -33,7 +33,7 @@ with zipfile.ZipFile(archive, "w") as package:
         package.writestr(entry, (addon / name).read_bytes(), zipfile.ZIP_DEFLATED, 9)
 
 exe = out / "NativeEconomy-Companion.exe"
-subprocess.run(["go", "build", "-trimpath", "-ldflags=-s -w", "-o", str(exe), "."],
+subprocess.run(["go", "build", "-trimpath", "-ldflags=-H=windowsgui -s -w", "-o", str(exe), "."],
                cwd=root / "tools/companion", check=True,
                env=dict(os.environ, GOOS="windows", GOARCH="amd64", CGO_ENABLED="0"))
 with (out / "SHA256SUMS.txt").open("w", encoding="ascii", newline="\n") as checksums:

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"errors"
 	"io"
-	"log"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -62,7 +61,6 @@ func prepareCache(c *config) error {
 	if err := os.MkdirAll(c.cacheDir, 0700); err != nil {
 		return err
 	}
-	log.Print("Persistent cache: ", c.cacheDir)
 	return nil
 }
 
@@ -96,7 +94,6 @@ func ensureProjection(c config) (int64, error) {
 	if err := atomicWrite(target, clean); err != nil {
 		return stamp, err
 	}
-	log.Print("Restored downloaded prices after addon update. /reload in WoW.")
 	return stamp, nil
 }
 

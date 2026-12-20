@@ -1,11 +1,8 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"errors"
-	"fmt"
-	"log"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -27,19 +24,19 @@ type retryError struct {
 	until time.Time
 }
 
-func logSnapshot(ts int64) {
-	stamp := time.Unix(ts, 0)
-	age := time.Since(stamp)
-	status := "history only"
-	if age >= 0 && age < time.Hour {
-		status = "expires at " + stamp.Add(time.Hour).Format("15:04:05")
-	}
-	log.Printf("Umbral snapshot %s (%s old, %s). /reload in WoW.", stamp.Format(time.DateTime), age.Truncate(time.Second), status)
+type syncReport struct {
+	last, next time.Time
+	snapshot   int64
+	count      int
+	err        error
 }
 
-func refresh(ctx context.Context, c config) (time.Time, error) {
+func refresh(ctx context.Context, c config, report *syncReport) (time.Time, error) {
 	attempt, _ := syncFiles(c)
 	stamp, restoreErr := ensureProjection(c)
+	if restoreErr == nil {
+		report.snapshot = stamp
+	}
 	now := time.Now()
 	var last int64
 	if b, err := readLocal(attempt); err == nil {
@@ -52,21 +49,16 @@ func refresh(ctx context.Context, c config) (time.Time, error) {
 	}
 	next := time.Unix(last, 0).Add(syncInterval)
 	if next.After(now) {
-		log.Printf("Online refresh available at %s.", next.Format(time.DateTime))
 		if restoreErr != nil {
 			return next, restoreErr
 		}
 		if stamp == 0 {
 			return next, errors.New("no download cached yet")
 		}
-		logSnapshot(stamp)
 		return next, nil
 	}
-	if restoreErr != nil {
-		if !errors.Is(restoreErr, invalidDownload) {
-			return now.Add(syncInterval), restoreErr
-		}
-		log.Printf("Cache restore: %v", restoreErr)
+	if restoreErr != nil && !errors.Is(restoreErr, invalidDownload) {
+		return now.Add(syncInterval), restoreErr
 	}
 	// Reserve the hour before any network I/O, even if the process exits.
 	// Keep the existing Unix-seconds file and round up across restarts.
@@ -76,55 +68,16 @@ func refresh(ctx context.Context, c config) (time.Time, error) {
 	if err := reserve(now); err != nil {
 		return now.Add(syncInterval), err
 	}
-	log.Print("Downloading latest available prices...")
-	err := syncPrices(ctx, c, stamp)
+	err := syncPrices(ctx, c, stamp, report)
 	// Count from completion so variable request times can't shorten the
 	// interval between two calls to the same bulk endpoint.
 	next = time.Now().Add(syncInterval)
 	var retry *retryError
 	if errors.As(err, &retry) && retry.until.After(next) {
 		next = retry.until
-		log.Printf("Provider requested a wait until %s.", next.Format(time.DateTime))
 	}
 	if e := reserve(next.Add(-syncInterval)); e != nil {
 		err = errors.Join(err, e)
 	}
 	return time.Unix(next.Unix()+1, 0), err
-}
-
-func watchPrices(ctx context.Context, c config) error {
-	if !c.watch {
-		_, err := refresh(ctx, c)
-		return err
-	}
-	requests := make(chan struct{}, 1)
-	go func() {
-		scanner := bufio.NewScanner(os.Stdin)
-		for scanner.Scan() {
-			select {
-			case requests <- struct{}{}:
-			default:
-			}
-		}
-	}()
-	fmt.Println("NativeEconomy — Enter: refresh / restore downloaded prices. Ctrl+C: quit.")
-	for {
-		next, err := refresh(ctx, c)
-		if err != nil {
-			log.Printf("Refresh: %v (previous prices kept if available)", err)
-		}
-		if ctx.Err() != nil {
-			return nil
-		}
-		log.Printf("Next online attempt: %s. Press Enter to restore cached data.", next.Format("15:04:05"))
-		timer := time.NewTimer(time.Until(next))
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return nil
-		case <-requests:
-			timer.Stop()
-		case <-timer.C:
-		}
-	}
 }

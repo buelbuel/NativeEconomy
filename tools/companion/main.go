@@ -8,11 +8,9 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"log"
 	"net/http"
 	"net/url"
 	"os"
-	"os/signal"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -59,7 +57,7 @@ type cache struct {
 }
 type config struct {
 	addon, region, ruleset, faction, cacheDir string
-	watch                                     bool
+	explicit                                  bool
 }
 
 var client = &http.Client{Timeout: 90 * time.Second}
@@ -69,7 +67,7 @@ func get(ctx context.Context, endpoint string, query url.Values, dst any) error 
 	if err != nil {
 		return err
 	}
-	req.Header.Set("User-Agent", "NativeEconomy-Companion/1.0.0")
+	req.Header.Set("User-Agent", "NativeEconomy-Companion/1.1.0")
 	req.Header.Set("Accept", "application/json")
 	res, err := client.Do(req)
 	if err != nil {
@@ -337,7 +335,7 @@ func atomicWrite(path string, data []byte) error {
 	return os.Rename(f.Name(), path)
 }
 
-func syncPrices(ctx context.Context, c config, latest int64) error {
+func syncPrices(ctx context.Context, c config, latest int64, report *syncReport) error {
 	var houses housesResponse
 	if err := get(ctx, "/houses", url.Values{"region": {c.region}}, &houses); err != nil {
 		return err
@@ -417,75 +415,30 @@ func syncPrices(ctx context.Context, c config, latest int64) error {
 	if err = atomicWrite(filepath.Join(c.addon, "Data.lua"), data); err != nil {
 		return err
 	}
-	log.Printf("%s downloaded at %s. %d daily items, %d hourly snapshots.", market, time.Now().Format(time.DateTime), len(daily), len(hours))
-	logSnapshot(items.TS)
+	report.last = time.Now()
+	report.snapshot = items.TS
+	report.count = len(current)
 	return nil
 }
 
-func run() error {
-	var c config
-	flag.StringVar(&c.addon, "addon", "", "path to installed NativeEconomy folder")
-	flag.StringVar(&c.region, "region", "eu", "eu or us")
-	flag.StringVar(&c.ruleset, "ruleset", "normal", "normal, pvp, rp, rppvp")
-	flag.StringVar(&c.faction, "faction", "horde", "horde, alliance, neutral")
-	flag.BoolVar(&c.watch, "watch", len(os.Args) == 1, "sync once an hour until stopped")
-	flag.Parse()
-	if c.addon == "" {
-		var err error
-		c.addon, err = findAddon()
-		if err != nil {
-			return err
-		}
-	}
-	log.Printf("Addon: %s", c.addon)
-	if c.region != "eu" && c.region != "us" {
-		return errors.New("invalid region")
-	}
-	switch c.ruleset {
-	case "normal", "pvp", "rp", "rppvp":
-	default:
-		return errors.New("invalid ruleset")
-	}
-	switch c.faction {
-	case "horde", "alliance", "neutral":
-	default:
-		return errors.New("invalid faction")
-	}
-	if info, err := os.Stat(filepath.Join(c.addon, "NativeEconomy.toc")); err != nil || !info.Mode().IsRegular() {
-		return errors.New("select the addon folder containing NativeEconomy.toc")
-	}
-	if err := prepareCache(&c); err != nil {
+func configure(c *config) error {
+	flags := flag.NewFlagSet("NativeEconomy", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	flags.StringVar(&c.addon, "addon", "", "installed NativeEconomy folder")
+	flags.StringVar(&c.region, "region", "eu", "eu or us")
+	flags.StringVar(&c.ruleset, "ruleset", "normal", "normal, pvp, rp, rppvp")
+	flags.StringVar(&c.faction, "faction", "horde", "horde, alliance, neutral")
+	if err := flags.Parse(os.Args[1:]); err != nil {
 		return err
 	}
-	explicit := false
-	flag.Visit(func(f *flag.Flag) {
-		switch f.Name {
-		case "region", "ruleset", "faction":
-			explicit = true
+	flags.Visit(func(f *flag.Flag) {
+		if f.Name != "addon" {
+			c.explicit = true
 		}
 	})
-	if !explicit {
-		if err := useCachedMarket(&c); err != nil {
-			return err
-		}
+	if !marketName.MatchString(expectedMarket(*c)) {
+		return errors.New("invalid region, ruleset or faction")
 	}
-	log.Print("Market: ", expectedMarket(c))
-	release, err := lockCache(c.cacheDir)
-	if err != nil {
-		return fmt.Errorf("cannot lock companion cache (is another instance running?): %w", err)
-	}
-	defer release()
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-	defer stop()
-	return watchPrices(ctx, c)
-}
-func main() {
-	if err := run(); err != nil {
-		log.Print(err)
-		if len(os.Args) == 1 {
-			fmt.Print("Press Enter to close. ")
-			fmt.Scanln()
-		}
-		os.Exit(1)
-	}
+	c.region = strings.ToLower(c.region)
+	return prepareCache(c)
 }
