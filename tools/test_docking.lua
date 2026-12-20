@@ -61,6 +61,7 @@ assert(f.movable and f.anchor[4]==75 and f.anchor[5]==22)
 UIParent.right=900
 ns.refreshDock(true);flush()
 assert(f.scale<1)
+local realOpenTab=ns.openTab
 local opens=0
 ns.openTab=function(tab) assert(tab==4);opens=opens+1 end
 ns.openDock(3);flush()
@@ -76,4 +77,51 @@ assert(opens==1)
 combat=false
 ns.resumeDockOpen();flush()
 assert(opens==2)
-print("Docking geometry, switching, hidden parents, combat and event ordering passed")
+-- Exercise the actual manual-open path rather than a replacement openTab.
+-- Stub only window construction and tab rendering, which require the client.
+local function setUpvalue(fn,name,value)
+    for i=1,100 do
+        local key=debug.getupvalue(fn,i)
+        if not key then break end
+        if key==name then debug.setupvalue(fn,i,value);return end
+    end
+    error("missing upvalue: "..name)
+end
+local manual=frame(0,1080,480,0)
+function manual:IsShown() return self.shown end
+function manual:Show() self.shown=true end
+function manual:Hide() self.shown=false end
+function manual:Raise() end
+local selectedTab
+setUpvalue(realOpenTab,"CreateWindow",function() return manual end)
+setUpvalue(realOpenTab,"SelectTab",function(id) selectedTab=id end)
+ns.openTab=realOpenTab
+NativeEconomyDB.dock=2
+ah.shown=false
+ns.toggleBagEconomy()
+assert(manual:IsShown() and selectedTab==5,"manual bag button must open with AH closed")
+manual:Hide()
+NativeEconomyDB.dock=3
+bag.shown=false
+ns.openTab(0)
+assert(manual:IsShown() and selectedTab==1,"manual open must work with bag closed")
+manual:Hide()
+
+-- Dock hooks must work even before Blizzard provides its search box.
+local lateBag=frame(1450,1990,830,180)
+ContainerFrameCombinedBags=lateBag
+BagItemSearchBox=nil
+assert(loadfile("NativeEconomy/BagIntegration.lua"))("",ns)
+ns.initBagButtons()
+ns.initBagButtons()
+lateBag.shown=true
+lateBag:OnShow();flush()
+assert(manual:IsShown(),"bag opening must open the dock without a search box")
+lateBag.shown=false
+lateBag:OnHide();flush()
+assert(not manual:IsShown(),"bag closing must close the dock")
+lateBag.shown=true
+lateBag:OnShow();flush()
+assert(manual:IsShown(),"bag reopening must reopen the dock")
+
+print("Docking geometry, switching, hidden parents, combat, event ordering and manual opening passed")
