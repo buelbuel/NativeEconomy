@@ -59,9 +59,10 @@ local function HoverRow(row)
         GameTooltip:AddLine("Sold · excluded from owned quantity",0.3,1,0.3)
         if item.expires then GameTooltip:AddDoubleLine("Delivery",date("%d.%m %H:%M",item.expires)) end
         GameTooltip:AddDoubleLine("Incoming",E.Money(item.amount))
-    elseif item.at then
-        GameTooltip:AddDoubleLine("Confirmed",date("%d.%m.%Y %H:%M",item.at))
-        GameTooltip:AddDoubleLine(item.kind,E.Money(item.amount))
+    elseif item.transaction then
+        local a=item.transaction
+        GameTooltip:AddDoubleLine("Confirmed",date("%d.%m.%Y %H:%M",a.at))
+        GameTooltip:AddDoubleLine(a.kind,E.Money(a.amount))
     elseif item.uncertain then
         GameTooltip:AddLine("Unverified listing · check owned auctions",1,0.7,0.3)
     end
@@ -112,7 +113,7 @@ local function SetupRow(row, item)
     for i,column in ipairs(layouts[tab]) do
         local key,width = column[2],column[3]
         local cell = row.cells[i]
-        local value = item[key]
+        local value = item[key] or (item.transaction and item.transaction[key])
         local offset,pad = 6,6
         if key=="name" then
             row.icon:SetPoint("LEFT",x+6,0)
@@ -123,7 +124,7 @@ local function SetupRow(row, item)
         elseif key=="id" then
             value=tostring(value)
         elseif key=="kind" then
-            value = item.kind or "—"
+            value = value or "—"
         elseif key=="amount" then
             value = E.Money(value,true)
         elseif key=="at" then
@@ -150,11 +151,12 @@ local function SetupRow(row, item)
     row.cells[5]:SetShown(tab==4)
 end
 
-local function Sort(items)
+local function Sort(items,chronological)
     local key,reverse = sortKey[tab],descending[tab]
-    table.sort(items,function(a,b)
+    local function Before(a,b)
         if key=="expires" and a.sold~=b.sold then return a.sold end
         local l,r = a[key],b[key]
+        if a.transaction and key~="name" then l,r=a.transaction[key],b.transaction[key] end
         if l~=r then
             if l==nil then return false end
             if r==nil then return true end
@@ -163,7 +165,17 @@ local function Sort(items)
         end
         if a.name~=b.name then return a.name<b.name end
         return a.token<b.token
-    end)
+    end
+    if key=="at" and chronological then
+        if reverse then
+            for i=1,math.floor(#items/2) do
+                local j=#items+1-i
+                items[i],items[j]=items[j],items[i]
+            end
+        end
+    else
+        table.sort(items,Before)
+    end
     for i,item in ipairs(items) do item.index=i end
     local x = 0
     for i,header in ipairs(window.headers) do
@@ -190,6 +202,7 @@ local function Populate()
     local filterID=E.ItemID(query)
     local needle=query~="" and not filterID and strlower(query)
     local metadata = tab==4 and {}
+    local chronological=tab==4
     local bags,bank,auctions = E.Holdings()
     local now, earliest = time(), nil
     local function Add(id,token,source)
@@ -266,10 +279,15 @@ local function Populate()
         window.note:SetText(E.AuctionStatus())
         window.empty:SetText("No current listings. Open your auctions at the auction house to refresh.")
     elseif tab==4 then
+        local last=0
         for i,a in ipairs(E.transactions) do
             if a.at>=now-90*86400 then
                 local item=Add(a.id,i,a)
-                if item then item.quantity,item.kind,item.amount,item.at=a.quantity,a.kind,a.amount,a.at end
+                if item then
+                    item.transaction=a
+                    if a.at<last then chronological=false end
+                    last=a.at
+                end
             end
         end
         window.note:SetText("Last 90 days · Date first confirmed · — means unavailable")
@@ -284,7 +302,7 @@ local function Populate()
     end
     if not E.Enabled("wealth") and tab>=2 and tab<=4 then window.note:SetText("Wealth tracking disabled · Cached data only") end
     if query~="" and #items==0 then window.empty:SetText("No matching items.") end
-    Sort(items)
+    Sort(items,chronological)
     selected = choice or items[1]
     window.empty:SetShown(not selected)
     window.scroll:SetDataProvider(CreateDataProvider(items),true)
