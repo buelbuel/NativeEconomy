@@ -42,7 +42,7 @@ function ns.initBagButtons()
     -- its own anchors and width on every UpdateSearchBox.
     hooksecurefunc(bag, "UpdateSearchBox", Layout)
     local function DockContext()
-        if E.DockMode()==3 and ns.refreshDock then ns.refreshDock(true) end
+        if ns.openDock then ns.openDock(3) end
     end
     bag:HookScript("OnShow", function() Layout();DockContext() end)
     bag:HookScript("OnHide", function()
