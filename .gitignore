@@ -8,7 +8,7 @@ tools/companion/companion
 tools/companion/*.test
 
 # Local packaging and release output
-/dist/
+dist/
 /build/
 /release/
 /SHA256SUMS*
