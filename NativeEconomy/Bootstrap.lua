@@ -43,7 +43,7 @@ SlashCmdList.NATIVECONOMY = function(msg)
         print("NativeEconomy |", market, "· wealth", wealth and #wealth.history or 0,
             "· scans", scans and #scans.hours or 0, "· days", scans and #scans.days or 0)
         if type(ns.data) == "table" then
-            print("NativeEconomy | "..tostring(ns.data.market).." | snapshot: "..tostring(ns.data.updated and date("%d.%m %H:%M", ns.data.updated) or "unknown"))
+            print("NativeEconomy | "..tostring(ns.data.market).." | snapshot: "..tostring(E.Number(ns.data.updated) and ns.data.updated<=time() and date("%d.%m %H:%M", ns.data.updated) or "unknown"))
         end
         return
     end

@@ -9,7 +9,7 @@ local recipes,estimates
 local function Requirements(id)
     local ok,s=pcall(C_TradeSkillUI.GetRecipeSchematic,id,false)
     if not ok or not E.Table(s) then return end
-    if issecretvalue(s.isRecraft) or s.isRecraft or not E.Number(s.outputItemID) or not E.Number(s.quantityMin)
+    if issecretvalue(s.isRecraft) or s.isRecraft or not E.Number(s.outputItemID) or s.outputItemID==0 or not E.Number(s.quantityMin)
         or s.quantityMin<1 or not E.Number(s.quantityMax) or s.quantityMax<s.quantityMin
         or not E.Table(s.reagentSlotSchematics) then return false end
     local items={output=s.outputItemID,count=s.quantityMin,variable=s.quantityMax>s.quantityMin}
@@ -18,12 +18,12 @@ local function Requirements(id)
         if slot.required then
             local r=slot.reagents
             if not E.Table(r) or #r~=1 or not E.Table(r[1]) or not E.Number(r[1].itemID)
-                or not E.Number(slot.quantityRequired) then return false end
+                or r[1].itemID==0 or not E.Number(slot.quantityRequired) or slot.quantityRequired==0 then return false end
             items[#items+1]=r[1].itemID
             items[#items+1]=slot.quantityRequired
         end
     end
-    return items
+    if #items>0 then return items end
 end
 
 local function Estimate(recipe)

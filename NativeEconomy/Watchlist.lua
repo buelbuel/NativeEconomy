@@ -350,7 +350,7 @@ local function Search()
     local scans=E.LocalScans()
     local last=scans and scans.hours[#scans.hours]
     if last and last.prices~=current then Source(last.prices) end
-    if ns.data and ns.data.market and ns.data.market==E.Market() then Source(ns.data.daily) end
+    Source(E.OnlineItems())
     local index,key=1,nil
     searching=results
     local token=results
@@ -372,7 +372,7 @@ local function Search()
                 if source[2]=="favorite" then item,name=entry.key.itemID,entry.name
                 elseif source[2]=="entry" then item=entry.id
                 else item=key end
-                if item and not found[item] then
+                if E.ItemID(item) and type(item)=="number" and not found[item] then
                     if not name and C_Item.IsItemDataCachedByID(item) then name=C_Item.GetItemNameByID(item) end
                     if not issecretvalue(name) and name then
                         name=strlower(name)

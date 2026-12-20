@@ -104,7 +104,7 @@ end
 
 local function Commit(j)
     local root=NativeEconomyCharacterDB
-    root.localScans=root.localScans or {}
+    if not E.Table(root.localScans) then root.localScans={} end
     local db=E.LocalScans() or {}
     db.hours,db.days=j.hours,j.days
     root.localScans[j.market]=db

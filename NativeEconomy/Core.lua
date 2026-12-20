@@ -6,7 +6,7 @@ E.colors = {
     bank={0.87,0.38,0.95}, auctions={0.50,0.90,0.25}, missing={0.62,0.62,0.62},
 }
 local function plain(v) return not (issecretvalue and issecretvalue(v)) end
-function E.Number(v) return plain(v) and type(v)=="number" and v>=0 end
+function E.Number(v) return plain(v) and type(v)=="number" and v>=0 and v<math.huge end
 function E.Table(v) return plain(v) and type(v)=="table" and not issecrettable(v) end
 function E.Money(v, compact)
     if not E.Number(v) then return "—" end
@@ -402,6 +402,10 @@ function ns.initEconomy()
     NativeEconomyDB.theme=nil
     if type(NativeEconomyCharacterDB)~="table" then NativeEconomyCharacterDB={} end
     if type(NativeEconomyCharacterDB.options)~="table" then NativeEconomyCharacterDB.options={} end
+    local db=NativeEconomyCharacterDB
+    if not E.Number(db.lastScanAttempt) or db.lastScanAttempt>time() then db.lastScanAttempt=nil end
+    local days=db.watchPeriod
+    if days~=1 and days~=7 and days~=30 and days~=90 then db.watchPeriod=nil end
     E.icon=C_AddOns.GetAddOnMetadata("NativeEconomy","IconTexture")
     E.ResolvePrices(E.Market())
     InstallTooltips()
