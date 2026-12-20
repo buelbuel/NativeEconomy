@@ -14,6 +14,6 @@ The companion uses the Go standard library and HTTPS to fetch public data from [
 
 Keep the addon folder writable by your Windows user. Cache files live under `%LOCALAPPDATA%\NativeEconomy`. If a read fails, check permissions and back up the directory before troubleshooting. A missing download during a cooldown requires waiting until the next permitted attempt. A stale snapshot remains historical even if restored just now.
 
-## Build and verification
+## Build
 
-Run `go test ./...` and `go vet ./...` in this directory. See the [release checklist](../../RELEASE.md) for a reproducible Windows build. The companion executable is never included in the addon ZIP.
+Build the Windows companion separately from the addon ZIP. Scan the executable with current Microsoft Defender definitions before use or distribution.

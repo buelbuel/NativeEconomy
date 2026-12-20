@@ -1,6 +1,6 @@
 # NativeEconomy
 
-Market prices, wealth and auction tracking for World of Warcraft Forever 1.60.1 (Interface 16001). Part of [NativeSuite](https://github.com/buelbuel/NativeSuite). Works independently.
+Market prices, wealth and auction tracking for World of Warcraft: Forever. Part of [NativeSuite](https://github.com/buelbuel/NativeSuite). Works independently.
 
 ## Features
 
@@ -12,7 +12,7 @@ Market prices, wealth and auction tracking for World of Warcraft Forever 1.60.1 
 
 ## Installation and controls
 
-Download the addon ZIP from [GitHub Releases](https://github.com/buelbuel/NativeEconomy/releases) or CurseForge. Extract `NativeEconomy` into `Interface/AddOns`. Check for `Interface/AddOns/NativeEconomy/NativeEconomy.toc`. Keep both SavedVariables files when upgrading. Existing history and favorites need no conversion.
+Download the addon ZIP from [GitHub Releases](https://github.com/buelbuel/NativeEconomy/releases) or CurseForge. Extract `NativeEconomy` into `Interface/AddOns`. Check for `Interface/AddOns/NativeEconomy/NativeEconomy.toc`.
 
 Open Dashboard with `/ne` or the addon compartment. The Combined Backpack coin toggles the last tab. Alt + right-click a supported item outside combat to open its chart. Use `/ne 2447` or `/ne search` if Blizzard reserves the click. Name matches depend on the local item cache.
 
@@ -30,6 +30,6 @@ The optional Windows x64 companion imports prices and history from [Umbral Marke
 
 Companion distribution is paused following a Microsoft Defender detection. Leave the affected executable removed. Use only separately approved downloads from [GitHub Releases](https://github.com/buelbuel/NativeEconomy/releases) when available. See [companion documentation](tools/companion/README.md).
 
-[Changelog](CHANGELOG.md) · [Validation and packaging](RELEASE.md) · [CurseForge description](CURSEFORGE.md)
+[Changelog](CHANGELOG.md) · [CurseForge description](CURSEFORGE.md)
 
 Extracted from [NativeUI Economy at f3bc143](https://github.com/buelbuel/NativeUI/tree/f3bc1438c698383b6d1fcb66a77dd6b745d56e62/NativeUI_PriceHistory). The original project provided no separate license for this code. No new license is granted here.
