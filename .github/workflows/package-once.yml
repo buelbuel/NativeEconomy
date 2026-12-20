@@ -1,0 +1,14 @@
+name: Package candidate once
+on: [push]
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: zip -r NativeEconomy-1.0.0.zip NativeEconomy
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NativeEconomy-1.0.0
+          path: NativeEconomy-1.0.0.zip
