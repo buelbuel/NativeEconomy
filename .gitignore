@@ -8,3 +8,4 @@ tools/companion/NativeEconomy-Companion.exe
 tools/companion/*.test
 
 dist/
+*.zip
