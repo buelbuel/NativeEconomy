@@ -41,6 +41,7 @@ SlashCmdList.NATIVECONOMY = function(msg)
             " | last click: "..lastClick)
         print("NativeEconomy | tooltip enabled: "..tostring(E.Enabled("tooltip")))
         print("NativeEconomy | "..E.PriceStatus())
+        print("NativeEconomy | Import · "..E.ImportStatus())
         print("NativeEconomy | Owned auctions · "..E.OwnedStatus())
         E.LedgerStatus()
         local db = NativeEconomyCharacterDB

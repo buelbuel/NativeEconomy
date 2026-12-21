@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.1
+
+- Bind ScrollBox rows to their own column layout and detach old providers before changing tabs.
+- Remove manual acquisition-cost entry. Unknown cost stays unknown; automatic evidence is used when available.
+- Report accepted companion history coverage or rejection reason in `/ne status`.
+
 ## 1.2.0
 
 - History separates settled revenue, expenses, lost deposits, cashflow and matched profit. Inspect invoices without an item ID, see why costs are missing or enter the total cost per sale.

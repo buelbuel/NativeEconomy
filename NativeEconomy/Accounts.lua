@@ -145,23 +145,6 @@ function E.AccountControls(f,change)
     end
     local identity=E.Text(detail,"GameFontHighlightSmall",0,-215,474)
     local reason=E.Text(detail,"GameFontHighlightSmall",0,-234,474)
-    local manual=CreateFrame("Frame",nil,detail)
-    manual:SetPoint("TOPLEFT",0,-270)
-    manual:SetSize(478,28)
-    E.Text(manual,"GameFontHighlightSmall",0,-5,166):SetText("Total cost (copper)")
-    local box=CreateFrame("EditBox",nil,manual,"InputBoxTemplate")
-    box:SetPoint("TOPLEFT",147,0)
-    box:SetSize(128,22)
-    box:SetNumeric(true)
-    box:SetMaxLetters(12)
-    box:SetAutoFocus(false)
-    box:SetScript("OnEscapePressed",box.ClearFocus)
-    E.StyleControl(box,"input")
-    E.Button(manual,"Save",285,0,88,function()
-        local value=tonumber(box:GetText())
-        if value and value>=0 and value%1==0 then E.ManualCost(detail.trade,value);box:ClearFocus() end
-    end)
-    E.Button(manual,"Clear",378,0,88,function() E.ManualCost(detail.trade,nil);box:ClearFocus() end)
     function bar:Activate(active)
         self:SetShown(active)
         if not active then return end
@@ -194,19 +177,15 @@ function E.AccountControls(f,change)
         Field(4,"Commission",sale and Money(a.commission) or "N/A")
         Field(5,sale and "Returned deposit" or "Lost deposit",sale and Money(a.deposit) or buy and "N/A" or Money(r.lost))
         Field(6,sale and "Net sale" or "Cash expense",sale and Money(r.net) or Money(r.cost or r.lost))
-        Field(7,a.manualCost and "Cost · manual" or r.estimate and "Cost · FIFO estimate" or "Acquisition cost",Money(r.cost))
+        Field(7,r.estimate and "Cost · FIFO estimate" or "Acquisition cost",Money(r.cost))
         Field(8,"Trading profit",sale and Result(r) or "N/A")
         Field(9,"Settlement observed",sale and (a.paid and Date(r.at) or "Pending") or Date(r.at))
         Field(10,sale and "Payout incl. deposit" or "Evidence",sale and Money(a.delivered or a.amount) or a.invoiced and "Buyer invoice" or "Auction House")
         identity:SetText(Identity(a)..(a.invoiced and " · Invoice recorded" or " · AH confirmation"))
         local why=r.reason or (r.estimate and (r.inferred and "Estimated FIFO · one matching post. The invoice omits the auction ID." or
-            "Estimated FIFO from observed purchases and bag movements.") or sale and "Manual cost includes all units in this sale." or "Confirmed transaction.")
+            "Estimated FIFO from observed purchases and bag movements.") or "Confirmed transaction.")
         if sale and (not a.deposit or not a.commission or not a.gross) then why=why.." Invoice breakdown incomplete." end
         reason:SetText(why)
-        manual:SetShown(sale)
-        detail.trade=a
-        box:ClearFocus()
-        box:SetText(a.manualCost and tostring(a.manualCost) or "")
     end
     return bar
 end

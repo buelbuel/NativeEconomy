@@ -298,8 +298,7 @@ local function MoneyRow(a,used,offers,returned)
         if p then used[p]=a.quantity and offset+a.quantity or math.huge end
         r.net=a.netSale
         r.status=a.collected and "Collected" or a.paid and "Settled" or a.invoiced and "Pending" or "Await invoice"
-        r.cost=a.manualCost
-        if r.cost==nil and (not a.resolved or r.inferred) then
+        if not a.resolved or r.inferred then
             r.cost=Cost(p,offset,a.quantity)
             r.estimate=r.cost~=nil
         end
@@ -337,11 +336,6 @@ function E.Finances()
     end
     for _,a in ipairs(E.transactions) do cache[a]=MoneyRow(a,used,offers,returned) end
     return cache
-end
-function E.ManualCost(a,cost)
-    a.manualCost=cost
-    E.LedgerChanged()
-    ns.holdingsChanged(false,false,true)
 end
 function E.LedgerStatus()
     local stats=E.Finances()

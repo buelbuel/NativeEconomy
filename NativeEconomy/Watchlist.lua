@@ -30,6 +30,7 @@ local function TimeLeft(at)
 end
 
 local function SelectItem(entry,temporary)
+    if not entry or entry.tab~=tab or entry.columns~=layouts[tab] then return end
     selected = entry
     if not temporary then
         selection[tab] = entry.token
@@ -77,6 +78,10 @@ local function Listing(row,id)
 end
 
 local function SetupRow(row, item)
+    -- ScrollBox may initialize an old provider during a tab transition.
+    -- Each element owns its layout; Dashboard has no list layout.
+    if not item or not item.columns then return end
+    local rowTab,columns=item.tab,item.columns
     if not row.cells then
         row.stripe = row:CreateTexture(nil,"BACKGROUND")
         row.stripe:SetAllPoints()
@@ -107,7 +112,7 @@ local function SetupRow(row, item)
     end
     E.StyleRow(row,item)
     row.selected:SetShown(item==selected)
-    row.star:SetShown(tab==1)
+    row.star:SetShown(rowTab==1)
     if item.uncached and C_Item.IsItemDataCachedByID(item.id) then
         item.name,item.icon = E.ItemInfo(item.id)
         item.uncached = nil
@@ -119,7 +124,7 @@ local function SetupRow(row, item)
     end
     row.icon:SetTexture(item.icon)
     local x = 0
-    for i,column in ipairs(layouts[tab]) do
+    for i,column in ipairs(columns) do
         local key,width = column[2],column[3]
         local cell = row.cells[i]
         local value = item[key] or (item.transaction and item.transaction[key])
@@ -127,7 +132,7 @@ local function SetupRow(row, item)
         if key=="name" then
             row.icon:SetPoint("LEFT",x+6,0)
             offset = 26
-            if tab==3 and item.quantity and item.quantity>1 then value = value.." ×"..item.quantity end
+            if rowTab==3 and item.quantity and item.quantity>1 then value = value.." ×"..item.quantity end
             if item.sold then value = "|cff33ff33Sold:|r "..value
             elseif item.uncertain then value = "|cffffbb44? |r"..value end
         elseif key=="id" then
@@ -137,7 +142,7 @@ local function SetupRow(row, item)
         elseif key=="profit" then
             value=value and ((item.estimate and "~" or "")..E.Signed(value,true)) or "Unknown"
         elseif key=="value" or key=="amount" or key=="net" or key=="cost" or key=="ask" or key=="nextAsk" or key=="gain" then
-            value = tab==4 and not value and "Unknown" or E.Money(value,true)
+            value = rowTab==4 and not value and "Unknown" or E.Money(value,true)
         elseif key=="at" then
             value = date("%d.%m %H:%M",value)
         elseif key=="price" then
@@ -160,8 +165,7 @@ local function SetupRow(row, item)
         cell:Show()
         x = x+width
     end
-    row.cells[4]:SetShown(tab~=1 and tab~=5)
-    row.cells[5]:SetShown(tab==4 or tab==6)
+    for i=#columns+1,#row.cells do row.cells[i]:Hide() end
 end
 
 local function Before(a,b)
@@ -206,7 +210,7 @@ local function MarketItem(id)
     if not a then return end
     local name,icon=E.ItemInfo(id)
     if not filterID and query~="" and not strlower(name):find(strlower(query),1,true) then return end
-    local item={id=id,token=id,name=name,icon=icon,uncached=not C_Item.IsItemDataCachedByID(id)}
+    local item={id=id,token=id,name=name,icon=icon,uncached=not C_Item.IsItemDataCachedByID(id),tab=6,columns=layouts[6]}
     E.TradeRow(item,a)
     return item
 end
@@ -332,7 +336,7 @@ local function Populate()
             return
         end
         if summaryOnly then return true end
-        local entry={id=id,token=token,name=name,icon=icon,uncached=uncached}
+        local entry={id=id,token=token,name=name,icon=icon,uncached=uncached,tab=tab,columns=layouts[tab]}
         if metadata and id and not known then metadata[id]=entry end
         if id and (tab<=2 or tab==5) then
             -- Different favorite variants can share one base item price.
@@ -535,6 +539,8 @@ local function Switch(id)
     wipe(pending)
     marketJob,marketRows,provider=nil,nil,nil
     accountRows=nil
+    -- Detach old elements before changing the current tab.
+    window.scroll:SetDataProvider(CreateDataProvider())
     tab=id-1
     window.market:Activate(tab==6)
     window.accounts:Activate(tab==4)
@@ -690,6 +696,7 @@ local function CreateWindow()
         NativeEconomyCharacterDB.watchPeriod = days
     end)
     f.accounts=E.AccountControls(f,function(index)
+        f.scroll:SetDataProvider(CreateDataProvider())
         layouts[4],sortKey[4]=E.AccountMode(index)
         descending[4]=true
         f.accounts:Activate(true)
@@ -837,7 +844,7 @@ local function UpdateOrder(changes)
     return true
 end
 function ns.refreshWindow(batch)
-    if not window or not window:IsVisible() then return end
+    if not window or not window:IsVisible() or tab==nil then return end
     if tab==0 then
         local disabled=not E.Enabled("wealth")
         if batch.owned and window.disabled:IsShown()~=disabled then Switch(1)

@@ -83,6 +83,8 @@ local function LocalSeries(t)
 end
 
 local prices,updated,source,online,scans,searches
+local importStatus="Not loaded"
+function E.ImportStatus() return importStatus end
 local searchCount=0
 local lifetime=3600
 local expiryTimer,deadline
@@ -122,9 +124,20 @@ function E.ResolvePrices(market)
     local depth=E.ExpireDepth(now)
     if depth then Schedule(depth,now) end
     local data=ns.data
-    online=market and E.Table(data) and data.version==1 and data.market==market
-        and E.Table(data.daily) and E.Table(data.hourly) and E.Number(data.updated)
-        and Axis(data.days,90,now,true) and Axis(data.hours,25,now)==data.updated and data or nil
+    online=nil
+    if not E.Table(data) then importStatus="No companion export loaded"
+    elseif data.version~=1 then importStatus="Unsupported or empty companion export"
+    elseif not market or data.market~=market then
+        importStatus="Market mismatch: "..tostring(data.market).." / "..tostring(market)
+    elseif not E.Table(data.daily) or not E.Table(data.hourly) or not E.Number(data.updated) then
+        importStatus="Missing history tables or observation timestamp"
+    elseif not Axis(data.days,90,now,true) then importStatus="Rejected daily timestamp axis"
+    elseif Axis(data.hours,25,now)~=data.updated then importStatus="Rejected hourly timestamp axis"
+    else
+        online=data
+        importStatus=("Accepted: %d daily timestamps (%s – %s), %d intraday timestamps"):format(
+            #data.days,date("!%d %b",data.days[1]),date("!%d %b",data.days[#data.days]),#data.hours)
+    end
     local latest=scans and scans.hours[#scans.hours]
     if latest and not Fresh(latest.at,now) then latest=nil end
     -- Keep just one observation per item, separate from complete scans.
