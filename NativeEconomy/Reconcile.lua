@@ -376,6 +376,11 @@ local function ReadInbox(previous)
                     sale={name=name,count=count,unknown=unknown,bid=bid,buyout=buyout,amount=amount,temp=0,paid=0,collected=0}
                     invoices[key]=sale
                 end
+                -- The returned deposit is principal, never sale revenue.
+                if not temporary and E.Number(bid) and E.Number(cut) and E.Number(deposit)
+                    and bid>0 and bid>=cut and amount==bid+deposit-cut then
+                    sale.netSale=bid-cut
+                end
                 -- AH letters expire after 30 days. Use age only to reject
                 -- older evidence, never as the recorded time of sale.
                 if E.Number(days) then
@@ -512,14 +517,19 @@ local function CheckSales(db,invoices,mail)
                     if not a.quantity or not a.amount then E.logDirty=true end
                     a.invoiced,a.quantity,a.amount=true,sale.count,sale.amount
                     a.ask,a.limit,a.notice=nil,nil,nil
-                    if delivered>0 then a.paid=true; delivered=delivered-1 end
+                    if delivered>0 then
+                        a.paid,a.netSale=true,sale.netSale
+                        E.logDirty=true
+                        delivered=delivered-1
+                    end
                 end
             end
             if added>0 and not ambiguous and sale.name and sale.name~="" then
                 -- Seller invoices supply a name, not a unique item ID.
                 for i=1,added do
                     Record({name=sale.name,quantity=not sale.unknown and sale.count or nil,kind="Sold",
-                        at=mail.at,amount=sale.amount,invoiced=true,paid=i<=delivered or nil})
+                        at=mail.at,amount=sale.amount,invoiced=true,paid=i<=delivered or nil,
+                        netSale=i<=delivered and sale.netSale or nil})
                 end
             end
             if added>0 and ah and not sale.unknown and (not sale.sent or sale.sent+2>=ah.at) then

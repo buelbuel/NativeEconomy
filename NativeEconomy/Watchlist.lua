@@ -1,7 +1,7 @@
 local _, ns = ...
 local E = ns.economy
 local window, tab, selected, timer, pendingDockOpen
-local sections = {[0]="Dashboard", "Watchlist", "Items", "Auctions", "History", "Search"}
+local sections = {[0]="Dashboard", "Watchlist", "Items", "Auctions", "History", "Search", "Market"}
 -- One virtualized list for all item tabs. Widths include cell padding.
 local layouts = {
     {{"Price","price",132}, {"Name","name",230}, {"Available","available",106}},
@@ -10,7 +10,10 @@ local layouts = {
     {{"Item","name",156}, {"Qty","quantity",48}, {"Type","kind",80}, {"Value","amount",90}, {"Date","at",94}},
     {{"Price","price",124}, {"Name","name",264}, {"ID","id",80}},
 }
-local selection, sortKey, descending = {}, {"price","name","expires","at","name"}, {[3]=true,[4]=true}
+local selection, sortKey, descending = {}, {"price","name","expires","at","name","gain"}, {[3]=true,[4]=true,[6]=true}
+local historyLayout,profitMode=layouts[4],false
+local profitLayout={{"Item","name",140},{"Qty","quantity",44},{"Cost","cost",92},{"Net","net",92},{"Profit","profit",100}}
+layouts[6]={{"Item","name",144},{"Qty","quantity",48},{"Ask","ask",90},{"Next","nextAsk",90},{"Gain/unit","gain",96}}
 local pricedItems,priceOrder = {},nil
 local pending = {}
 local results,searching,submitted={}
@@ -55,7 +58,10 @@ local function HoverRow(row)
     if item.availableAt then
         GameTooltip:AddLine("Availability · "..date("%d.%m %H:%M",item.availableAt),0.7,0.7,0.7)
     end
-    if item.sold then
+    if item.gain then
+        GameTooltip:AddDoubleLine("Est. gain at next ask / unit",E.Money(item.gain))
+        GameTooltip:AddLine("Assumes resale after a 5% cut. Includes own listings. Verify variants, deposits and demand.",1,.78,.4,true)
+    elseif item.sold then
         GameTooltip:AddLine("Sold · excluded from owned quantity",0.3,1,0.3)
         if item.expires then GameTooltip:AddDoubleLine("Delivery",date("%d.%m %H:%M",item.expires)) end
         GameTooltip:AddDoubleLine("Incoming",E.Money(item.amount))
@@ -63,6 +69,16 @@ local function HoverRow(row)
         local a=item.transaction
         GameTooltip:AddDoubleLine("Confirmed",date("%d.%m.%Y %H:%M",a.at))
         GameTooltip:AddDoubleLine(a.kind,E.Money(a.amount))
+        if a.kind=="Sold" then
+            if item.profit then
+                GameTooltip:AddDoubleLine("Matched purchase cost",E.Money(item.cost))
+                GameTooltip:AddDoubleLine("After commission, excluding deposit",E.Money(item.net))
+                GameTooltip:AddDoubleLine("Realized profit · FIFO",E.Signed(item.profit))
+            else
+                if item.net then GameTooltip:AddDoubleLine("After commission, excluding deposit",E.Money(item.net)) end
+                GameTooltip:AddLine("Profit unknown · requires a delivered invoice and matched purchase costs.",1,.78,.4,true)
+            end
+        end
     elseif item.uncertain then
         GameTooltip:AddLine("Unverified listing · check owned auctions",1,0.7,0.3)
     end
@@ -133,7 +149,9 @@ local function SetupRow(row, item)
             value=tostring(value)
         elseif key=="kind" then
             value = value or "—"
-        elseif key=="amount" then
+        elseif key=="profit" then
+            value=value and E.Signed(value,true) or "—"
+        elseif key=="amount" or key=="net" or key=="cost" or key=="ask" or key=="nextAsk" or key=="gain" then
             value = E.Money(value,true)
         elseif key=="at" then
             value = date("%d.%m %H:%M",value)
@@ -156,14 +174,14 @@ local function SetupRow(row, item)
         x = x+width
     end
     row.cells[4]:SetShown(tab~=1 and tab~=5)
-    row.cells[5]:SetShown(tab==4)
+    row.cells[5]:SetShown(tab==4 or tab==6)
 end
 
 local function Before(a,b)
     local key,reverse = sortKey[tab],descending[tab]
     if key=="expires" and a.sold~=b.sold then return a.sold end
     local l,r = a[key],b[key]
-    if a.transaction and key~="name" then l,r=a.transaction[key],b.transaction[key] end
+    if a.transaction and (key=="at" or key=="kind" or key=="amount" or key=="quantity") then l,r=a.transaction[key],b.transaction[key] end
     if l~=r then
         if l==nil then return false end
         if r==nil then return true end
@@ -295,19 +313,39 @@ local function Populate()
         window.note:SetText(E.AuctionStatus())
         window.empty:SetText("No current listings. Open your auctions at the auction house to refresh.")
     elseif tab==4 then
-        local last=0
+        local last,total,matched,unknown=0,0,0,0
+        local report=E.Realized(now)
         for i,a in ipairs(E.transactions) do
-            if a.at>=now-90*86400 then
+            if a.at>=now-90*86400 and (not profitMode or a.kind=="Sold") then
                 local item=Add(a.id,i,a)
                 if item then
                     item.transaction=a
+                    if a.paid then item.net=a.netSale end
+                    local result=report[a]
+                    if result then
+                        item.cost,item.net,item.profit=result.cost,result.net,result.profit
+                        total,matched=total+result.profit,matched+1
+                    elseif a.kind=="Sold" then unknown=unknown+1 end
                     if a.at<last then chronological=false end
                     last=a.at
                 end
             end
         end
-        window.note:SetText("Last 90 days · Date first confirmed · — means unavailable")
+        local amount=matched>0 and E.Signed(total,true) or "—"
+        window.note:SetText("90d realized · "..amount.." · "..matched.." matched · "..unknown.." unknown")
         window.empty:SetText("No confirmed transactions in the last 90 days.")
+    elseif tab==6 then
+        local minimum=E.MinimumProfit()*100
+        for id,book in pairs(E.Opportunities()) do
+            if book.gain>=minimum and E.Depth(id) then
+                local item=Add(id,id)
+                if item then
+                    item.ask,item.quantity,item.nextAsk,item.gain=book[1],book[2],book[3],book.gain
+                end
+            end
+        end
+        window.note:SetText("Estimated resale after 5% cut · min "..E.Money(minimum,true).."/unit · verify demand")
+        window.empty:SetText("No qualifying gaps. Scan the faction AH or search an item with at least two buyout prices.")
     else
         if not searching then
             for _,id in ipairs(results) do Add(id,id) end
@@ -450,6 +488,8 @@ local function Switch(id)
     NativeEconomyCharacterDB.ui=NativeEconomyCharacterDB.ui or {}
     NativeEconomyCharacterDB.ui.lastTab=tab
     window.section=sections[tab]
+    window.detail:SetDepth(tab==6)
+    window.search.action:SetText(tab==4 and (profitMode and "All trades" or "Profit") or "Search")
     window.disabled:SetShown(tab==0 and not E.Enabled("wealth"))
     window.list:SetShown(tab~=0)
     window.search:SetShown(tab~=0)
@@ -532,7 +572,10 @@ local function CreateWindow()
         end)
     end)
     box:SetScript("OnEscapePressed",function(self) self:ClearFocus() end)
-    E.Button(search,"Search",0,0,104,ApplyQuery,"RIGHT")
+    search.action=E.Button(search,"Search",0,0,104,function()
+        if tab~=4 then return ApplyQuery() end
+        ns.openHistory(not profitMode)
+    end,"RIGHT")
     search.box=box
     f.search=search
     f.headers = {}
@@ -610,8 +653,8 @@ local function CreateWindow()
             f.empty:SetPoint("RIGHT",f,"RIGHT",-20,0)
         end
         f.disabled:SetWidth(f:GetWidth()-40)
-        f.minTabWidth=narrow and 88 or 100
-        f.maxTabWidth=narrow and 96 or nil
+        f.minTabWidth=narrow and 72 or 100
+        f.maxTabWidth=narrow and 82 or nil
         for _,button in ipairs(f.Tabs) do
             PanelTemplates_TabResize(button,0,nil,f.minTabWidth,f.maxTabWidth)
         end
@@ -632,6 +675,13 @@ function ns.openTab(target,toggle,query)
     window:Show()
     window:Raise()
     SelectTab(target+1)
+end
+function ns.openHistory(profit)
+    if InCombatLockdown() then return end
+    profitMode=profit
+    layouts[4]=profit and profitLayout or historyLayout
+    sortKey[4],descending[4]=profit and "profit" or "at",true
+    ns.openTab(4)
 end
 local function LastTab()
     local state=NativeEconomyCharacterDB.ui
@@ -725,6 +775,12 @@ function ns.refreshWindow(batch)
         return
     end
     if batch.geometry then window.detail.plot.start=nil end
+    if tab==6 then
+        if batch.all or batch.depth or batch.market then Populate();return end
+        for id in pairs(batch.items) do
+            if E.Opportunities()[id] then Populate();return end
+        end
+    end
     if batch.loadedTab==tab or tab==1 and batch.favorites or tab==2 and batch.inventory or tab==3 and batch.auctions
         or tab==4 and batch.transactions then
         Populate()
@@ -750,6 +806,6 @@ function ns.refreshWindow(batch)
     end
     if not selected or not selected.id then return end
     if batch.geometry or batch.detail or batch.all then window.detail:ShowItem(selected.id,selected)
-    elseif batch.items[selected.id]~=nil then window.detail:UpdatePrice()
+    elseif batch.depth or batch.items[selected.id]~=nil then window.detail:UpdatePrice()
     elseif batch.owned then window.detail:UpdateOwned() end
 end

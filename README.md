@@ -21,6 +21,18 @@ Use `/ne options` to open **Settings → AddOns → NativeEconomy**. Choose Nati
 - Docked windows open and close with the Auction House or Combined Backpack. Narrow docks stack the list above the chart and move dashboard balances to a second row. If neither side has room, the window uses the floating position. You can still open it manually with the parent closed.
 - Floating mode remembers your position per character. **Reset position** centers the floating window. **Reset settings** restores display and tracking defaults while keeping your position, scans, favorites and wealth history.
 
+## Market opportunities and depth
+
+Open **Market** with `/ne market` after a faction Auction House scan or a complete Auction House item search. Rows rank the estimated gain per unit if you buy at the cheapest ask and resell at the next distinct price after a 5% cut. Qty is the supply at the cheapest ask. **Minimum auction profit** applies per unit here. Verify demand, variants, deposits and your own listings before trading. Transactions stay manual.
+
+Select **Market depth** in the item inspector to view the five lowest unit prices, quantities at each price, cumulative quantities and total supply. Depth lasts for this UI session while its matching quote is current, up to 60 minutes. Browse minima and companion quotes alone cannot supply depth.
+
+## Realized profit
+
+With wealth tracking enabled, check owned auctions and open your mailbox so the addon can match sold listings to invoices. Use `/ne profit` for sales or `/ne history` for all trades. The summary follows the current filter. A delivered seller invoice supplies proceeds after commission, excluding the returned deposit.
+
+Costs use the character's last 90 days of recorded AH purchases in first-confirmed, first-out order by base item ID. Pending sales reserve quantity. Only fully matched, delivered sales enter the profit total. Missing IDs, quantities, costs or unverified proceeds leave profit unknown. Shared base IDs, missing transactions and use of items outside the AH can affect matching. The total excludes crafting costs and deposits lost on failed listings.
+
 ## Selling recommendations
 
 Hover an item to compare its vendor value with the estimated proceeds of a faction auction. Bag tooltips use the hovered stack. Items and owned-value details use up to one unbound stack from bags, then bank stock if bags are empty. A generic item link uses one unit.

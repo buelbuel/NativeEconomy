@@ -51,12 +51,12 @@ function ns.registerSettings()
     Header("Prices and tracking")
     local threshold=Option("minimumProfit",
         Settings.VarType.Number,"Minimum auction profit",5,E.MinimumProfit,
-        function(v) store.minimumProfit=v; E.RefreshTooltips() end)
+        function(v) store.minimumProfit=v; E.RefreshTooltips(); ns.queueViews().depth=true end)
     local amounts=Settings.CreateSliderOptions(0,100,1)
     amounts:SetLabelFormatter(MinimalSliderWithSteppersMixin.Label.Right,function(v)
         return v==0 and "Any profit" or v==100 and "1 gold" or v.." silver"
     end)
-    Settings.CreateSlider(category,threshold,amounts,"Minimum extra profit over the vendor value for the entire listing.")
+    Settings.CreateSlider(category,threshold,amounts,"Minimum extra profit over the vendor value for the entire listing. Market uses this amount per unit for resale gaps.")
     for _, option in ipairs({{"tooltip","AH prices in item tooltips"},{"selling","Auction vs. vendor recommendations"},{"wealth","Track wealth and gold"},{"crafting","Show recipe list profit"}}) do
         local key,label=option[1],option[2]
         local proxy=Option(key,

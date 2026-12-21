@@ -77,7 +77,7 @@ local function Prepare(j)
     end
     j.hours[#j.hours+1]={at=j.at,prices=j.prices}
     j.days[#j.days+1]={at=day,prices=lows}
-    j.work[#j.work+1]={input=j.prices,lows=lows}
+    j.work[#j.work+1]={input=j.prices,lows=lows,job=j}
 end
 
 local function Store(work,id,p)
@@ -97,6 +97,7 @@ local function Store(work,id,p)
         end
         work.blocks[key]=table.concat(parts,"",1,n)
     else
+        if work.job then E.StageDepth(work.job,id) end
         local old=work.lows[id]
         if not old or p<old then work.lows[id]=p end
     end
@@ -108,6 +109,7 @@ local function Commit(j)
     local db=E.LocalScans() or {}
     db.hours,db.days=j.hours,j.days
     root.localScans[j.market]=db
+    E.ScanDepth(j)
     local changed=E.ResolvePrices(j.market)
     Finish(string.format("Scanned %d auctions / %d items",j.total,j.items))
     ns.pricesChanged(changed)
@@ -136,6 +138,9 @@ local function Process(j)
                 end
                 local price=math.floor(buyout/count+0.5)
                 if price<1 then price=1 end
+                local book=j.depth[id] or {}
+                j.depth[id]=book
+                E.AddLevel(book,price,count)
                 local old=prices[id]
                 if not old then j.items=j.items+1 end
                 if not old or price<old then prices[id]=price end
@@ -185,7 +190,7 @@ function ns.scanEvent(name)
         -- must not cancel or restart the scan.
         if token.timeout then token.timeout:Cancel();token.timeout=nil end
         request=nil
-        local j={market=token.market,at=time(),total=count,index=0,items=0,prices={}}
+        local j={market=token.market,at=time(),total=count,index=0,items=0,prices={},depth={},gaps={}}
         j.run=function() RunBatch(j) end
         job=j
         ns.scanStatusChanged()
@@ -214,6 +219,8 @@ local function Browse(rows,now)
         if id and E.Number(row.totalQuantity) and row.totalQuantity>0 and E.Number(row.minPrice) and row.minPrice>0 then
             local info=AH.GetItemKeyInfo(row.itemKey)
             if E.Table(info) and not issecretvalue(info.isCommodity) and info.isCommodity then
+                local book=E.Depth(id)
+                if book and (book.at~=now or book[1]~=row.minPrice) then E.SearchDepth(id,nil,now) end
                 E.SearchPrice(id,row.minPrice,now)
             end
         end
@@ -238,7 +245,7 @@ function ns.searchEvent(event,key)
         n,read=AH.GetNumItemSearchResults(key),AH.GetItemSearchResultInfo
     end
     if not E.Number(n) then return end
-    local lowest
+    local book={}
     for i=1,n do
         local row=read(key,i)
         if not E.Table(row) or not E.Number(row.quantity) or row.quantity<=0 then return end
@@ -253,7 +260,8 @@ function ns.searchEvent(event,key)
                 price=math.floor(row.buyoutAmount/row.quantity+0.5)
             end
         end
-        if price and price>0 and (not lowest or price<lowest) then lowest=price end
+        if price and price>0 then E.AddLevel(book,price,row.quantity) end
     end
-    if lowest then E.SearchPrice(id,lowest,now) end
+    if book[1] then E.SearchPrice(id,book[1],now) end
+    E.SearchDepth(id,book[1] and book or nil,now)
 end

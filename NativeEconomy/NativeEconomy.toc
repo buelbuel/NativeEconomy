@@ -12,6 +12,7 @@ Core.lua
 Prices.lua
 Scanner.lua
 Selling.lua
+Market.lua
 Chart.lua
 Inspector.lua
 Reconcile.lua

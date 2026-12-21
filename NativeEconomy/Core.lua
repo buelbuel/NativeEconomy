@@ -26,9 +26,9 @@ function E.Money(v, compact)
     if s>0 then return string.format("%d%s %02d%s",s,silver,c,copper) end
     return c..copper
 end
-function E.Signed(v)
+function E.Signed(v,compact)
     if not plain(v) or type(v)~="number" then return "—" end
-    return (v<0 and "-" or "+")..E.Money(math.abs(v))
+    return (v<0 and "-" or "+")..E.Money(math.abs(v),compact)
 end
 function E.Enabled(key)
     local db=NativeEconomyCharacterDB

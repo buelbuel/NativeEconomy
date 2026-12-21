@@ -29,6 +29,8 @@ SlashCmdList.NATIVECONOMY = function(msg)
         ns.openWealth()
         return
     end
+    if msg == "market" then ns.openTab(6);return end
+    if msg == "profit" or msg=="history" then ns.openHistory(msg=="profit");return end
     if msg == "search" then
         ns.openTab(5)
         return

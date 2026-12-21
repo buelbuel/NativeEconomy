@@ -59,14 +59,33 @@ local function UpdateOwned(view)
     if owner == view.valueHover or owner == view.quantityHover then E.RefreshOwnedTooltip() end
 end
 
+local function Depth(view)
+    local book=E.Depth(view.itemID)
+    local panel=view.depth
+    local total=0
+    panel.title:SetText(book and ("Buyouts · "..book.total.." units · "..book.source.." "..date("%H:%M",book.at))
+        or "Scan the faction AH or complete an item search for depth.")
+    for i,line in ipairs(panel.rows) do
+        local price=book and book[2*i-1]
+        line:SetShown(price~=nil)
+        if price then
+            local n=book[2*i]
+            total=total+n
+            line:SetText(("Level %d     %s / unit     × %d     ·     %d cumulative"):format(i,E.Money(price,true),n,total))
+        end
+    end
+end
+
 local function UpdatePrice(view)
     E.Value(view.latest,E.Price(view.itemID),E.colors.gold)
     view.status:SetText(E.PriceStatus(view.itemID))
     UpdateOwned(view)
+    if view.depth:IsShown() then Depth(view) end
 end
 
 local function PriceChart(view)
     view.status:SetText(E.PriceStatus(view.itemID))
+    if view.depth:IsShown() then Depth(view);return end
     local plot = view.plot
     local points, start, finish = E.History(view.itemID, plot.days == 1, plot.days)
     if plot.samples ~= points or plot.start ~= start then
@@ -121,6 +140,24 @@ function E.Inspector(panel, days, onPeriod)
     view.link = CopyLink(view)
     view.plot = E.Chart(view, days, function(period)
         if onPeriod then onPeriod(period) end
+        PriceChart(view)
+    end)
+    local depth=CreateFrame("Frame",nil,view)
+    view.depth=depth
+    depth:SetPoint("TOPLEFT",20,-127)
+    depth:SetPoint("BOTTOMRIGHT",-20,64)
+    depth.title=E.Text(depth,"GameFontNormalSmall",0,0,510)
+    depth.rows={}
+    for i=1,5 do depth.rows[i]=E.Text(depth,"GameFontHighlightSmall",0,-i*20,510) end
+    depth:Hide()
+    function view:SetDepth(show)
+        depth:SetShown(show)
+        self.plot:SetShown(not show)
+        for _,button in pairs(self.plot.buttons) do button:SetShown(not show) end
+        self.toggle:SetText(show and "Price chart" or "Market depth")
+    end
+    view.toggle=E.Button(view,"Market depth",20,-94,135,function()
+        view:SetDepth(not depth:IsShown())
         PriceChart(view)
     end)
     view:SetScript("OnHide", function() view.link:Hide() end)
