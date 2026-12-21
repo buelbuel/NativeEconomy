@@ -210,6 +210,16 @@ function E.DockTarget()
     if mode==2 then return AuctionHouseFrame end
     if mode==3 then return ContainerFrameCombinedBags end
 end
+function E.StyleRow(row,item)
+    local odd=item.index%2==1
+    if NativeEconomyDB.appearance=="modern" then
+        row.stripe:SetColorTexture(.16,.36,.48,odd and .26 or .09)
+        row.selected:SetColorTexture(.13,.72,.92,.35)
+    else
+        row.stripe:SetAtlas(odd and "auctionhouse-rowstripe-1" or "auctionhouse-rowstripe-2")
+        row.selected:SetAtlas("auctionhouse-ui-row-select")
+    end
+end
 function E.Panel()
     local name="NativeEconomyFrame"
     local f=CreateFrame("Frame",name,UIParent,"PortraitFrameFlatTemplate")
@@ -226,11 +236,25 @@ function E.Panel()
     f:SetPortraitTextureSizeAndOffset(36,-4,1)
     f:SetTitleOffsets(35,-24)
     f:SetPortraitToAsset(E.icon)
-    -- Retain the bag palette, with a mostly opaque body for overlapping charts.
-    if PANEL_BACKGROUND_COLOR then
-        local r,g,b=PANEL_BACKGROUND_COLOR:GetRGB()
-        f:SetBackgroundColor(CreateColor(r,g,b,0.97))
+    local accent=f:CreateTexture(nil,"ARTWORK")
+    accent:SetPoint("TOPLEFT",12,-32)
+    accent:SetPoint("TOPRIGHT",-12,-32)
+    accent:SetHeight(2)
+    accent:SetColorTexture(.28,.64,.78,1)
+    function ns.applyAppearance()
+        local modern=NativeEconomyDB.appearance=="modern"
+        accent:SetShown(modern)
+        if f.scroll and f.list:IsVisible() then f.scroll:ForEachFrame(E.StyleRow) end
+        if f.detail then f.detail.plot:Style(modern) end
+        if ns.styleDashboard then ns.styleDashboard(modern) end
+        if modern then
+            f:SetBackgroundColor(CreateColor(.035,.07,.10,.98))
+        elseif PANEL_BACKGROUND_COLOR then
+            local r,g,b=PANEL_BACKGROUND_COLOR:GetRGB()
+            f:SetBackgroundColor(CreateColor(r,g,b,.97))
+        end
     end
+    ns.applyAppearance()
     f:SetTitle("NativeEconomy")
     f.CloseButton:SetScript("OnClick",function() f:Hide() end)
     f:SetFrameStrata("FULLSCREEN_DIALOG")
@@ -269,17 +293,23 @@ function E.Position(f)
     local dragging,docked,queued,resetPending
     local hooked={}
     local lastGeometry={}
-    local function Resize(scale,height)
-        if f:GetScale()==scale and math.abs(f:GetHeight()-height)<0.01 then return end
+    local function Resize(scale,height,narrow)
+        local width=narrow and 640 or 1080
+        if f:GetWidth()==width and f:GetScale()==scale and math.abs(f:GetHeight()-height)<0.01 then return end
         f:SetScale(scale)
-        f:SetHeight(height)
+        f.narrow=narrow
+        f:SetSize(width,height)
         if f.geometryChanged then f.geometryChanged() end
     end
     local function Float()
         docked=nil
-        local scale=math.min(1,(UIParent:GetWidth()-20)/1080,(UIParent:GetHeight()-40)/520)
+        local width,height=UIParent:GetWidth()-20,UIParent:GetHeight()-40
+        local wide=math.min(1,width/1080,height/520)
+        local stacked=math.min(1,width/640,height/640)
+        local narrow=wide<.8 and stacked>wide
+        local scale=narrow and stacked or wide
         if scale<=0 then return end
-        Resize(scale,480)
+        Resize(scale,narrow and 600 or 480,narrow)
         local pos=UIState().main
         local x=type(pos)=="table" and type(pos.x)=="number" and pos.x or 0
         local y=type(pos)=="table" and type(pos.y)=="number" and pos.y or 0
@@ -292,20 +322,28 @@ function E.Position(f)
         local left,right,top,bottom=target:GetLeft(),target:GetRight(),target:GetTop(),target:GetBottom()
         if hasanysecretvalues(left,right,top,bottom,factor) or not (left and right and top and bottom and factor>0) then return end
         left,right,top,bottom=left*factor,right*factor,top*factor,bottom*factor
-        local width,height=UIParent:GetWidth(),top-bottom
+        local width,screen=UIParent:GetWidth(),UIParent:GetHeight()
+        local height=top-bottom
+        if height<=0 then return end
         local function Fit(side)
             local space=side=="right" and width-right-16 or left-16
-            local scale=math.min(1,factor,space/1080,height/360)
-            if scale<0.58 then return end
-            local lift=math.max(0,32*scale+4-bottom)
-            if top+lift>UIParent:GetHeight()-4 then return end
-            return scale,lift
+            -- Preserve text size by stacking the list above the chart before
+            -- shrinking a wide panel. Short targets may extend vertically.
+            local wide=math.min(1,factor,space/1080,(screen-8)/392)
+            local stacked=math.min(1,factor,space/640,(screen-8)/592)
+            local narrow=wide<.8 and stacked>wide
+            local scale=narrow and stacked or wide
+            if scale<.60 then return end
+            local h=math.min(screen-8-32*scale,math.max(height,(narrow and 560 or 360)*scale))
+            local y=math.min(screen-4,math.max(top,h+32*scale+4))
+            return {side=side,scale=scale,narrow=narrow,height=h/scale,lift=y-top,left=left,right=right,top=top}
         end
-        local side=mode==2 and "right" or "left"
-        local scale,lift=Fit(side)
-        if not scale then side=side=="right" and "left" or "right";scale,lift=Fit(side) end
-        if not scale then return end
-        return {side=side,scale=scale,height=height/scale,lift=lift,left=left,right=right,top=top}
+        local preferred=mode==2 and "right" or "left"
+        local first=Fit(preferred)
+        if first and first.scale>=.8 and not first.narrow then return first end
+        local other=Fit(preferred=="right" and "left" or "right")
+        if not first or other and (other.scale>first.scale or other.scale==first.scale and not other.narrow) then return other end
+        return first
     end
     local function Refresh(reset)
         if InCombatLockdown() or dragging or not f:IsVisible() then return end
@@ -333,7 +371,7 @@ function E.Position(f)
         if not g then
             Float()
         else
-            Resize(g.scale,g.height)
+            Resize(g.scale,g.height,g.narrow)
             f:ClearAllPoints()
             local right=g.side=="right"
             local point=right and "TOPLEFT" or "TOPRIGHT"

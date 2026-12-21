@@ -694,7 +694,7 @@ function ns.dashboard(parent)
             hover:EnableMouse(true)
             hover:SetScript("OnEnter",AssetTooltip)
             hover:SetScript("OnLeave",GameTooltip_Hide)
-            f.assets[i]={hover=hover,value=value,color=valueColor,key=keys[i]}
+            f.assets[i]={hover=hover,label=label,value=value,color=valueColor,key=keys[i]}
         end
         local coverage=CreateFrame("Frame",nil,f)
         coverage:SetSize(206,30);coverage:SetPoint("TOPRIGHT",-20,-45)
@@ -752,6 +752,26 @@ function ns.dashboard(parent)
         f.scan=E.Button(f,"Scan AH",-20,46,160,E.StartScan,"BOTTOMRIGHT")
         local load=E.Button(f,"Import online history",-20,20,160,E.LoadDownloadedPrices,"BOTTOMRIGHT")
         f.import=load
+        function ns.styleDashboard(modern) f.plot:Style(modern) end
+        function ns.layoutDashboard(narrow)
+            local width=narrow and 150 or 162
+            for i,asset in ipairs(f.assets) do
+                asset.hover:ClearAllPoints()
+                asset.hover:SetPoint("TOPLEFT",(narrow and 20 or 196)+(i-1)*width,narrow and -80 or -38)
+                asset.hover:SetWidth(width)
+                asset.label:SetWidth(width-18)
+                asset.value:SetWidth(width-18)
+            end
+            f.status:SetWidth(narrow and 424 or 820)
+            f.scanHint:SetWidth(narrow and 424 or 820)
+            local offset=narrow and 44 or 0
+            f.plot.top=134+offset
+            f.plot:SetPoint("TOPLEFT",f,"TOPLEFT",78,-f.plot.top)
+            for i,days in ipairs(E.periods) do
+                f.plot.buttons[days]:SetPoint("TOPRIGHT",f,"TOPRIGHT",-20-(#E.periods-i)*64,-94-offset)
+            end
+        end
+        ns.layoutDashboard(parent.narrow)
         f:HookScript("OnHide",function()
             if scanTimer then scanTimer:Cancel();scanTimer=nil end
         end)

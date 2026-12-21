@@ -203,7 +203,7 @@ local function Paint(plot, series, start, finish, wealthStep, request)
         label:SetText(E.Money(base + (i-1)*tick, true))
         margin = math.max(margin, label:GetStringWidth()+8)
     end
-    plot:SetPoint("TOPLEFT", plot:GetParent(), "TOPLEFT", 20+margin, -134)
+    plot:SetPoint("TOPLEFT", plot:GetParent(), "TOPLEFT", 20+margin, -(plot.top or 134))
     local w,h = plot:GetWidth(), plot:GetHeight()
     if w <= 0 or h <= 0 then return end
     for i=1,steps+1 do
@@ -370,6 +370,9 @@ function E.Chart(parent, days, onPeriod)
     plot:SetPoint("TOPLEFT", 78, -134)
     plot:SetPoint("BOTTOMRIGHT", -20, 98)
     plot:SetFrameLevel(parent:GetFrameLevel()+2)
+    local surface=plot:CreateTexture(nil,"BACKGROUND",nil,-1)
+    surface:SetAllPoints()
+    surface:SetColorTexture(.012,.029,.045,.78)
     plot.Draw, plot.days, plot.request = Draw, days, 0
     plot.dotCount, plot.lineCount = 0, 0
     plot.buttons, plot.lines, plot.dots, plot.markers = {}, {}, {}, {}
@@ -390,6 +393,12 @@ function E.Chart(parent, days, onPeriod)
     plot.cross:SetWidth(1)
     plot.cross:SetColorTexture(1,1,1,0.25)
     plot.cross:Hide()
+    function plot:Style(modern)
+        surface:SetShown(modern)
+        if modern then self.cross:SetColorTexture(.30,.85,1,.65)
+        else self.cross:SetColorTexture(1,1,1,.25) end
+    end
+    plot:Style(NativeEconomyDB.appearance=="modern")
     plot:EnableMouse(true)
     plot:SetScript("OnEnter", StartHover)
     plot:SetScript("OnLeave", HideHover)

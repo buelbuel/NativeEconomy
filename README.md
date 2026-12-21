@@ -16,7 +16,10 @@ Download the addon ZIP from [GitHub Releases](https://github.com/buelbuel/Native
 
 Use `/ne`, the addon compartment or the Combined Backpack coin to toggle the last tab. Use `/ne wealth` to open Dashboard directly. Alt + right-click a supported item outside combat to open its chart. Use `/ne 2447` or `/ne search` if Blizzard reserves the click. Name matches depend on the local item cache.
 
-Under **Settings → AddOns → NativeEconomy**, choose the chart period and docking or toggle tracking, tooltip prices and recipe estimates. Docked windows open and close with the Auction House or Combined Backpack. You can still open NativeEconomy manually when the parent is closed. Floating mode remembers its position per character.
+Use `/ne options` to open **Settings → AddOns → NativeEconomy**. Choose Native or Modern appearance, the default chart period, docking and tracking options.
+
+- Docked windows open and close with the Auction House or Combined Backpack. Narrow docks stack the list above the chart and move dashboard balances to a second row. If neither side has room, the window uses the floating position. You can still open it manually with the parent closed.
+- Floating mode remembers your position per character. **Reset position** centers the floating window. **Reset settings** restores display and tracking defaults while keeping your position, scans, favorites and wealth history.
 
 ## Selling recommendations
 

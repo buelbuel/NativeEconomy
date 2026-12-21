@@ -21,6 +21,10 @@ SlashCmdList.NATIVECONOMY = function(msg)
         E.Toggle()
         return
     end
+    if msg == "options" then
+        if ns.category then Settings.OpenToCategory(ns.category:GetID()) end
+        return
+    end
     if msg == "wealth" or msg == "gold" then
         ns.openWealth()
         return

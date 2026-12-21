@@ -104,7 +104,7 @@ local function SetupRow(row, item)
         row:SetScript("OnLeave",GameTooltip_Hide)
         row:SetScript("OnHide",function(self) if GameTooltip:GetOwner()==self then GameTooltip:Hide() end end)
     end
-    row.stripe:SetAtlas(item.index%2==1 and "auctionhouse-rowstripe-1" or "auctionhouse-rowstripe-2")
+    E.StyleRow(row,item)
     row.selected:SetShown(item==selected)
     row.star:SetShown(tab==1)
     if item.uncached and C_Item.IsItemDataCachedByID(item.id) then
@@ -591,8 +591,34 @@ local function CreateWindow()
         if timer then timer:Cancel(); timer=nil end
     end)
     f.geometryChanged=function()
-        ns.queueViews().geometry=true
+        local narrow=f.narrow
+        local height=f:GetHeight()
+        local split=math.floor(math.min(height-332,math.max(210,height*.41)))
+        list:ClearAllPoints()
+        f.detail:ClearAllPoints()
+        f.empty:ClearAllPoints()
+        if narrow then
+            list:SetPoint("TOP",f,"TOP")
+            list:SetSize(520,split)
+            f.detail:SetPoint("TOP",f,"TOP",0,28-split)
+            f.detail:SetPoint("BOTTOM",f,"BOTTOM")
+            f.empty:SetPoint("CENTER",f,"TOP",0,-(split+height)/2)
+        else
+            list:SetAllPoints(f)
+            f.detail:SetPoint("TOPRIGHT",f,"TOPRIGHT")
+            f.detail:SetPoint("BOTTOMRIGHT",f,"BOTTOMRIGHT")
+            f.empty:SetPoint("RIGHT",f,"RIGHT",-20,0)
+        end
+        f.disabled:SetWidth(f:GetWidth()-40)
+        f.minTabWidth=narrow and 88 or 100
+        f.maxTabWidth=narrow and 96 or nil
+        for _,button in ipairs(f.Tabs) do
+            PanelTemplates_TabResize(button,0,nil,f.minTabWidth,f.maxTabWidth)
+        end
+        if ns.layoutDashboard then ns.layoutDashboard(narrow) end
+        if f:IsVisible() then ns.queueViews().geometry=true end
     end
+    f.geometryChanged()
     selection[1] = NativeEconomyCharacterDB.watchSelection
     return f
 end

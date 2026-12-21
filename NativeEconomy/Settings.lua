@@ -7,19 +7,40 @@ end
 function ns.registerSettings()
     local store=NativeEconomyDB
     local category,layout=Settings.RegisterVerticalLayoutCategory("NativeEconomy")
-    if layout then
-        layout:AddInitializer(CreateSettingsListSectionHeaderInitializer("Data by Umbral Market — https://umbralmarket.com/forever"))
-        layout:AddInitializer(CreateSettingsListSectionHeaderInitializer("Alt + Right Click an auction, bag or profession item."))
+    ns.category=category
+    local controls={}
+    local function Header(title)
+        layout:AddInitializer(CreateSettingsListSectionHeaderInitializer(title))
+    end
+    local function Option(key,kind,title,default,get,set)
+        local proxy=Settings.RegisterProxySetting(category,"NativeEconomy_"..key,kind,title,default,get,set)
+        controls[#controls+1]=proxy
+        return proxy
     end
     local function Choice(key,label,get,apply,options,description)
-        local proxy=Settings.RegisterProxySetting(category,"NativeEconomy_"..key,
-            Settings.VarType.Number,label,2,get,function(v) store[key]=v; apply() end)
+        local proxy=Option(key,Settings.VarType.Number,label,2,get,function(v)
+            store[key]=v
+            apply()
+        end)
         Settings.CreateDropdown(category,proxy,function()
             local values=Settings.CreateControlTextContainer()
             for i,name in ipairs(options) do values:Add(i,name) end
             return values:GetData()
         end,description)
     end
+    Header("Appearance")
+    local style=Option("appearance",Settings.VarType.String,"Appearance","native",
+        function() return store.appearance=="modern" and "modern" or "native" end,
+        function(v)
+            store.appearance=v
+            if ns.applyAppearance then ns.applyAppearance() end
+        end)
+    Settings.CreateDropdown(category,style,function()
+        local options=Settings.CreateControlTextContainer()
+        options:Add("native","Native")
+        options:Add("modern","Modern")
+        return options:GetData()
+    end,"Choose the native bag palette or a dark panel with a blue accent.")
     local periods={}
     for i,days in ipairs(E.periods) do periods[i]=E.PeriodLabel(days) end
     Choice("period","Default period",function() return E.periods[store.period] and store.period or 2 end,
@@ -27,7 +48,8 @@ function ns.registerSettings()
     Choice("dock","Window docking",E.DockMode,
         ns.dockChanged,{"Floating","Auction House","Combined Backpack"},
         "Open and close with the selected window. You can always open NativeEconomy manually. Choose Floating to move it.")
-    local threshold=Settings.RegisterProxySetting(category,"NativeEconomy_minimumProfit",
+    Header("Prices and tracking")
+    local threshold=Option("minimumProfit",
         Settings.VarType.Number,"Minimum auction profit",5,E.MinimumProfit,
         function(v) store.minimumProfit=v; E.RefreshTooltips() end)
     local amounts=Settings.CreateSliderOptions(0,100,1)
@@ -37,7 +59,7 @@ function ns.registerSettings()
     Settings.CreateSlider(category,threshold,amounts,"Minimum extra profit over the vendor value for the entire listing.")
     for _, option in ipairs({{"tooltip","AH prices in item tooltips"},{"selling","Auction vs. vendor recommendations"},{"wealth","Track wealth and gold"},{"crafting","Show recipe list profit"}}) do
         local key,label=option[1],option[2]
-        local proxy=Settings.RegisterProxySetting(category,"NativeEconomy_"..key,
+        local proxy=Option(key,
             Settings.VarType.Boolean,label,true,
             function() return E.Enabled(key) end,
             function(v)
@@ -50,5 +72,21 @@ function ns.registerSettings()
             end)
         Settings.CreateCheckbox(category,proxy,"Enable or disable this feature independently.")
     end
+    Header("Reset")
+    local function Reset(title,callback,description)
+        layout:AddInitializer(CreateSettingsButtonInitializer(title,"Reset",function()
+            if InCombatLockdown() then print("NativeEconomy | Reset after combat.");return end
+            callback()
+        end,description,false))
+    end
+    Reset("Reset settings",function()
+        for _,proxy in ipairs(controls) do proxy:SetValueToDefault() end
+        ns.inspectorRefresh(E.DefaultDays())
+    end,"Restore display and tracking defaults. Keeps window position, scans, favorites and wealth history.")
+    Reset("Reset position",function()
+        NativeEconomyCharacterDB.ui.main=nil
+        if ns.refreshDock then ns.refreshDock(true) end
+    end,"Center the floating window without changing the docking mode.")
+    Header("Data by Umbral Market — https://umbralmarket.com/forever")
     Settings.RegisterAddOnCategory(category)
 end
