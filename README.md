@@ -18,20 +18,35 @@ Use `/ne`, the addon compartment or the Combined Backpack coin to toggle the las
 
 Use `/ne options` to open **Settings → AddOns → NativeEconomy**. Choose Native or Modern appearance, the default chart period, docking and tracking options.
 
-- Docked windows open and close with the Auction House or Combined Backpack. Narrow docks stack the list above the chart and move dashboard balances to a second row. If neither side has room, the window uses the floating position. You can still open it manually with the parent closed.
-- Floating mode remembers your position per character. **Reset position** centers the floating window. **Reset settings** restores display and tracking defaults while keeping your position, scans, favorites and wealth history.
+- **Modern** uses a charcoal surface, flat navigation and compact controls. **Native** keeps Blizzard’s artwork. Both use the same seven tabs.
+- Set width and scale in `/ne options`. Floating remembers the character’s position. **Reset position** centers it. Docking follows the Auction House (right by default) or Combined Backpack (left by default). Choose a side for each. The window opens and closes with its target.
+- The list and inspector stay side by side. If the chosen side cannot fit the window and tabs, the window temporarily floats. Reduce width or scale, or choose the other side. Opening manually with the parent closed also floats. Dragging while floating saves that position.
 
-## Market opportunities and depth
+## Market and manual trading
 
-Open **Market** with `/ne market` after a faction Auction House scan or a complete Auction House item search. Rows rank the estimated gain per unit if you buy at the cheapest ask and resell at the next distinct price after a 5% cut. Qty is the supply at the cheapest ask. **Minimum auction profit** applies per unit here. Verify demand, variants, deposits and your own listings before trading. Transactions stay manual.
+Open `/ne market`. At a faction capital Auction House choose **Scan AH**, or complete an individual search in Blizzard’s auction window. The mode menu shows all opportunities, resale, asks below the prior seven-day median, low supply (up to five units), increases or decreases since the previous observation. **Filters** limits results to favorites, owned items, minimum total profit, minimum ROI or maximum investment. Monetary filters use silver. Zero clears a limit.
 
-Select **Market depth** in the item inspector to view the five lowest unit prices, quantities at each price, cumulative quantities and total supply. Depth lasts for this UI session while its matching quote is current, up to 60 minutes. Browse minima and companion quotes alone cannot supply depth.
+Resale ranks estimated **total** profit across the five lowest distinct levels. The estimate buys eligible whole lots below a target ask, subtracts their exact buyouts from projected proceeds after a 5% cut and excludes identifiable own lots. Hover a row for return, deposit risk and historical context. Deposits are refundable on sale and can be lost on expiry. These are asking prices. Verify demand, variants and ownership before buying.
 
-## Realized profit
+**Search in AH** opens Blizzard’s buying UI or searches by name when a scan lacks an exact key. **Sell owned item** selects a matching auctionable bag item. Confirm purchases and listings in Blizzard’s UI. The Watchlist action uses Blizzard Favorites. Mixed or unverified variants require a specific search for resale and variant actions.
 
-With wealth tracking enabled, check owned auctions and open your mailbox so the addon can match sold listings to invoices. Use `/ne profit` for sales or `/ne history` for all trades. The summary follows the current filter. A delivered seller invoice supplies proceeds after commission, excluding the returned deposit.
+## History and depth
 
-Costs use the character's last 90 days of recorded AH purchases in first-confirmed, first-out order by base item ID. Pending sales reserve quantity. Only fully matched, delivered sales enter the profit total. Missing IDs, quantities, costs or unverified proceeds leave profit unknown. Shared base IDs, missing transactions and use of items outside the AH can affect matching. The total excludes crafting costs and deposits lost on failed listings.
+Switch between **History** and **Market depth** in the shared inspector. Depth shows the latest complete scan or detailed search for that base item, including quantities and cumulative supply. A specific search can cover just one variant. Commodity results may group listings. Browse and companion prices supply no depth.
+
+Searches retain quarter-hour closing observations for 24 hours, the preceding change within a bucket and daily lows for 90 UTC days. Local scans, searches and optional companion data share a chart. Hover for source and time. Day-only observations are marked as such. History groups variants by base item ID. Local records are saved per character and isolated by region, ruleset and faction.
+
+Current quotes and depth expire independently after 60 minutes, including across reloads. Expiration leaves historical charts available.
+
+## Transactions and profit
+
+Enable wealth tracking and visit Blizzard’s Auctions tab and mailbox. Open `/ne history` for **All**, **Sales**, **Purchases** or **Profit**. Use `/ne profit` to open Profit directly. Choose Today, 7, 30 or 90 local calendar days. The totals cover all transaction types matching the search and period.
+
+- **Net sales** use the selling price minus commission. A returned deposit is separate. A pending invoice can show its expected amount before settlement.
+- **AH cashflow** counts sales when first observed payable, purchases when confirmed and lost deposits on confirmed full-lot cancellations or expirations with a known posting deposit. Missing amounts mark cashflow partial. Purchases include unsold stock.
+- **Profit** subtracts matched acquisition costs from settled net sales. **Unmatched** shows net revenue with unknown costs. Tracked buyer mail, bag changes and postings allow a first-in, first-out estimate marked **~**. Mixed stock or unexplained inventory movement can break the match. To supply a cost, select a sale, enter the total for all units in copper and choose **Save**. **Clear** removes the override.
+
+Select any transaction for the invoice breakdown, payment status, dates and missing information. **Price history** requires a verified ID or a unique exact name match. Ambiguous names stay unresolved. Seller letters lack auction IDs, so not every sale can be linked. Collected mail cannot supply fields the addon never observed. Use `/ne status` for transaction counts and matching gaps.
 
 ## Selling recommendations
 
@@ -51,7 +66,7 @@ Visit the character bank, Blizzard’s Auctions tab and the full inbox to refres
 
 The optional Windows x64 companion shows the selected installation, market and refresh times in a native window. It can minimize to the system tray. It imports prices and history from [Umbral Market](https://umbralmarket.com/forever). All quotes, including local scans and individual searches, expire 60 minutes after observation, even after a fresh download. Older history remains chartable. Only fresh quotes contribute to estimates.
 
-Download [NativeEconomy-Companion.exe](https://github.com/buelbuel/NativeEconomy/releases/latest/download/NativeEconomy-Companion.exe) from [GitHub Releases](https://github.com/buelbuel/NativeEconomy/releases). See the [companion guide](tools/companion/README.md) for market selection and updates.
+Download [NativeEconomy-Companion.exe](https://github.com/buelbuel/NativeEconomy/releases/download/v1.1.0/NativeEconomy-Companion.exe) from [GitHub Releases](https://github.com/buelbuel/NativeEconomy/releases). See the [companion guide](tools/companion/README.md) for market selection and updates.
 
 [Changelog](CHANGELOG.md) · [CurseForge description](curseforge/description.md)
 

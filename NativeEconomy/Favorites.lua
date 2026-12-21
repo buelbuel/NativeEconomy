@@ -16,6 +16,8 @@ local function CopyKey(key)
     return copy, table.concat({copy.itemID, copy.itemLevel, copy.itemSuffix, copy.battlePetSpeciesID}, ":")
 end
 
+E.CopyKey=CopyKey
+
 local function Metadata(entry)
     local info = AH.GetItemKeyInfo(entry.key)
     if not E.Table(info) or issecretvalue(info.itemName) or not info.itemName or info.itemName == ""

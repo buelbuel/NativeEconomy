@@ -1,4 +1,5 @@
 local _, ns = ...
+local GameTooltip=ns.economy.Tooltip()
 local E = ns.economy
 local fallback = "Interface\\Icons\\INV_Misc_QuestionMark"
 
@@ -29,6 +30,7 @@ local function CopyLink(parent)
     box:SetScript("OnTextChanged", function(self, user)
         if user then self:SetText(self.url); self:HighlightText() end
     end)
+    E.StyleControl(box,"input")
     box:Hide()
     local copy = E.Button(parent, "Copy Market Link", -20, 20, 160, function()
         box.url = "https://umbralmarket.com/forever/item/"..parent.itemID
@@ -43,7 +45,7 @@ local function CopyLink(parent)
         GameTooltip:AddLine("Press Ctrl+C (Cmd+C on macOS) to copy the selected URL.", 1,1,1,true)
         GameTooltip:Show()
     end)
-    copy:SetScript("OnLeave", GameTooltip_Hide)
+    copy:SetScript("OnLeave", E.HideTip)
     box:SetScript("OnShow", function() parent.status:Hide() end)
     box:SetScript("OnHide", function() box:ClearFocus(); parent.status:Show() end)
     return box
@@ -60,19 +62,33 @@ local function UpdateOwned(view)
 end
 
 local function Depth(view)
-    local book=E.Depth(view.itemID)
+    local book,at,source=E.Depth(view.itemID)
     local panel=view.depth
     local total=0
-    panel.title:SetText(book and ("Buyouts · "..book.total.." units · "..book.source.." "..date("%H:%M",book.at))
+    panel.title:SetText(book and ("%s · %s · %dm old · %d units · %d rows"):format(
+        source,date("%H:%M:%S",at),math.floor((time()-at)/60),book.total,book.rows)
         or "Scan the faction AH or complete an item search for depth.")
     for i,line in ipairs(panel.rows) do
-        local price=book and book[2*i-1]
+        local k=4*i-3
+        local price=book and book[k]
         line:SetShown(price~=nil)
+        line.fill:SetShown(price~=nil)
         if price then
-            local n=book[2*i]
+            local n=book[k+1]
             total=total+n
-            line:SetText(("Level %d     %s / unit     × %d     ·     %d cumulative"):format(i,E.Money(price,true),n,total))
+            line.fill:SetWidth(math.max(1,110*n/book.total))
+            line:SetText(("%s / unit     × %d     ·     %d cumulative"):format(E.Money(price,true),n,total))
         end
+    end
+    local a=book and E.Analysis(view.itemID)
+    if a and a.gain then
+        panel.summary:SetText(("Buy %d for %s   ·   Target %s / unit   ·   Net %s"):format(
+            a.quantity,E.Money(a.cost,true),E.Money(a.target,true),E.Money(a.net,true)))
+        panel.result:SetText(("Est. %s after cut   ·   %.1f%% ROI   ·   %s"):format(
+            E.Signed(a.gain,true),a.roi,book.uncertain and "Check own listings" or "Verify demand"))
+    else
+        panel.summary:SetText(book and (book.mixed and "Mixed variants · search one variant in the AH." or "No positive resale gap after commission.") or "")
+        panel.result:SetText(a and ("Prior asks: "..a.samples.."   ·   Previous "..E.Money(a.previous,true).."   ·   Median "..E.Money(a.median,true)) or "")
     end
 end
 
@@ -88,6 +104,9 @@ local function PriceChart(view)
     if view.depth:IsShown() then Depth(view);return end
     local plot = view.plot
     local points, start, finish = E.History(view.itemID, plot.days == 1, plot.days)
+    local first,last=points[1],points[#points]
+    local format=plot.days==1 and "%H:%M" or "!%d %b"
+    view.coverage:SetText(first and (#points.." observations   ·   "..date(format,first.at).." – "..date(format,last.at)) or "")
     if plot.samples ~= points or plot.start ~= start then
         plot:Draw({{key="price", label="Market Price", color=E.colors.gold, points=points}}, start, finish)
     end
@@ -115,6 +134,7 @@ function E.Inspector(panel, days, onPeriod)
     view:SetPoint("BOTTOMRIGHT")
     view:SetWidth(560)
     view.ShowItem, view.UpdateOwned, view.UpdatePrice = ShowItem, UpdateOwned, UpdatePrice
+    local stats={}
     local fields = {"latest", "median", "owned", "value"}
     for i, name in ipairs({"Latest Price", "7d Median", "Owned Quantity", "Owned Value"}) do
         local x = 20 + (i-1)*132
@@ -124,14 +144,16 @@ function E.Inspector(panel, days, onPeriod)
         local value = E.Text(view, "GameFontHighlight", x, -62, 124)
         value:SetWordWrap(false)
         view[fields[i]] = value
+        stats[i]={label=label,value=value}
         if i >= 3 then
             local hover = CreateFrame("Frame", nil, view)
             hover:SetPoint("TOPLEFT", x, -40)
+            stats[i].hover=hover
             hover:SetSize(124, 42)
             hover:EnableMouse(true)
             hover.neRefresh=E.OwnedTooltip
             hover:SetScript("OnEnter", E.OwnedTooltip)
-            hover:SetScript("OnLeave", GameTooltip_Hide)
+            hover:SetScript("OnLeave", E.HideTip)
             view[i==3 and "quantityHover" or "valueHover"] = hover
         end
     end
@@ -146,26 +168,58 @@ function E.Inspector(panel, days, onPeriod)
     view.depth=depth
     depth:SetPoint("TOPLEFT",20,-127)
     depth:SetPoint("BOTTOMRIGHT",-20,64)
-    depth.title=E.Text(depth,"GameFontNormalSmall",0,0,510)
+    depth.title=E.Text(depth,"GameFontNormalSmall",0,0,480)
     depth.rows={}
-    for i=1,5 do depth.rows[i]=E.Text(depth,"GameFontHighlightSmall",0,-i*20,510) end
+    for i=1,5 do
+        local line=E.Text(depth,"GameFontHighlightSmall",0,-i*18,350)
+        line:SetWordWrap(false)
+        line.fill=depth:CreateTexture(nil,"ARTWORK")
+        line.fill:SetHeight(5)
+        line.fill:SetPoint("TOPLEFT",355,-i*18-4)
+        line.fill:SetColorTexture(.55,.65,.64,.8)
+        depth.rows[i]=line
+    end
+    depth.summary=E.Text(depth,"GameFontHighlightSmall",0,-110,480)
+    depth.result=E.Text(depth,"GameFontHighlightSmall",0,-130,480)
+    view.coverage=E.Text(view,"GameFontDisableSmall",20,-120,460)
+    view.plot.top=148
     depth:Hide()
+    function view:Layout(width)
+        local w=(width-40)/4
+        for i,pair in ipairs(stats) do
+            local x=20+(i-1)*w
+            pair.label:SetPoint("TOPLEFT",x,-45)
+            pair.value:SetPoint("TOPLEFT",x,-62)
+            pair.value:SetWidth(w-6)
+            if pair.hover then pair.hover:SetPoint("TOPLEFT",x,-40);pair.hover:SetWidth(w) end
+        end
+        self.status:SetWidth(width-205)
+        self.link:SetWidth(width-220)
+        depth.summary:SetWidth(width-40)
+        depth.result:SetWidth(width-40)
+    end
     function view:SetDepth(show)
         depth:SetShown(show)
         self.plot:SetShown(not show)
+        self.coverage:SetShown(not show)
         for _,button in pairs(self.plot.buttons) do button:SetShown(not show) end
-        self.toggle:SetText(show and "Price chart" or "Market depth")
+        self.history:SetEnabled(show)
+        self.ladder:SetEnabled(not show)
     end
-    view.toggle=E.Button(view,"Market depth",20,-94,135,function()
-        view:SetDepth(not depth:IsShown())
+    local function Mode(show)
+        view:SetDepth(show)
         PriceChart(view)
-    end)
+    end
+    view.history=E.Button(view,"History",20,-94,84,function() Mode(false) end)
+    view.ladder=E.Button(view,"Market depth",105,-94,122,function() Mode(true) end)
+    view.history.segment,view.ladder.segment=true,true
     view:SetScript("OnHide", function() view.link:Hide() end)
     view:Hide()
     return view
 end
 
 function ns.open(value)
+    local GameTooltip=_G.GameTooltip
     if InCombatLockdown() then
         print("NativeEconomy | Open NativeEconomy after combat.")
         return

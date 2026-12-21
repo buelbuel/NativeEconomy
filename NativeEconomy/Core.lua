@@ -28,7 +28,9 @@ function E.Money(v, compact)
 end
 function E.Signed(v,compact)
     if not plain(v) or type(v)~="number" then return "—" end
-    return (v<0 and "-" or "+")..E.Money(math.abs(v),compact)
+    local text=(v<0 and "-" or "+")..E.Money(math.abs(v),compact)
+    if NativeEconomyDB.appearance=="modern" and v~=0 then return (v<0 and "|cffdb9292" or "|cff91c6a0")..text.."|r" end
+    return text
 end
 function E.Enabled(key)
     local db=NativeEconomyCharacterDB
@@ -135,7 +137,7 @@ end
 local tooltips={}
 local function AddMedian(tooltip,q)
     if q.formatted then
-        tooltip:AddDoubleLine(q.price and "7d median of daily lows" or "Historical · 7d median",q.formatted,0.65,0.65,0.65,unpack(E.colors.gold))
+        tooltip:AddDoubleLine(q.price and "7d median of recorded asks" or "Historical · 7d median",q.formatted,0.65,0.65,0.65,unpack(E.colors.gold))
     end
 end
 
@@ -180,7 +182,7 @@ local function AddPrices(tooltip,data)
 end
 
 local function InstallTooltips()
-    for _,tooltip in ipairs({GameTooltip,ItemRefTooltip}) do
+    for _,tooltip in ipairs({GameTooltip,ItemRefTooltip,E.Tooltip()}) do
         local state={}
         tooltips[tooltip]=state
         tooltip:HookScript("OnTooltipCleared",function() state.id,state.pending=nil,nil end)
@@ -210,16 +212,6 @@ function E.DockTarget()
     if mode==2 then return AuctionHouseFrame end
     if mode==3 then return ContainerFrameCombinedBags end
 end
-function E.StyleRow(row,item)
-    local odd=item.index%2==1
-    if NativeEconomyDB.appearance=="modern" then
-        row.stripe:SetColorTexture(.16,.36,.48,odd and .26 or .09)
-        row.selected:SetColorTexture(.13,.72,.92,.35)
-    else
-        row.stripe:SetAtlas(odd and "auctionhouse-rowstripe-1" or "auctionhouse-rowstripe-2")
-        row.selected:SetAtlas("auctionhouse-ui-row-select")
-    end
-end
 function E.Panel()
     local name="NativeEconomyFrame"
     local f=CreateFrame("Frame",name,UIParent,"PortraitFrameFlatTemplate")
@@ -234,27 +226,9 @@ function E.Panel()
     E.Position(f)
     f:SetBorder("HeldBagLayout")
     f:SetPortraitTextureSizeAndOffset(36,-4,1)
-    f:SetTitleOffsets(35,-24)
+    f:SetTitleOffsets(35,-195)
     f:SetPortraitToAsset(E.icon)
-    local accent=f:CreateTexture(nil,"ARTWORK")
-    accent:SetPoint("TOPLEFT",12,-32)
-    accent:SetPoint("TOPRIGHT",-12,-32)
-    accent:SetHeight(2)
-    accent:SetColorTexture(.28,.64,.78,1)
-    function ns.applyAppearance()
-        local modern=NativeEconomyDB.appearance=="modern"
-        accent:SetShown(modern)
-        if f.scroll and f.list:IsVisible() then f.scroll:ForEachFrame(E.StyleRow) end
-        if f.detail then f.detail.plot:Style(modern) end
-        if ns.styleDashboard then ns.styleDashboard(modern) end
-        if modern then
-            f:SetBackgroundColor(CreateColor(.035,.07,.10,.98))
-        elseif PANEL_BACKGROUND_COLOR then
-            local r,g,b=PANEL_BACKGROUND_COLOR:GetRGB()
-            f:SetBackgroundColor(CreateColor(r,g,b,.97))
-        end
-    end
-    ns.applyAppearance()
+    E.StylePanel(f)
     f:SetTitle("NativeEconomy")
     f.CloseButton:SetScript("OnClick",function() f:Hide() end)
     f:SetFrameStrata("FULLSCREEN_DIALOG")
@@ -279,6 +253,7 @@ function E.Button(parent,label,x,y,width,click,point)
     b:SetPoint(point or "TOPLEFT",x,y)
     b:SetText(label)
     b:SetScript("OnClick",click)
+    E.StyleControl(b,"button")
     return b
 end
 local function UIState()
@@ -289,117 +264,85 @@ local function UIState()
 end
 -- Store the floating center in UIParent units. Docking never moves the
 -- target frame and does not change the persisted floating position.
+function E.Width() return math.max(1040,math.min(1400,tonumber(NativeEconomyDB.width) or 1080)) end
+function E.Scale() return math.max(60,math.min(125,tonumber(NativeEconomyDB.scale) or 100))/100 end
+function E.Side()
+    local side=NativeEconomyDB["side"..E.DockMode()]
+    if side==1 or side==2 then return side end
+    return E.DockMode()==3 and 1 or 2
+end
 function E.Position(f)
-    local dragging,docked,queued,resetPending
+    local dragging,queued
     local hooked={}
-    local lastGeometry={}
-    local function Resize(scale,height,narrow)
-        local width=narrow and 640 or 1080
-        if f:GetWidth()==width and f:GetScale()==scale and math.abs(f:GetHeight()-height)<0.01 then return end
+    local function Resize(scale,height)
+        local width=E.Width()
+        if f:GetWidth()==width and f:GetScale()==scale and math.abs(f:GetHeight()-height)<.01 then return end
         f:SetScale(scale)
-        f.narrow=narrow
         f:SetSize(width,height)
         if f.geometryChanged then f.geometryChanged() end
     end
-    local function Float()
-        docked=nil
-        local width,height=UIParent:GetWidth()-20,UIParent:GetHeight()-40
-        local wide=math.min(1,width/1080,height/520)
-        local stacked=math.min(1,width/640,height/640)
-        local narrow=wide<.8 and stacked>wide
-        local scale=narrow and stacked or wide
-        if scale<=0 then return end
-        Resize(scale,narrow and 600 or 480,narrow)
+    local function Float(fallback)
+        f.docked=false
+        f:SetMovable(true)
+        f.fallback:SetShown(fallback)
+        local scale=math.min(E.Scale(),(UIParent:GetWidth()-20)/E.Width(),(UIParent:GetHeight()-40)/520)
+        Resize(scale,480)
         local pos=UIState().main
-        local x=type(pos)=="table" and type(pos.x)=="number" and pos.x or 0
-        local y=type(pos)=="table" and type(pos.y)=="number" and pos.y or 0
+        local x=type(pos)=="table" and tonumber(pos.x) or 0
+        local y=type(pos)=="table" and tonumber(pos.y) or 0
         f:ClearAllPoints()
         f:SetPoint("CENTER",UIParent,"CENTER",x/scale,y/scale)
     end
-    local function Geometry(target,mode)
-        if not target then return end
-        local factor=target:GetEffectiveScale()/UIParent:GetEffectiveScale()
-        local left,right,top,bottom=target:GetLeft(),target:GetRight(),target:GetTop(),target:GetBottom()
-        if hasanysecretvalues(left,right,top,bottom,factor) or not (left and right and top and bottom and factor>0) then return end
-        left,right,top,bottom=left*factor,right*factor,top*factor,bottom*factor
-        local width,screen=UIParent:GetWidth(),UIParent:GetHeight()
-        local height=top-bottom
-        if height<=0 then return end
-        local function Fit(side)
-            local space=side=="right" and width-right-16 or left-16
-            -- Preserve text size by stacking the list above the chart before
-            -- shrinking a wide panel. Short targets may extend vertically.
-            local wide=math.min(1,factor,space/1080,(screen-8)/392)
-            local stacked=math.min(1,factor,space/640,(screen-8)/592)
-            local narrow=wide<.8 and stacked>wide
-            local scale=narrow and stacked or wide
-            if scale<.60 then return end
-            local h=math.min(screen-8-32*scale,math.max(height,(narrow and 560 or 360)*scale))
-            local y=math.min(screen-4,math.max(top,h+32*scale+4))
-            return {side=side,scale=scale,narrow=narrow,height=h/scale,lift=y-top,left=left,right=right,top=top}
-        end
-        local preferred=mode==2 and "right" or "left"
-        local first=Fit(preferred)
-        if first and first.scale>=.8 and not first.narrow then return first end
-        local other=Fit(preferred=="right" and "left" or "right")
-        if not first or other and (other.scale>first.scale or other.scale==first.scale and not other.narrow) then return other end
-        return first
-    end
-    local function Refresh(reset)
+    local function Refresh()
+        queued=nil
         if InCombatLockdown() or dragging or not f:IsVisible() then return end
-        local mode=E.DockMode()
-        f:SetMovable(mode==1)
-        if mode==1 then
-            if docked or reset then Float() end
-            return
-        end
         local target=E.DockTarget()
-        if target and not hooked[target] then
+        if not target or not target:IsVisible() then Float(false);return end
+        if not hooked[target] then
             hooked[target]=true
-            if mode==2 then
+            local function Changed()
+                if target==E.DockTarget() and f:IsVisible() then ns.refreshDock() end
+            end
+            if E.DockMode()==2 then
                 target:HookScript("OnHide",function() ns.closeDock(2) end)
                 target:HookScript("OnShow",function() ns.openDock(2) end)
             end
-            target:HookScript("OnSizeChanged",function(self)
-                if f:IsVisible() and E.DockTarget()==self then ns.refreshDock() end
-            end)
-        end
-        local visible=target and target:IsVisible()
-        local g=Geometry(target,mode)
-        if g then lastGeometry[mode]=g
-        elseif not visible then g=lastGeometry[mode] end
-        if not g then
-            Float()
-        else
-            Resize(g.scale,g.height,g.narrow)
-            f:ClearAllPoints()
-            local right=g.side=="right"
-            local point=right and "TOPLEFT" or "TOPRIGHT"
-            if visible then
-                f:SetPoint(point,target,right and "TOPRIGHT" or "TOPLEFT",(right and 8 or -8)/g.scale,g.lift/g.scale)
-            else
-                local x=right and g.right+8 or g.left-8
-                f:SetPoint(point,UIParent,"BOTTOMLEFT",x/g.scale,(g.top+g.lift)/g.scale)
+            target:HookScript("OnSizeChanged",Changed)
+            for _,method in ipairs({"SetScale","SetPoint","StopMovingOrSizing","SetParent"}) do
+                hooksecurefunc(target,method,Changed)
             end
         end
-        docked=true
+        local left,right,top,bottom=target:GetLeft(),target:GetRight(),target:GetTop(),target:GetBottom()
+        local factor=target:GetEffectiveScale()/UIParent:GetEffectiveScale()
+        if hasanysecretvalues(left,right,top,bottom,factor) or not (left and right and top and bottom) then Float(true);return end
+        local scale=E.Scale()
+        local east=E.Side()==2
+        local space=east and UIParent:GetWidth()-right*factor or left*factor
+        -- The native tabs extend below the panel. Include them in the fit.
+        local height=(top-bottom)*factor/scale-30
+        if space<E.Width()*scale+14 or height<360 or bottom*factor<3 or top*factor>UIParent:GetHeight()-3 then
+            Float(true);return
+        end
+        f.docked=true
+        f:SetMovable(false)
+        f.fallback:Hide()
+        Resize(scale,height)
+        f:ClearAllPoints()
+        f:SetPoint(east and "TOPLEFT" or "TOPRIGHT",target,east and "TOPRIGHT" or "TOPLEFT",(east and 8 or -8)/scale,0)
     end
-    function ns.refreshDock(reset)
-        if reset then wipe(lastGeometry) end
-        if not f:IsVisible() then return end
-        resetPending=resetPending or reset
-        if queued then return end
+    function ns.refreshDock()
+        if queued or not f:IsVisible() then return end
         queued=true
-        C_Timer.After(0,function()
-            queued=false
-            local r=resetPending
-            resetPending=nil
-            Refresh(r)
-        end)
+        C_Timer.After(0,Refresh)
     end
-    Float()
+    f.fallback=E.Text(f,"GameFontDisableSmall",0,0,180)
+    f.fallback:ClearAllPoints()
+    f.fallback:SetPoint("TOPRIGHT",-32,-6)
+    f.fallback:SetJustifyH("RIGHT")
+    f.fallback:SetText("Floating · insufficient space")
+    Float(false)
     f:SetScript("OnDragStart",function(self)
-        if E.DockMode()~=1 or InCombatLockdown() then return end
+        if self.docked or InCombatLockdown() then return end
         dragging=true
         self:StartMoving()
     end)
@@ -409,15 +352,16 @@ function E.Position(f)
         dragging=nil
         local factor=self:GetEffectiveScale()/UIParent:GetEffectiveScale()
         local x,y=self:GetCenter()
-        if x and y and E.DockMode()==1 then
+        if x and y and not self.docked then
             UIState().main={x=x*factor-UIParent:GetWidth()/2,y=y*factor-UIParent:GetHeight()/2}
         end
-        if E.DockMode()~=1 then ns.refreshDock() end
+        ns.refreshDock()
     end)
     f:HookScript("OnHide",function(self)
         if dragging then self:StopMovingOrSizing();dragging=nil end
+        if self.docked then Float(false) end
     end)
-    f:HookScript("OnShow",function() ns.refreshDock(E.DockMode()==1) end)
+    f:HookScript("OnShow",ns.refreshDock)
 end
 function E.PriceStatus(id)
     local _,at,source=E.PriceInfo(id)

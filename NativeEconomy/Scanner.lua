@@ -58,12 +58,12 @@ local function Prepare(j)
     local function Keep(list,sample)
         if sample.prices then
             local archived={at=sample.at,blocks={}}
-            j.work[#j.work+1]={input=sample.prices,blocks=archived.blocks}
+            j.work[#j.work+1]={input=sample.prices,offsets=sample.offsets,blocks=archived.blocks}
             sample=archived
         end
         list[#list+1]=sample
     end
-    local lows={}
+    local lows,offsets={},{}
     local scans=E.LocalScans()
     if scans then
         for _,sample in ipairs(scans.hours) do
@@ -71,13 +71,13 @@ local function Prepare(j)
         end
         for _,sample in ipairs(scans.days) do
             if sample.at==day then
-                j.work[#j.work+1]={input=sample.prices,lows=lows}
+                j.work[#j.work+1]={input=sample.prices,lows=lows,offsets=offsets,previous=sample.offsets}
             elseif sample.at>=day-89*86400 and sample.at<day then Keep(j.days,sample) end
         end
     end
     j.hours[#j.hours+1]={at=j.at,prices=j.prices}
-    j.days[#j.days+1]={at=day,prices=lows}
-    j.work[#j.work+1]={input=j.prices,lows=lows,job=j}
+    j.days[#j.days+1]={at=day,prices=lows,offsets=offsets}
+    j.work[#j.work+1]={input=j.prices,lows=lows,offsets=offsets,job=j}
 end
 
 local function Store(work,id,p)
@@ -91,15 +91,19 @@ local function Store(work,id,p)
         for offset=0,63 do
             local value=work.input[base+offset]
             if value then
+                local seconds=work.offsets and work.offsets[base+offset]
+                if seconds then value=value..":"..seconds end
                 parts[n+1],parts[n+2],parts[n+3],parts[n+4]=offset,":",value,","
                 n=n+4
             end
         end
         work.blocks[key]=table.concat(parts,"",1,n)
     else
-        if work.job then E.StageDepth(work.job,id) end
         local old=work.lows[id]
-        if not old or p<old then work.lows[id]=p end
+        if not old or p<old then
+            work.lows[id]=p
+            work.offsets[id]=work.job and work.job.at%86400 or work.previous and work.previous[id]
+        end
     end
 end
 
@@ -109,9 +113,11 @@ local function Commit(j)
     local db=E.LocalScans() or {}
     db.hours,db.days=j.hours,j.days
     root.localScans[j.market]=db
-    E.ScanDepth(j)
+    E.ScanDepth(j,db)
     local changed=E.ResolvePrices(j.market)
     Finish(string.format("Scanned %d auctions / %d items",j.total,j.items))
+    E.Revisit()
+    if E.logDirty then ns.holdingsChanged(false,false,true) end
     ns.pricesChanged(changed)
 end
 
@@ -127,7 +133,7 @@ local function Process(j)
         local prices,read=j.prices,AH.GetReplicateItemInfo
         local stop=math.min(j.total,j.index+350)
         repeat
-            local _,_,count,_,_,_,_,_,_,buyout,_,_,_,_,_,status,id=read(j.index)
+            local name,_,count,_,_,_,_,_,_,buyout,_,_,_,owner,full,status,id=read(j.index)
             if hasanysecretvalues(buyout,count,id,status) or type(buyout)~="number" or buyout<0 or type(status)~="number" then
                 Finish("Incomplete scan; previous prices kept");return
             end
@@ -140,7 +146,22 @@ local function Process(j)
                 if price<1 then price=1 end
                 local book=j.depth[id] or {}
                 j.depth[id]=book
-                E.AddLevel(book,price,count)
+                local own
+                if not hasanysecretvalues(owner,full) and j.player then
+                    if full and full~="" or owner and owner~="" then
+                        own=owner==j.player or full==j.player or full==j.full or owner==j.full
+                    end
+                end
+                local link=AH.GetReplicateItemLink(j.index)
+                local suffix
+                if not issecretvalue(link) and type(link)=="string" then
+                    local raw=link:match("item:%d+:[^:]*:[^:]*:[^:]*:[^:]*:[^:]*:([^:|]*)")
+                    if raw then suffix=tonumber(raw) or 0 end
+                end
+                if not suffix or book.suffix and book.suffix~=suffix then book.mixed=true end
+                book.suffix=suffix
+                E.IndexName(id,name)
+                E.AddLevel(book,price,count,buyout,own)
                 local old=prices[id]
                 if not old then j.items=j.items+1 end
                 if not old or price<old then prices[id]=price end
@@ -190,7 +211,12 @@ function ns.scanEvent(name)
         -- must not cancel or restart the scan.
         if token.timeout then token.timeout:Cancel();token.timeout=nil end
         request=nil
-        local j={market=token.market,at=time(),total=count,index=0,items=0,prices={},depth={},gaps={}}
+        local j={market=token.market,at=time(),total=count,index=0,items=0,prices={},depth={}}
+        local first,last=UnitName("player")
+        if not hasanysecretvalues(first,last) and first then
+            j.player=last and last~="" and first.." "..last or first
+            j.full=last and first.."-"..last or first
+        end
         j.run=function() RunBatch(j) end
         job=j
         ns.scanStatusChanged()
@@ -219,8 +245,6 @@ local function Browse(rows,now)
         if id and E.Number(row.totalQuantity) and row.totalQuantity>0 and E.Number(row.minPrice) and row.minPrice>0 then
             local info=AH.GetItemKeyInfo(row.itemKey)
             if E.Table(info) and not issecretvalue(info.isCommodity) and info.isCommodity then
-                local book=E.Depth(id)
-                if book and (book.at~=now or book[1]~=row.minPrice) then E.SearchDepth(id,nil,now) end
                 E.SearchPrice(id,row.minPrice,now)
             end
         end
@@ -240,12 +264,14 @@ function ns.searchEvent(event,key)
         if not E.Number(key) or key<=0 or not AH.HasFullCommoditySearchResults(key) then return end
         id,n,read=key,AH.GetNumCommoditySearchResults(key),AH.GetCommoditySearchResultInfo
     else
-        id=BaseItem(key)
+        local clean=E.CopyKey(key)
+        id=clean and clean.itemID
         if not id or not AH.HasFullItemSearchResults(key) then return end
         n,read=AH.GetNumItemSearchResults(key),AH.GetItemSearchResultInfo
     end
     if not E.Number(n) then return end
-    local book={}
+    local book={commodity=commodity}
+    if not commodity then book.key,book.token=E.CopyKey(key) end
     for i=1,n do
         local row=read(key,i)
         if not E.Table(row) or not E.Number(row.quantity) or row.quantity<=0 then return end
@@ -254,14 +280,22 @@ function ns.searchEvent(event,key)
             if not E.Number(row.itemID) or row.itemID~=id or not E.Number(row.unitPrice) or row.unitPrice<=0 then return end
             price=row.unitPrice
         else
-            if BaseItem(row.itemKey)~=id or issecretvalue(row.buyoutAmount) then return end
+            local _,token=E.CopyKey(row.itemKey)
+            if not token or token~=book.token or issecretvalue(row.buyoutAmount) then return end
             if row.buyoutAmount~=nil then
                 if not E.Number(row.buyoutAmount) then return end
                 price=math.floor(row.buyoutAmount/row.quantity+0.5)
             end
         end
-        if price and price>0 then E.AddLevel(book,price,row.quantity) end
+        if price and price>0 then
+            local own=row.containsOwnerItem
+            if issecretvalue(own) or type(own)~="boolean" then own=nil end
+            E.AddLevel(book,price,row.quantity,commodity and price*row.quantity or row.buyoutAmount,own)
+        end
     end
+    E.IndexName(id,nil,book.key and E.Variant(book.key))
+    E.Revisit()
+    if E.logDirty then ns.holdingsChanged(false,false,true) end
     if book[1] then E.SearchPrice(id,book[1],now) end
-    E.SearchDepth(id,book[1] and book or nil,now)
+    E.SearchDepth(id,book,now)
 end

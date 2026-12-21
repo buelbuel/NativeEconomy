@@ -41,17 +41,22 @@ end
 -- Older observations use small sparse blocks of ",offset:copper,..." so
 -- reading one item never decodes the rest of the market.
 local function ArchivePrice(sample,id,key,needle)
-    local p
+    local p,offset
     if sample.prices then
         p=sample.prices[id]
+        offset=sample.offsets and sample.offsets[id]
     else
         local block=sample.blocks[key]
         if type(block)~="string" then return end
         local _,pos=block:find(needle,1,true)
         local stop=pos and block:find(",",pos+1,true)
-        if stop then p=tonumber(block:sub(pos+1,stop-1)) end
+        if stop then
+            local raw=block:sub(pos+1,stop-1)
+            local amount,seconds=raw:match("^(%d+):(%d+)$")
+            p,offset=tonumber(amount or raw),tonumber(seconds)
+        end
     end
-    if type(p)=="number" and p>0 and p<math.huge then return p end
+    if type(p)=="number" and p>0 and p<math.huge then return p,offset end
 end
 
 -- Check the small timestamp axes once per snapshot. Price rows stay lazy.
@@ -92,6 +97,7 @@ local function Schedule(at,now)
     deadline=due
     expiryTimer=C_Timer.NewTimer(due-now,Expire)
 end
+function E.ScheduleDepth(at) Schedule(at,time()) end
 function E.LocalScans() return scans end
 function E.OnlineItems() return online and online.daily end
 local charts,chartCount={},0
@@ -101,6 +107,20 @@ function E.ResolvePrices(market)
     local now=time()
     local saved=market and E.Table(root.localScans) and root.localScans[market]
     scans=E.Table(saved) and LocalSeries(saved.hours) and LocalSeries(saved.days) and saved or nil
+    if scans then
+        local first=math.floor(now/86400)-89
+        for id,p in pairs(scans.prior or {}) do
+            if p.at<now-86400 then scans.prior[id]=nil end
+        end
+        for d in pairs(scans.daily or {}) do if d<first then scans.daily[d]=nil end end
+        for bucket in pairs(scans.detail or {}) do
+            if bucket<math.floor((now-86400)/900) then scans.detail[bucket]=nil end
+        end
+    end
+    E.LoadDepth(scans,now)
+    if scans and scans.depthAt then Schedule(scans.depthAt,now) end
+    local depth=E.ExpireDepth(now)
+    if depth then Schedule(depth,now) end
     local data=ns.data
     online=market and E.Table(data) and data.version==1 and data.market==market
         and E.Table(data.daily) and E.Table(data.hourly) and E.Number(data.updated)
@@ -154,14 +174,15 @@ end
 
 Expire=function()
     local now=time()
-    if updated and not Fresh(updated,now) then
+    if updated and not Fresh(updated,now) or scans and scans.depthAt and not Fresh(scans.depthAt,now) then
         ns.pricesChanged(E.ResolvePrices(E.Market()))
         return
     end
     -- Expiring searches leave complete snapshots and chart caches intact.
     if expiryTimer then expiryTimer:Cancel() end
     expiryTimer,deadline=nil,nil
-    local earliest
+    local earliest=E.ExpireDepth(now)
+    if scans and scans.depthAt then Schedule(scans.depthAt,now) end
     if searches then
         for id,q in pairs(searches) do
             if not Fresh(q.at,now) then
@@ -209,6 +230,36 @@ function E.SearchPrice(id,price,at)
     end
     local q=searches[id]
     if q and (q.at>at or q.at==at and q.price==price) then return end
+    -- Retain one closing quote per quarter hour and the actual daily low.
+    -- The bucket key supplies the coarse timestamp, the remainder is seconds.
+    local function Save(field,span,low)
+        local axis=scans[field] or {}
+        scans[field]=axis
+        local bucket=math.floor(at/span)
+        if not axis[bucket] then
+            local first=low and bucket-89 or bucket-96
+            for index in pairs(axis) do if index<first then axis[index]=nil end end
+        end
+        local values=axis[bucket] or {}
+        axis[bucket]=values
+        if not low or not values[id] or price<math.floor(values[id]/span) then
+            values[id]=price*span+at%span
+        end
+    end
+    -- Retain the preceding change inside the open bucket. Repeated
+    -- refreshes of an unchanged price advance only the closing timestamp.
+    if scans.prior and scans.prior[id] and now-scans.prior[id].at>=86400 then scans.prior[id]=nil end
+    if q and q.price~=price and q.at<at and math.floor(q.at/900)==math.floor(at/900) then
+        local prior=scans.prior or {}
+        scans.prior=prior
+        prior[id]={at=q.at,price=q.price}
+    end
+    Save("detail",900)
+    Save("daily",86400,true)
+    for _,days in ipairs(E.periods) do
+        local key=id*100+days
+        if charts[key] then charts[key]=nil;chartCount=chartCount-1 end
+    end
     Schedule(at,now)
     local old=Lookup(id)
     local first=not prices and searchCount==0
@@ -219,55 +270,74 @@ function E.SearchPrice(id,price,at)
     ns.itemPriceChanged(id,old,price,first)
 end
 
--- Both writers store timestamps in ascending order. Merge once, retaining
--- explicit gaps and the lower daily observation on an equal timestamp.
-local empty={}
-function E.History(id,hourly,days)
+-- Resolve ties in order of precision. Daily aggregates without a time
+-- are explicitly labelled as UTC days. Never turn a bucket into a sale.
+function E.History(id,hourly,days,uncached)
     local now=time()
     local day=math.floor(now/86400)*86400
     local start=hourly and now-86400 or day-(days-1)*86400
     local finish=hourly and now or day+86400
-    local key=id*100+(hourly and 1 or days)
+    local key=id*100+days
     local cached=charts[key]
-    if cached and cached.day==day and (not hourly or start<=cached.first and start>=cached.start and now<cached.nextStamp) then
+    if cached and cached.day==day and (not hourly or start<=cached.first and start>=cached.start) then
         return cached.points,start,finish
     end
-
-    local samples=scans and (hourly and scans.hours or scans.days) or empty
-    local encoded=online and (hourly and online.hourly or online.daily)[id]
-    if type(encoded)~="string" or encoded:find(",,",1,true) or encoded:sub(1,1)=="," then encoded=nil end
-    local stamps=encoded and (hourly and online.hours or online.days) or empty
-    local read=encoded and encoded:gmatch("[^,]+")
-    local block,needle=math.floor(id/64),","..(id%64)..":"
-    local i,j=1,1
-    while samples[i] and samples[i].at<start do i=i+1 end
-    while stamps[j] and stamps[j]<start do read(); j=j+1 end
-    local points={}
-    local offset=hourly and 0 or 43200
-    local last=hourly and finish or finish-1
-    local nextStamp=math.huge
-    while samples[i] or stamps[j] do
-        local sample=samples[i]
-        local a=sample and sample.at or math.huge
-        local b=stamps[j] or math.huge
-        local stamp=a<b and a or b
-        if stamp>last then nextStamp=stamp;break end
-        local price
-        if stamp==b then
-            local raw=read()
-            price=tonumber(raw)
-            if not price or price<=0 or price>=math.huge then price=nil end
-            j=j+1
+    local points,byTime={},{}
+    local function Add(at,price,source,daily)
+        if not at or at<start or at>now or not price or price<=0 or price>=math.huge then return end
+        local point=byTime[at]
+        if not point then
+            point={at=at}
+            points[#points+1]=point
+            byTime[at]=point
         end
-        if stamp==a then
-            local p=ArchivePrice(sample,id,block,needle)
-            if hourly or not price or (p and p>0 and p<price) then price=p end
-            i=i+1
-        end
-        points[#points+1]={at=stamp+offset,price=price and price>0 and price or false}
+        point.price,point.source,point.daily=price,source,daily
     end
-    if chartCount>=16 then charts,chartCount={},0 end
-    if not charts[key] then chartCount=chartCount+1 end
-    charts[key]={day=day,start=start,nextStamp=nextStamp,first=points[1] and points[1].at or finish,points=points}
+    local encoded=online and (hourly and online.hourly or online.daily)[id]
+    if type(encoded)=="string" and not encoded:find(",,",1,true) and encoded:sub(1,1)~="," then
+        local read=encoded:gmatch("[^,]+")
+        for _,at in ipairs(hourly and online.hours or online.days) do
+            local raw=read()
+            Add(at,tonumber(raw),"Umbral Market",not hourly)
+        end
+    end
+    if scans then
+        local block,needle=math.floor(id/64),","..(id%64)..":"
+        for _,sample in ipairs(hourly and scans.hours or scans.days) do
+            if sample.at>=start then
+                local price,offset=ArchivePrice(sample,id,block,needle)
+                Add(sample.at+(offset or 0),price,"AH scan",not hourly and not offset)
+            end
+        end
+        local prior=hourly and scans.prior and scans.prior[id]
+        if prior then Add(prior.at,prior.price,"AH search") end
+        local span=hourly and 900 or 86400
+        local axis=hourly and scans.detail or scans.daily
+        if axis then
+            for bucket=math.floor(start/span),math.floor(now/span) do
+                local v=axis[bucket] and axis[bucket][id]
+                if v then Add(bucket*span+v%span,math.floor(v/span),"AH search") end
+            end
+        end
+        -- Keep the most recent actual observation alongside daily lows,
+        -- even when the quote has since expired.
+        if not hourly then
+            local last
+            for bucket=math.floor(now/900),math.floor((now-86400)/900),-1 do
+                local v=scans.detail and scans.detail[bucket] and scans.detail[bucket][id]
+                if v then last=bucket*900+v%900;Add(last,math.floor(v/900),"AH search");break end
+            end
+            local scan=scans.hours[#scans.hours]
+            if scan and scan.prices[id] and (not last or scan.at>last) then Add(scan.at,scan.prices[id],"AH scan") end
+        end
+    end
+    local value,stamp,origin=Lookup(id)
+    if value then Add(stamp,value,origin) end
+    table.sort(points,function(a,b) return a.at<b.at end)
+    if not uncached then
+        if chartCount>=16 then charts,chartCount={},0 end
+        if not charts[key] then chartCount=chartCount+1 end
+        charts[key]={day=day,start=start,first=points[1] and points[1].at or finish,points=points}
+    end
     return points,start,finish
 end

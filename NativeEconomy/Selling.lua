@@ -29,8 +29,21 @@ local function Deposit(id,count,location,duration)
     end
 end
 
+E.NativeDeposit=Deposit
 local durations={2,8,24}
 local rates={5,20,60}
+function E.ResaleDeposit(a)
+    if InCombatLockdown() or not AuctionHouseFrame or not AuctionHouseFrame:IsVisible() or not E.AtFactionHouse() then return end
+    local raw=GetCVar("auctionHouseDurationDropdown")
+    local d=not issecretvalue(raw) and tonumber(raw)
+    if not durations[d] then return end
+    if a.book.commodity then
+        local ok,v=pcall(AH.CalculateCommodityDeposit,a.id,d,a.quantity)
+        if ok and E.Number(v) then return AH.SupportsCopperValues() and v or math.ceil(v/100)*100,durations[d] end
+    end
+    local unit=select(11,C_Item.GetItemInfo(a.id))
+    if E.Number(unit) and unit>0 then return math.max(1,floor(unit*a.quantity*rates[d]/100)),durations[d] end
+end
 local auction={0.38,0.88,0.44}
 local vendor={0.9,0.72,0.41}
 local gray=E.colors.missing

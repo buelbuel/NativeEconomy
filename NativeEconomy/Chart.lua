@@ -1,4 +1,5 @@
 local _, ns = ...
+local GameTooltip=ns.economy.Tooltip()
 local E = ns.economy
 
 E.periods = {1, 7, 30, 90}
@@ -114,8 +115,9 @@ local function Hover(plot, elapsed)
     plot.cross:SetHeight(h)
     plot.cross:Show()
     GameTooltip:SetOwner(plot, "ANCHOR_CURSOR")
-    local format = plot.market and plot.days ~= 1 and "!%d.%m.%Y (UTC day)" or "%d.%m.%Y %H:%M"
+    local format = best and best.daily and "!%d.%m.%Y (UTC day)" or "%d.%m.%Y %H:%M:%S"
     GameTooltip:SetText(date(format, best and best.at or math.floor(stamp)))
+    if best and best.source then GameTooltip:AddLine(best.source) end
     for i, series in ipairs(plot.series) do
         local marker = plot.markers[i]
         local value = best and best[series.key]
@@ -289,7 +291,7 @@ local function Paint(plot, series, start, finish, wealthStep, request)
                         if not line then
                             line = plot:CreateLine(nil, "ARTWORK")
                             plot.lines[lines] = line
-                            line:SetThickness(1.5)
+                            line:SetThickness(1)
                         end
                         local gap = missing or p.at-prev > (wealthStep and wealthStep*2.5 or plot.days == 1 and 5400 or 86400)
                         line:SetColorTexture(r,g,b,gap and 0.45 or partial and 0.75 or 0.95)
@@ -328,12 +330,14 @@ local function Draw(plot, series, start, finish, wealthStep, history, market)
     local values = {}
     if not history then
         local s = series[1]
+        if s.points.median then s.median=s.points.median;return Paint(plot,series,start,finish,nil,request) end
         for _,p in ipairs(s.points) do
             if p.price then
                 values[#values+1] = p.price
             end
         end
         Statistics(s,values)
+        s.points.median=s.median
         return Paint(plot, series, start, finish, nil, request)
     end
 
@@ -372,7 +376,7 @@ function E.Chart(parent, days, onPeriod)
     plot:SetFrameLevel(parent:GetFrameLevel()+2)
     local surface=plot:CreateTexture(nil,"BACKGROUND",nil,-1)
     surface:SetAllPoints()
-    surface:SetColorTexture(.012,.029,.045,.78)
+    surface:SetColorTexture(.064,.066,.071,.96)
     plot.Draw, plot.days, plot.request = Draw, days, 0
     plot.dotCount, plot.lineCount = 0, 0
     plot.buttons, plot.lines, plot.dots, plot.markers = {}, {}, {}, {}
@@ -383,6 +387,7 @@ function E.Chart(parent, days, onPeriod)
             plot.days = period
             onPeriod(period)
         end, "TOPRIGHT")
+        button.segment=true
         plot.buttons[period] = button
     end
     for i=1,3 do plot.xlabels[i] = plot:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall") end
@@ -395,7 +400,7 @@ function E.Chart(parent, days, onPeriod)
     plot.cross:Hide()
     function plot:Style(modern)
         surface:SetShown(modern)
-        if modern then self.cross:SetColorTexture(.30,.85,1,.65)
+        if modern then self.cross:SetColorTexture(.82,.84,.86,.55)
         else self.cross:SetColorTexture(1,1,1,.25) end
     end
     plot:Style(NativeEconomyDB.appearance=="modern")

@@ -1,4 +1,5 @@
 local _,ns=...
+local GameTooltip=ns.economy.Tooltip()
 local E=ns.economy
 local db,history,market,window,bankOpen,auctionOpen,scanTimer
 local lastBag=NUM_TOTAL_BAG_FRAMES
@@ -35,6 +36,7 @@ end
 
 -- Merge all changed bags before invalidating prices. Moving stacks between
 -- bags or sorting the backpack does not change the character's holdings.
+local initialBags=true
 local function ScanBags()
     local changed
     for id in pairs(dirtyBags) do
@@ -61,11 +63,14 @@ local function ScanBags()
     for item,n in pairs(delta) do
         if n~=0 then
             local total=(bags[item] or 0)+n
+            E.IndexName(item)
+            E.BagEvidence(item,bags[item] or 0,total,initialBags)
             bags[item]=total>0 and total or nil
             valuation.bag=nil
             changed=true
         end
     end
+    if initialBags or incomplete then E.ValidateStock(bags,incomplete);initialBags=false end
     wipe(delta)
     return changed
 end
@@ -148,7 +153,7 @@ local function OwnedRow(a,now)
     if not E.Number(id) or id==0 then return nil,"missing item ID" end
     local quantity=E.Number(a.quantity) and a.quantity>0 and a.quantity or nil
     if not quantity and not sold then return nil,"invalid quantity" end
-    local row={id=id,quantity=quantity,
+    local row={id=id,quantity=quantity,variant=E.Variant(a.itemKey),
         auctionID=E.Number(a.auctionID) and a.auctionID>0 and a.auctionID or nil,
         expires=E.Number(a.timeLeftSeconds) and now+a.timeLeftSeconds or nil}
     if sold then
@@ -196,6 +201,8 @@ local function ScanAuctions()
     end
     if bad>0 then reason=reason.." ("..bad.." skipped)" end
     if count>0 and bad==count then db.ahIncomplete=reason;return end
+    for _,row in ipairs(ah.rows) do E.RememberPost(row) end
+    for _,row in ipairs(sold) do E.RememberPost(row) end
     if not posted or not next(posted) then ClearPosts()
     else reason=reason or "Posted ID absent from owned list" end
     -- Most owned refreshes change only the active listings. Compare the
@@ -551,6 +558,7 @@ local function Flush()
     local now=time()
     local t=Totals(now)
     local changed=t and Save(t,now)
+    E.Revisit()
     if carried or items or auctions or E.logDirty then ns.holdingsChanged(items,auctions,E.logDirty) end
     E.logDirty=nil
     if not t then return end
@@ -693,7 +701,7 @@ function ns.dashboard(parent)
             hover.key,hover.title=keys[i],name
             hover:EnableMouse(true)
             hover:SetScript("OnEnter",AssetTooltip)
-            hover:SetScript("OnLeave",GameTooltip_Hide)
+            hover:SetScript("OnLeave",E.HideTip)
             f.assets[i]={hover=hover,label=label,value=value,color=valueColor,key=keys[i]}
         end
         local coverage=CreateFrame("Frame",nil,f)
@@ -753,25 +761,18 @@ function ns.dashboard(parent)
         local load=E.Button(f,"Import online history",-20,20,160,E.LoadDownloadedPrices,"BOTTOMRIGHT")
         f.import=load
         function ns.styleDashboard(modern) f.plot:Style(modern) end
-        function ns.layoutDashboard(narrow)
-            local width=narrow and 150 or 162
+        function ns.layoutDashboard()
+            local width=math.floor((parent:GetWidth()-424)/4)
             for i,asset in ipairs(f.assets) do
-                asset.hover:ClearAllPoints()
-                asset.hover:SetPoint("TOPLEFT",(narrow and 20 or 196)+(i-1)*width,narrow and -80 or -38)
+                asset.hover:SetPoint("TOPLEFT",196+(i-1)*width,-38)
                 asset.hover:SetWidth(width)
                 asset.label:SetWidth(width-18)
                 asset.value:SetWidth(width-18)
             end
-            f.status:SetWidth(narrow and 424 or 820)
-            f.scanHint:SetWidth(narrow and 424 or 820)
-            local offset=narrow and 44 or 0
-            f.plot.top=134+offset
-            f.plot:SetPoint("TOPLEFT",f,"TOPLEFT",78,-f.plot.top)
-            for i,days in ipairs(E.periods) do
-                f.plot.buttons[days]:SetPoint("TOPRIGHT",f,"TOPRIGHT",-20-(#E.periods-i)*64,-94-offset)
-            end
+            f.status:SetWidth(parent:GetWidth()-220)
+            f.scanHint:SetWidth(parent:GetWidth()-220)
         end
-        ns.layoutDashboard(parent.narrow)
+        ns.layoutDashboard()
         f:HookScript("OnHide",function()
             if scanTimer then scanTimer:Cancel();scanTimer=nil end
         end)
@@ -794,6 +795,7 @@ function ns.dashboardResized()
     end
 end
 function ns.scanStatusChanged()
+    if ns.marketStatus then ns.marketStatus() end
     if not window or not window:IsVisible() then return end
     if scanTimer then scanTimer:Cancel() end
     local enabled,label,hint,countdown=E.ScanState()
@@ -839,9 +841,11 @@ function ns.wealthPricesChanged(id,old,new,coverageChanged)
     if window and window:IsVisible() then return Reprice end
 end
 function ns.wealthRefresh()
+    if not E.Enabled("wealth") then E.BreakStock() end
     if not E.Enabled("wealth") then
         ClearPosts()
         E.ClearPurchases()
+        E.PostFailed()
         if db.mail or db.returning or #E.purchases>0 then db.mailIncomplete=true;valuation.expires=nil end
         ns.holdingsChanged(true,true,true)
         if window then window:Hide() end
@@ -922,7 +926,11 @@ function ns.wealthEvent(name,bag,auctionID,second)
         if db.mail and not (E.Table(db.mail) and E.Number(db.mail.at) and E.Number(db.mail.pending)
             and E.Table(db.mail.returns)) then db.mail=nil;db.mailIncomplete=true end
         if not E.Table(db.returning) then db.returning=nil end
+        E.InitLedger(data)
         E.PruneTransactions(time())
+        if db.bank then for id in pairs(db.bank.items) do E.IndexName(id) end end
+        E.Revisit()
+        E.IndexHistory()
         ns.wealthRefresh()
         return
     end
@@ -949,12 +957,14 @@ function ns.wealthEvent(name,bag,auctionID,second)
         auctionOpen=false
         ClearPosts()
         E.ClearPurchases()
+        E.PostFailed()
     elseif name=="MAIL_CLOSED" then
         if mailQueued then AuctionChanged() end
-        mailOpen,mailQueued=nil,nil
+        mailOpen,mailQueued,E.inboxSlots=nil,nil,nil
     elseif not E.Enabled("wealth") then return
     elseif name=="AUCTION_HOUSE_AUCTION_CREATED" and auctionOpen then
         if E.Number(bag) and bag>0 then
+            E.PostCreated(bag)
             posted=posted or {}
             if posted[bag] then return end
             posted[bag]=true

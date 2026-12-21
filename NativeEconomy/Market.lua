@@ -1,108 +1,205 @@
 local _,ns=...
-local E=ns.economy
+local E,AH=ns.economy,C_AuctionHouse
+local floor=math.floor
 
--- Session-only depth. Store the five lowest distinct unit prices and
--- quantities, plus total supply. Never infer a ladder from a browse minimum.
-local books,opportunities,searches={},{},{}
-function E.AddLevel(book,price,n)
-    book.total=(book.total or 0)+n
-    for i=1,9,2 do
-        if book[i]==price then book[i+1]=book[i+1]+n;return end
-        if not book[i] or price<book[i] then
-            for j=9,i+2,-2 do book[j],book[j+1]=book[j-2],book[j-1] end
-            book[i],book[i+1]=price,n
+-- Five distinct unit asks, each followed by total units, eligible units
+-- and their exact combined buyout. Never price a fraction of a lot.
+function E.AddLevel(b,price,n,cost,own)
+    b.total=(b.total or 0)+n
+    b.rows=(b.rows or 0)+1
+    if own==nil then b.uncertain=true end
+    if own then b.own=(b.own or 0)+n end
+    for i=1,17,4 do
+        if not b[i] or price<b[i] then
+            for j=20,i+4,-1 do b[j]=b[j-4] end
+            b[i],b[i+1],b[i+2],b[i+3]=price,0,0,0
+        end
+        if b[i]==price then
+            b[i+1]=b[i+1]+n
+            if not own then b[i+2],b[i+3]=b[i+2]+n,b[i+3]+cost end
             return
         end
     end
 end
 
-local function Index(index,id,book)
-    index[id]=nil
-    if book and book[3] then
-        local gain=E.SaleNet(book[3])-book[1]
-        if gain>0 then
-            book.gain=gain
-            index[id]=book
+local books,overrides={},{}
+local count=0
+local cache={}
+function E.LoadDepth(db,now)
+    books,overrides,cache,count={},{},{},0
+    if not db then return end
+    if db.depthAt and now>=db.depthAt and now-db.depthAt<3600 then
+        books,count=db.depth,db.depthCount
+    else
+        db.depth,db.depthCount,db.depthAt=nil,nil,nil
+    end
+    overrides=db.details or {}
+    db.details=overrides
+    for id,b in pairs(overrides) do
+        if b.at>now or now-b.at>=3600 or db.depthAt and b.at<db.depthAt then
+            overrides[id]=nil
+        elseif b[1] then count=count+1 end
+    end
+end
+function E.ScanDepth(j,db)
+    db.depth,db.depthAt,db.depthCount=j.depth,j.at,j.items
+    -- A complete item search may have finished while replication ran.
+    for id,b in pairs(db.details or {}) do
+        if b.at>=j.at and j.depth[id] then
+            j.depth[id]=nil
+            db.depthCount=db.depthCount-1
         end
     end
 end
-
-function E.StageDepth(job,id)
-    local book=job.depth[id]
-    book.at,book.source=job.at,"AH scan"
-    Index(job.gaps,id,book)
-end
-
-function E.ScanDepth(job)
-    -- Processing a scan can span many frames. Retain newer searches,
-    -- including empty searches that invalidated a previous ladder.
-    books,opportunities=job.depth,job.gaps
-    for id,search in pairs(searches) do
-        if search.at>=job.at then
-            books[id]=search.book
-            Index(opportunities,id,search.book)
-        else searches[id]=nil end
+function E.SearchDepth(id,b,at)
+    local db=E.LocalScans()
+    if not db or db.depthAt and db.depthAt>at then return end
+    db.details=overrides
+    if books[id] then
+        books[id]=nil
+        db.depthCount=db.depthCount-1
+        count=count-1
     end
-end
-
-function E.SearchDepth(id,book,at)
-    local prior=books[id]
-    if prior and prior.at>at or searches[id] and searches[id].at>at then return end
-    searches[id]={book=book,at=at}
-    if book then book.at,book.source=at,"AH search" end
-    if not prior and not book then return end
-    books[id]=book
-    Index(opportunities,id,book)
+    local old=overrides[id]
+    if old and old[1] then count=count-1 end
+    b.at=at
+    overrides[id]=b
+    if b[1] then count=count+1 end
+    db.lastDetail=at
+    cache[id]=nil
+    E.ScheduleDepth(at)
     local batch=ns.queueViews()
     batch.items[id]=batch.items[id] or false
-    if prior and prior.gain or book and book.gain then batch.market=true end
 end
-
+function E.ExpireDepth(now)
+    local nextAt
+    for id,b in pairs(overrides) do
+        if now-b.at>=3600 then
+            if b[1] then count=count-1 end
+            overrides[id],cache[id]=nil,nil
+            local items=ns.queueViews().items
+            items[id]=items[id] or false
+        elseif not nextAt or b.at<nextAt then nextAt=b.at end
+    end
+    return nextAt
+end
 function E.Depth(id)
-    local book=books[id]
-    if not book then return end
-    local price,stamp,source=E.PriceInfo(id)
-    if book.at==stamp and book.source==source and price==book[1] then return book end
-    books[id],opportunities[id]=nil,nil
-    if searches[id] then searches[id].book=nil end
+    local b=overrides[id] or books[id]
+    if not b or not b[1] then return end
+    local at=b.at or E.LocalScans().depthAt
+    if at and time()-at<3600 then return b,at,b.at and "AH search" or "AH scan" end
+end
+function E.DepthSources() return books,overrides,count end
+function E.BookKey(id,b)
+    return b.key or AH.MakeItemKey(id,0,b.suffix or 0,0)
 end
 
-function E.Opportunities()
-    return opportunities
-end
-
--- Replay the existing ledger in first-confirmed order. Allocate whole
--- copper by cumulative quantity, so splitting a purchase loses no copper.
-function E.Realized(now)
-    local queues,report={},{}
-    for _,a in ipairs(E.transactions) do
-        if a.at>=now-90*86400 and a.at<=now and a.id and (a.kind=="Bought" or a.kind=="Sold") then
-            local q=queues[a.id] or {first=1,last=0}
-            queues[a.id]=q
-            local n=a.quantity
-            if not E.Number(n) or n<1 or n%1~=0 then
-                -- An unknown lot size breaks the inventory chain.
-                queues[a.id]=nil
-            elseif a.kind=="Bought" then
-                q.last=q.last+1
-                q[q.last]={n=n,used=0,amount=a.amount}
-            else
-                local left,cost,known=n,0,true
-                while left>0 and q.first<=q.last do
-                    local lot=q[q.first]
-                    local take=math.min(left,lot.n-lot.used)
-                    if E.Number(lot.amount) and lot.amount>0 then
-                        cost=cost+math.floor(lot.amount*(lot.used+take)/lot.n)-math.floor(lot.amount*lot.used/lot.n)
-                    else known=false end
-                    left,lot.used=left-take,lot.used+take
-                    if lot.used==lot.n then q[q.first]=nil;q.first=q.first+1 end
+-- Compare whole price levels. A higher target must clear every cheaper
+-- eligible lot. Use the best total net among the observed targets.
+function E.Analysis(id)
+    local b,at,source=E.Depth(id)
+    if not b then return end
+    local day=floor(time()/86400)
+    local a=cache[id]
+    if a and a.day==day and a.book==b then return a end
+    a={id=id,book=b,at=at,source=source,day=day,ask=b[1],quantity=b[2],low=b.total<=5}
+    cache[id]=a
+    local n,cost=0,0
+    if not b.mixed then
+        for i=1,17,4 do
+            local price=b[i]
+            if not price then break end
+            if n>0 then
+                local net=E.SaleNet(price*n)
+                local gain=net-cost
+                if gain>(a.gain or 0) then
+                    a.gain,a.cost,a.net,a.quantity,a.target=gain,cost,net,n,price
+                    a.roi,a.unit=100*gain/cost,floor(gain/n)
                 end
-                -- Pending sales reserve stock but cannot realize a gain.
-                if left==0 and known and a.paid and E.Number(a.netSale) then
-                    report[a]={cost=cost,net=a.netSale,profit=a.netSale-cost}
+            end
+            n,cost=n+b[i+2],cost+b[i+3]
+        end
+    end
+    local values={}
+    for _,p in ipairs(E.History(id,false,7,true)) do
+        if p.at<at then
+            values[#values+1]=p.price
+            a.previous=p.price
+        end
+    end
+    -- Retrieve the preceding intraday ask even on the first day.
+    local prevAt=0
+    local function Previous(t,v)
+        if v and t<at and t>prevAt then prevAt,a.previous=t,v end
+    end
+    for _,p in ipairs(E.History(id,true,1,true)) do Previous(p.at,p.price) end
+    a.samples=#values
+    if #values>0 then
+        table.sort(values)
+        local m=floor((#values+1)/2)
+        a.median=floor((values[m]+values[#values-m+1])/2)
+        a.below=a.ask<a.median
+    end
+    a.up=a.previous and a.ask>a.previous
+    a.down=a.previous and a.ask<a.previous
+    return a
+end
+
+local function SellLocation(id,key)
+    for bag=0,NUM_TOTAL_BAG_FRAMES do
+        local slots=C_Container.GetContainerNumSlots(bag)
+        if not E.Number(slots) then return end
+        for slot=1,slots do
+            local item=C_Container.GetContainerItemID(bag,slot)
+            if E.Number(item) and item==id then
+                local loc=ItemLocation:CreateFromBagAndSlot(bag,slot)
+                local valid=AH.IsSellItemValid(loc,false)
+                if not issecretvalue(valid) and valid then
+                    local actual=AH.GetItemKeyFromItem(loc)
+                    if E.Table(actual) and not hasanysecretvalues(actual.itemSuffix,actual.battlePetSpeciesID,actual.itemLevel)
+                        and actual.itemSuffix==key.itemSuffix and actual.battlePetSpeciesID==key.battlePetSpeciesID
+                        and (key.itemLevel==0 or actual.itemLevel==key.itemLevel) then return loc end
                 end
             end
         end
     end
-    return report
+end
+function E.MarketAction(id,action)
+    if InCombatLockdown() then return "Unavailable in combat." end
+    local f=AuctionHouseFrame
+    if not f or not f:IsVisible() or not E.AtFactionHouse() then return "Open the faction Auction House." end
+    local b=E.Depth(id)
+    if not b then return "Refresh this item's market depth." end
+    local key=E.BookKey(id,b)
+    if action=="favorite" then
+        if b.mixed then return "Search a single variant first." end
+        if not AH.FavoritesAreAvailable() then return "Favorites unavailable." end
+        local state=AH.IsFavoriteItem(key)
+        if issecretvalue(state) or type(state)~="boolean" then return "Favorite status unavailable." end
+        if not state and AH.HasMaxFavorites() then return "Watchlist full. Remove a favorite first." end
+        AH.SetFavoriteItem(key,not state)
+        return
+    end
+    if AuctionHouseMultisellProgressFrame:IsShown() then return "Wait for posting to finish." end
+    if action=="sell" then
+        if b.mixed then return "Search a single variant first." end
+        local loc=SellLocation(id,key)
+        if not loc then return "No matching auctionable item in your bags." end
+        local status=AH.GetItemCommodityStatus(loc)
+        if not E.Number(status) or status==Enum.ItemCommodityStatus.Unknown then return "Item data unavailable." end
+        f:SetPostItem(loc)
+    else
+        if not AH.IsThrottledMessageSystemReady() then return "Auction House busy. Try again shortly." end
+        local info=AH.GetItemKeyInfo(key)
+        if b.mixed or not b.key and not b.commodity and (not E.Table(info) or issecretvalue(info.isCommodity) or not info.isCommodity) then
+            local name=C_Item.GetItemNameByID(id)
+            if issecretvalue(name) or not name then return "Item name unavailable." end
+            f:SetDisplayMode(AuctionHouseFrameDisplayMode.Buy)
+            f.SearchBar:SetSearchText(name)
+            f.SearchBar:StartSearch()
+            return
+        end
+        if not E.Table(info) or issecretvalue(info.isCommodity) then return "Item data unavailable. Search by name in the Auction House." end
+        f:SelectBrowseResult({itemKey=key,minPrice=b[1]})
+    end
 end

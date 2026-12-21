@@ -9,9 +9,14 @@ local function Track(a)
     list[#list+1]=a
 end
 local function Record(a,current)
+    E.Identify(a)
+    if not a.id and a.name then
+        a.id=E.KnownID(a.name)
+        a.resolved=a.id and true or nil
+    end
     local log=E.transactions
     log[#log+1]=a
-    E.logDirty=true
+    E.LedgerChanged()
     if current then
         a.current=true
         Track(a)
@@ -20,20 +25,33 @@ end
 
 function E.PruneTransactions(now)
     local log=E.transactions
+    E.PruneLedger(now)
     local kept=0
+    local seen,buys={},{}
     wipe(sales)
     wipe(purchases)
     local type,cutoff=type,now-90*86400
     for i=1,#log do
         local a=log[i]
-        if type(a)=="table" and type(a.at)=="number" and a.at>=cutoff
+        if type(a)=="table" and type(a.at)=="number" and (a.settled or a.at)>=cutoff
             and ((type(a.id)=="number" and a.id>0) or (a.id==nil and type(a.name)=="string")) then
-            kept=kept+1
-            if i~=kept then log[kept]=a end
-            if a.current then Track(a) end
+            E.Identify(a)
+            -- A completed non-commodity buyout consumes a unique auction.
+            -- Sale IDs can be shared by several partial fills.
+            local b=a.kind=="Bought" and a.auctionID and buys[a.auctionID]
+            if b and b.id==a.id and b.quantity==a.quantity and (not b.amount or not a.amount or b.amount==a.amount) then
+                b.amount,b.invoiced=b.amount or a.amount,b.invoiced or a.invoiced
+                b.invoice=b.invoice or a.invoice
+            elseif not seen[a.uid] then
+                seen[a.uid]=true
+                if a.kind=="Bought" and a.auctionID then buys[a.auctionID]=a end
+                kept=kept+1
+                if i~=kept then log[kept]=a end
+                if a.current then Track(a) end
+            end
         end
     end
-    if kept<#log then E.logDirty=true end
+    if kept<#log then E.LedgerChanged() end
     for i=#log,kept+1,-1 do log[i]=nil end
 end
 
@@ -66,7 +84,7 @@ function E.AcceptSales(rows,now,mail)
             local bucket=a.id and buckets[a.auctionID or -a.id]
             if bucket then
                 bucket[#bucket+1]=a
-            elseif mail and mail.temp and not a.id and a.invoiced and not a.paid then
+            elseif a.invoiced and not a.auctionID and (not a.paid or a.at>=now-3600) then
                 temp=temp or {}
                 temp[#temp+1]=a
             end
@@ -105,7 +123,7 @@ function E.AcceptSales(rows,now,mail)
             local name=C_Item.GetItemNameByID(a.id)
             if not issecretvalue(name) and name then
                 for i,b in ipairs(temp) do
-                    if b.name==name and b.quantity==a.quantity and b.amount==a.amount then
+                    if b.name==name and b.quantity==a.quantity and b.amount==a.amount and E.KnownID(name)==a.id then
                         match=table.remove(temp,i)
                         break
                     end
@@ -114,11 +132,15 @@ function E.AcceptSales(rows,now,mail)
         end
         if not match then
             Record(a,true)
+        elseif match.paid and not match.auctionID then
+            match.id,match.auctionID,match.resolved,match.variant=a.id,a.auctionID,nil,a.variant
+            E.LedgerChanged()
         elseif not match.paid and not match.current then
-            if not match.id or not match.quantity or not match.amount then E.logDirty=true end
             match.id,match.auctionID,match.quantity=a.id,a.auctionID,a.quantity or match.quantity
             match.amount,match.expires=a.amount or match.amount,a.expires or match.expires
-            match.ask,match.limit,match.notice,match.name=nil,nil,nil,nil
+            match.ask,match.limit,match.notice=nil,nil,nil
+            match.name,match.variant,match.resolved=a.name or match.name,a.variant or match.variant,nil
+            E.LedgerChanged()
             match.current=true
             sales[#sales+1]=match
         end
@@ -155,10 +177,19 @@ function E.AuctionNotice(db,kind,id)
         -- A notification can beat the post response. The ID lookup
         -- supplies an item key, but no quantity or settlement amount.
         local info=C_AuctionHouse.GetAuctionInfoByID and C_AuctionHouse.GetAuctionInfoByID(id)
-        local item=E.Table(info) and E.Table(info.itemKey) and info.itemKey.itemID
+        local post=E.Post(id)
+        local item=post and post.id or E.Table(info) and E.Table(info.itemKey) and info.itemKey.itemID
         if E.Number(item) and item>0 then
             local row={id=item,auctionID=id,at=time(),kind=label}
-            if kind=="sold" then row.notice=true end
+            if post then
+                row.ask,row.limit,row.variant=post.ask,post.quantity,post.variant
+                if kind~="sold" and post.observed and not post.partial then row.quantity,row.lost=post.quantity,post.deposit end
+            end
+            if kind=="sold" then row.notice=true
+            elseif row.quantity then
+                db.returning=db.returning or {}
+                db.returning[id]={id=item,quantity=row.quantity,kind=kind,at=row.at}
+            end
             Record(row,kind=="sold")
         end
         db.ahIncomplete="Notice for uncached auction "..id
@@ -176,9 +207,11 @@ function E.AuctionNotice(db,kind,id)
         -- A sale notice gives neither quantity nor proceeds. A stack can
         -- split. Only an authoritative row or invoice can supply those.
         Record({id=a.id,auctionID=id,kind="Sold",at=now,notice=true,
-            quantity=a.quantity==1 and 1 or nil,limit=a.quantity,ask=a.buyout or a.bid},true)
+            quantity=a.quantity==1 and 1 or nil,limit=a.quantity,ask=a.buyout or a.bid,variant=a.variant},true)
     else
-        Record({id=a.id,quantity=a.quantity,kind=label,at=now,auctionID=id})
+        local post=E.Post(id)
+        local lost=post and post.id==a.id and post.observed and not post.partial and post.quantity==a.quantity and post.deposit or nil
+        Record({id=a.id,quantity=a.quantity,kind=label,at=now,auctionID=id,lost=lost})
         db.returning=db.returning or {}
         db.returning[id]={id=a.id,quantity=a.quantity,kind=kind,at=now}
     end
@@ -206,7 +239,7 @@ function ns.initPurchases()
         local info=ah.GetAuctionInfoByID(key)
         if E.Table(info) and E.Table(info.itemKey) and E.Number(info.itemKey.itemID)
             and E.Number(info.buyoutAmount) and info.buyoutAmount==amount then
-            buyout={id=info.itemKey.itemID,key=key,amount=amount}
+            buyout={id=info.itemKey.itemID,key=key,amount=amount,variant=E.Variant(info.itemKey)}
         end
     end)
 end
@@ -246,7 +279,7 @@ function E.PurchaseEvent(event,id,n)
         purchase.done=true
     end
     Record({kind="Bought",id=id,quantity=n,at=time(),auctionID=purchase and purchase.key,
-        amount=purchase and purchase.amount},true)
+        variant=purchase and purchase.variant,amount=purchase and purchase.amount},true)
     return true
 end
 
@@ -254,39 +287,49 @@ end
 -- receipts separately and enrich confirmed purchases instead of appending
 -- a second transaction on delivery. A name alone cannot identify a purchase.
 local function CheckBuys(previous,mail,receipts)
-    local before=previous and previous.purchases
+    local byID,used={},{}
+    for _,a in ipairs(E.transactions) do
+        if a.kind=="Bought" then byID[a.uid]=a end
+    end
+    mail.buyRefs={}
     for key,letters in pairs(receipts) do
-        local added=#letters-(before and before[key] or 0)
-        if added>0 then
-            -- Only the newest copies are new evidence. Old mail must not
-            -- claim a later purchase of the same quantity at the same price.
-            if #letters>1 then table.sort(letters,function(a,b) return a.sent>b.sent end) end
-            for j=1,added do
-                local b=letters[j]
-                local match
+        local before=previous and previous.purchases and previous.purchases[key] or 0
+        local old=previous and previous.buyRefs and previous.buyRefs[key] or {}
+        local refs={}
+        mail.buyRefs[key]=refs
+        table.sort(letters,function(a,b) return a.sent<b.sent end)
+        for j,b in ipairs(letters) do
+            local match=byID[old[j]]
+            if match and (used[match] or b.id and match.id and b.id~=match.id) then match=nil end
+            if not match then
                 for i=#E.transactions,1,-1 do
                     local a=E.transactions[i]
-                    if a.at<mail.at-30*86400 then break end
-                    if a.kind=="Bought" and not a.invoiced and a.at<=b.sent+2
-                        and (a.quantity==b.quantity or (b.id and a.amount and (not a.quantity or not b.quantity)))
-                        and (not a.amount or a.amount==b.amount) then
-                        if b.id then
-                            if a.id==b.id then match=a;break end
-                        elseif a.id and a.amount and b.quantity then
-                            local name=C_Item.GetItemNameByID(a.id)
-                            if not issecretvalue(name) and name==b.name then match=a;break end
-                        end
+                    if a.at<mail.at-31*86400 then break end
+                    local existing=j<=before and a.invoiced and (not a.invoice or a.invoice==key)
+                    local identity=b.id or E.KnownID(b.name)
+                    if a.kind=="Bought" and not used[a] and (existing or not a.invoiced and a.at<=b.sent+10)
+                        and (a.id and a.id==identity or not a.id and a.name==b.name and a.amount==b.amount)
+                        and (not a.amount or a.amount==b.amount)
+                        and (not a.quantity or not b.quantity or a.quantity==b.quantity or a.auctionID and a.amount==b.amount) then
+                        match=a
+                        break
                     end
                 end
-                if match then
-                    if not match.amount or not match.quantity then E.logDirty=true end
-                    match.amount,match.invoiced=b.amount,true
-                    match.quantity=match.quantity or b.quantity
-                else
-                    Record({kind="Bought",id=b.id,name=not b.id and b.name or nil,quantity=b.quantity,
-                        at=mail.at,amount=b.amount,invoiced=true})
-                end
             end
+            if not match then
+                match={kind="Bought",id=b.id,name=b.name,at=mail.at}
+                Record(match)
+            end
+            used[match],refs[j]=true,match.uid
+            if match.invoice~=key or not match.amount or b.quantity and b.quantity~=match.quantity or b.id and b.id~=match.id
+                or not b.attached and not match.collected then E.LedgerChanged() end
+            if b.id then match.id,match.resolved=b.id,nil end
+            if b.suffix then match.suffix=b.suffix end
+            match.amount,match.invoiced,match.invoice=b.amount,true,key
+            match.quantity=b.quantity or match.quantity
+            match.settled=match.at
+            if not b.attached then match.collected=true end
+            E.Identify(match)
         end
     end
 end
@@ -305,10 +348,12 @@ end
 local function Attached(i,count)
     local id,total,seen=nil,0,0
     for slot=1,ATTACHMENTS_MAX_RECEIVE do
-        local _,item,_,n,_,_,currency=GetInboxItem(i,slot)
-        if hasanysecretvalues(item,n,currency) then return end
+        local name,item,_,n,_,_,currency=GetInboxItem(i,slot)
+        if hasanysecretvalues(name,item,n,currency) then return end
+        if not item and name and GetInboxItemLink then item=E.ItemID(GetInboxItemLink(i,slot)) end
         if item then
             if currency or not E.Number(item) or item==0 or not E.Number(n) or n==0 or (id and id~=item) then return end
+            E.IndexName(item,name)
             id,total,seen=item,total+n,seen+1
             if seen==count then return id,total end
         end
@@ -319,14 +364,16 @@ local function ReadInbox(previous)
     local loaded,total=GetInboxNumItems()
     if not E.Number(loaded) or not E.Number(total) or loaded~=total then return end
     local mail={at=time(),pending=0,returns={}}
+    local slots={}
     local invoices,attachmentsByItem,receipts={},{},{}
     local buyerLoading
     for i=1,loaded do
-        local _,_,sender,subject,money,cod,days,attachments,_,returned,_,reply=GetInboxHeaderInfo(i)
+        local _,_,sender,subject,money,cod,days,attachments,_,returned,_,reply,_,_,link=GetInboxHeaderInfo(i)
         if hasanysecretvalues(sender,subject,money,cod,days,attachments,returned,reply)
             or not subject or not E.Number(money) or not E.Number(cod) then return end
         local kind,name,_,bid,buyout,deposit,cut,_,_,_,count=GetInboxInvoiceInfo(i)
         if hasanysecretvalues(kind,name,bid,buyout,deposit,cut,count) then return end
+        if name=="" then name=nil end
         local temporary=kind=="seller_temp_invoice"
         local tracked=false
         if attachments and not E.Number(attachments) then return end
@@ -352,44 +399,62 @@ local function ReadInbox(previous)
                 local letters=receipts[key] or {}
                 local age=E.Number(days) and math.max(0,30-days)*86400 or 0
                 letters[#letters+1]={name=name,id=id,quantity=qty or stack,amount=bid,sent=mail.at-age}
+                local receipt=letters[#letters]
+                receipt.attached=stack
+                if not issecretvalue(link) and type(link)=="string" then
+                    local linked=E.ItemID(link)
+                    if linked and not id then receipt.id=linked end
+                    if linked==receipt.id then
+                        receipt.suffix=tonumber(link:match("item:%d+:[^:]*:[^:]*:[^:]*:[^:]*:[^:]*:([^:|]*)") or "0") or 0
+                    end
+                end
+                if stack then slots[i]=receipt end
                 receipts[key]=letters
                 mail.purchases=mail.purchases or {}
                 mail.purchases[key]=#letters
             end
         elseif temporary or kind=="seller" then
             -- A collected seller letter can remain visible with zero money.
-            if temporary or money>0 or (E.Number(bid) and E.Number(deposit) and E.Number(cut) and bid+deposit>cut) then
+            if temporary or money>0 or (E.Number(bid) and bid>0) then
                 if not name or name=="" then mail.partial=true end
                 local amount=money
-                if temporary or money==0 then
-                    if not E.Number(bid) or not E.Number(deposit) or not E.Number(cut) then return end
+                if E.Number(bid) and bid>0 and E.Number(deposit) and E.Number(cut) and bid>=cut then
                     amount=bid+deposit-cut
-                    if amount<=0 then return end
+                elseif temporary or money==0 then
+                    amount=nil
+                    mail.partial=true
                 end
                 local unknown=not E.Number(count) or count<1
                 if unknown then count=1;mail.partial=true end
                 -- Identical sales have multiplicity. During delivery a pending
                 -- and a payable copy may overlap; only count the excess copies.
-                local key=table.concat({name or "",count,amount,bid or 0,buyout or 0},"\031")
+                local key=table.concat({name or "",count,amount or 0,bid or 0,buyout or 0},"\031")
                 local sale=invoices[key]
                 if not sale then
                     sale={name=name,count=count,unknown=unknown,bid=bid,buyout=buyout,amount=amount,temp=0,paid=0,collected=0}
                     invoices[key]=sale
                 end
-                -- The returned deposit is principal, never sale revenue.
-                if not temporary and E.Number(bid) and E.Number(cut) and E.Number(deposit)
-                    and bid>0 and bid>=cut and amount==bid+deposit-cut then
-                    sale.netSale=bid-cut
+                -- Forever MailFrame shows the total bid, not buyout,
+                -- plus refundable deposit minus consignment. A collected
+                -- letter may already have zero money in the header.
+                if E.Number(bid) and bid>0 then sale.bid=bid else sale.bid=nil end
+                if E.Number(cut) then sale.cut=cut end
+                if E.Number(deposit) then sale.deposit=deposit end
+                if sale.bid and sale.cut and sale.bid>=sale.cut then
+                    sale.netSale=sale.bid-sale.cut
+                elseif not temporary and money>0 and sale.deposit and money>=sale.deposit then
+                    sale.netSale=money-sale.deposit
                 end
                 -- AH letters expire after 30 days. Use age only to reject
                 -- older evidence, never as the recorded time of sale.
                 if E.Number(days) then
                     local sent=mail.at-math.max(0,30-days)*86400
-                    sale.sent=math.max(sale.sent or sent,sent)
+                    if not temporary then sale.sent=math.max(sale.sent or sent,sent) end
                 end
                 if temporary then sale.temp=sale.temp+1
                 else
                     sale.paid=sale.paid+1
+                    if money>0 then sale.delivered=money end
                     if money==0 then sale.collected=sale.collected+1 end
                 end
                 tracked=true
@@ -421,13 +486,20 @@ local function ReadInbox(previous)
     end
     for key,sale in pairs(invoices) do
         if sale.temp>0 and sale.paid>0 then mail.partial=true end
-        sale.units=sale.count*math.max(sale.temp,sale.paid)
-        if sale.temp>sale.paid then
+        local before=previous and previous.units and previous.units[key] or 0
+        local pending=previous and previous.temp and previous.temp[key] or 0
+        local paid=before/sale.count-pending
+        local oldOverlap=previous and previous.overlap and previous.overlap[key] or 0
+        local overlap=math.min(sale.temp,sale.paid,oldOverlap+math.min(pending,math.max(0,sale.paid-paid)))
+        if overlap>0 then mail.overlap=mail.overlap or {};mail.overlap[key]=overlap end
+        local copies=sale.temp+sale.paid-overlap
+        sale.units=sale.count*copies
+        if copies>sale.paid then
             mail.temp=mail.temp or {}
-            mail.temp[key]=sale.temp-sale.paid
-            mail.delayed=(mail.delayed or 0)+mail.temp[key]*sale.amount
+            mail.temp[key]=copies-sale.paid
+            mail.delayed=(mail.delayed or 0)+mail.temp[key]*(sale.amount or 0)
         end
-        mail.pending=mail.pending+sale.amount*(math.max(sale.temp,sale.paid)-sale.collected)
+        mail.pending=mail.pending+(sale.amount or 0)*(copies-sale.paid)+(sale.delivered or 0)*(sale.paid-sale.collected)
         mail.units=mail.units or {}
         mail.units[key]=sale.units
     end
@@ -439,6 +511,7 @@ local function ReadInbox(previous)
             mail.purchases[key]=math.max(mail.purchases[key] or 0,n)
         end
     end
+    E.inboxSlots=slots
     return mail,invoices,loaded,attachmentsByItem,receipts
 end
 
@@ -465,79 +538,109 @@ local function PriceFits(a,sale)
         or bid*(a.limit or a.quantity)==price*sale.count
 end
 
+-- Mail exposes no transaction or auction ID. Preserve a list of ledger
+-- IDs per invoice signature, consuming each ID at most once per snapshot.
 local function CheckSales(db,invoices,mail)
     local ah,previous=db.auctions,db.mail
-    local names,units={},{}
-    local unsettled
-    local function Name(a)
-        if not a.id then return a.name end
-        if names[a.id]==nil then
-            local name=C_Item.GetItemNameByID(a.id)
-            names[a.id]=not issecretvalue(name) and name or false
+    local byID,byName,used,units={},{},{},{}
+    for i=#E.transactions,1,-1 do
+        local a=E.transactions[i]
+        if a.at<mail.at-61*86400 then break end
+        if a.kind=="Sold" then
+            byID[a.uid]=a
+            local name=a.name
+            if not name and a.id then
+                local cached=C_Item.GetItemNameByID(a.id)
+                if not issecretvalue(cached) then name=cached end
+            end
+            if name then
+                local list=byName[name] or {}
+                byName[name]=list
+                list[#list+1]=a
+            end
         end
-        return names[a.id]
     end
+    local function Find(sale,key,paid,existing)
+        local match,rank,ambiguous
+        for _,a in ipairs(byName[sale.name] or {}) do
+            local score
+            local same=a.amount and (a.amount==sale.amount or a.amount==sale.delivered)
+            if not used[a] and (sale.unknown or not a.quantity or a.quantity==sale.count)
+                and (not a.limit or a.limit>=sale.count) and (not a.gross or not sale.bid or a.gross==sale.bid) then
+                if a.invoiced then
+                    if a.invoice==key and not a.paid and paid then score=5
+                    elseif a.invoice==key and a.sent and sale.sent and math.abs(a.sent-sale.sent)<=2 and (not a.paid or paid) then score=4
+                    elseif not a.paid and paid and a.gross and a.gross==sale.bid and a.quantity==sale.count then score=4
+                    elseif existing and not a.invoice and same and (not a.paid or paid) then score=3
+                    elseif not a.paid and paid and not a.invoice and same and a.quantity==sale.count then score=3 end
+                elseif not a.paid and (not sale.sent or sale.sent+10>=a.at or not paid) then
+                    local due=a.expires and sale.sent and math.abs(a.expires-sale.sent)<=10
+                    if same and a.quantity==sale.count then score=due and 4 or 3
+                    elseif PriceFits(a,sale) or a.auctionID and E.Post(a.auctionID) and PriceFits(E.Post(a.auctionID),sale) then score=2
+                    elseif due and a.quantity==sale.count then score=1 end
+                end
+            end
+            if score and (not rank or score>rank) then match,rank,ambiguous=a,score,false
+            elseif score and score==rank then
+                if a.id~=match.id or a.variant~=match.variant or a.auctionID~=match.auctionID then ambiguous=true end
+            end
+        end
+        if not ambiguous then return match end
+    end
+    mail.saleRefs={}
     for key,sale in pairs(invoices) do
+        local old=previous and previous.saleRefs and previous.saleRefs[key] or {}
         local before=previous and previous.units and previous.units[key] or 0
-        local temp=previous and previous.temp and previous.temp[key] or 0
-        local added=(sale.units-before)/sale.count
-        local delivered=sale.paid-(before/sale.count-temp)
-        if added>0 or delivered>0 then
-            local matches={}
-            local function Match(a)
-                if a.kind~="Sold" or a.paid or sale.unknown or not sale.name then return end
-                if (a.quantity and a.quantity~=sale.count) or (a.limit and a.limit<sale.count) then return end
-                if a.invoiced and (temp==0 or delivered<=0) then return end
-                if a.expires and a.expires>mail.at and sale.temp==0 and not a.invoiced then return end
-                if not a.invoiced and sale.sent and sale.temp==0 and sale.sent+2<(a.expires or a.at) then return end
-                if a.amount and a.amount~=sale.amount then return end
-                -- A native sold row may omit its payout. Require the exact
-                -- delivery and quantity, or the original bid and lot size.
-                if not a.amount and not PriceFits(a,sale) and not
-                    (a.expires and sale.paid>0 and sale.sent and math.abs(a.expires-sale.sent)<=5 and a.quantity==sale.count) then return end
-                if Name(a)==sale.name then matches[#matches+1]=a end
+        local refs={}
+        mail.saleRefs[key]=refs
+        for i=1,sale.units/sale.count do
+            local paid=i<=sale.paid
+            local a
+            -- A collected payable copy can vanish while an identical
+            -- pending copy remains. Prefer the same payment state.
+            for _,uid in ipairs(old) do
+                local prior=byID[uid]
+                if prior and not used[prior] and (not not prior.paid)==paid then a=prior;break end
             end
-            if not unsettled then
-                unsettled={}
-                for i=#E.transactions,1,-1 do
-                    local a=E.transactions[i]
-                    if a.at<mail.at-30*86400 then break end
-                    if a.kind=="Sold" and not a.paid then
-                        unsettled[#unsettled+1]=a
+            if not a and paid then
+                for _,uid in ipairs(old) do
+                    local prior=byID[uid]
+                    if prior and not used[prior] and not prior.paid then a=prior;break end
+                end
+            end
+            if not a then a=Find(sale,key,paid,i*sale.count<=before) end
+            if not a then
+                a={kind="Sold",at=mail.at,name=sale.name or "Unknown item"}
+                Record(a)
+                if ah and not sale.unknown and (not sale.sent or sale.sent+2>=ah.at) then
+                    local possible={}
+                    for _,row in ipairs(ah.rows) do
+                        if PriceFits(row,sale) and row.name==sale.name then possible[row.id]=true end
                     end
+                    for id in pairs(possible) do units[id]=(units[id] or 0)+sale.count end
                 end
             end
-            for _,a in ipairs(unsettled) do Match(a) end
-            local ambiguous=#matches>math.max(added,delivered)
-            if ambiguous then
-                mail.partial=true
-            else
-                for _,a in ipairs(matches) do
-                    if not a.invoiced then added=added-1 end
-                    if not a.quantity or not a.amount then E.logDirty=true end
-                    a.invoiced,a.quantity,a.amount=true,sale.count,sale.amount
-                    a.ask,a.limit,a.notice=nil,nil,nil
-                    if delivered>0 then
-                        a.paid,a.netSale=true,sale.netSale
-                        E.logDirty=true
-                        delivered=delivered-1
-                    end
-                end
+            used[a],refs[i]=true,a.uid
+            local collected=paid and i<=sale.collected or nil
+            if not a.invoiced or a.invoice~=key or paid and not a.paid or collected and not a.collected
+                or not sale.unknown and a.quantity~=sale.count
+                or a.netSale~=sale.netSale or a.deposit~=sale.deposit or a.commission~=sale.cut then E.LedgerChanged() end
+            a.invoice,a.invoiced=key,true
+            a.name=a.name or sale.name
+            if not sale.unknown then a.quantity=sale.count end
+            a.gross,a.commission,a.deposit=sale.bid or a.gross,sale.cut or a.commission,sale.deposit or a.deposit
+            a.netSale,a.amount=sale.netSale or a.netSale,sale.amount or a.amount
+            a.delivered=sale.delivered or a.delivered
+            if paid and not a.sent and sale.sent then a.sent=sale.sent;E.LedgerChanged() end
+            a.ask,a.limit,a.notice=nil,nil,nil
+            if paid then
+                a.settled=a.settled or (a.paid and a.at or mail.at)
+                a.paid=true
+                a.collected=a.collected or collected
             end
-            if added>0 and not ambiguous and sale.name and sale.name~="" then
-                -- Seller invoices supply a name, not a unique item ID.
-                for i=1,added do
-                    Record({name=sale.name,quantity=not sale.unknown and sale.count or nil,kind="Sold",
-                        at=mail.at,amount=sale.amount,invoiced=true,paid=i<=delivered or nil,
-                        netSale=i<=delivered and sale.netSale or nil})
-                end
-            end
-            if added>0 and ah and not sale.unknown and (not sale.sent or sale.sent+2>=ah.at) then
-                local possible={}
-                for _,a in ipairs(ah.rows) do
-                    if PriceFits(a,sale) and Name(a)==sale.name then possible[a.id]=true end
-                end
-                for id in pairs(possible) do units[id]=(units[id] or 0)+added*sale.count end
+            if not a.id then
+                a.id=E.KnownID(a.name)
+                if a.id then a.resolved=true;E.LedgerChanged() end
             end
         end
     end
@@ -585,7 +688,7 @@ function E.ReconcileInbox(db,opening)
                 end
                 if match then
                     match.quantity=a.quantity
-                    E.logDirty=true
+                    E.LedgerChanged()
                 else
                     Record(a)
                 end
@@ -600,6 +703,8 @@ function E.ReconcileInbox(db,opening)
     wipe(purchases)
     if next(receipts) then CheckBuys(db.mail,mail,receipts) end
     if next(invoices) then CheckSales(db,invoices,mail) end
+    E.Revisit()
+    E.IndexHistory()
     for i=#sales,1,-1 do
         local a=sales[i]
         if a.paid or (a.invoiced and not mail.temp) or (a.expires and a.expires<=mail.at and not a.invoiced) then

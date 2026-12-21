@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.2.0
+
+- History separates settled revenue, expenses, lost deposits, cashflow and matched profit. Inspect invoices without an item ID, see why costs are missing or enter the total cost per sale.
+- Reconcile auction and mail evidence across reloads. Automatic FIFO costs are estimates. Use `/ne status` to see matching coverage.
+- Local searches and scans now share persistent charts with source, time and coverage. Keep 24 hours of detail and 90 days of daily lows.
+- Market compares total resale estimates, discounts, low supply and price moves. Filter by ownership, favorites, profit, ROI and investment.
+- Switch between History and Market depth. Scan, manage Favorites or open Blizzard’s buying and selling screens directly from Market. All trades remain manual.
+- Modern now uses flat controls and an anthracite window. Choose docking side, width and scale. The list and inspector stay side by side.
+
+Install by extracting the NativeEconomy folder into Interface/AddOns. The optional [Windows companion](https://github.com/buelbuel/NativeEconomy/releases/download/v1.1.0/NativeEconomy-Companion.exe) remains a separate download.
+
 ## 1.1.0
 
 - Market quotes, scans and individual search results expire after 60 minutes. Historical charts retain older observations.

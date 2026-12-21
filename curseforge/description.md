@@ -1,15 +1,16 @@
 # NativeEconomy
 
-NativeEconomy adds market prices and personal economy tracking to World of Warcraft: Forever.
+Track gold, inventory, bank value, auctions and realized profit in World of Warcraft: Forever. NativeEconomy works independently.
 
-- Gold, inventory and bank valuation, wealth charts and transaction history.
-- Item price charts, tooltips and watchlist.
-- Auction or vendor recommendations by stack. Hold Shift for fees, break-even price and deposit risk.
-- Auction tracking and crafting profit estimates.
-- Native window with search filters and optional Auction House or backpack docking.
+- Scan a faction capital Auction House or search items in Blizzard’s UI. View 24 hours of detailed asking prices, 90 days of daily history and five levels of market depth. Quotes and depth expire after an hour.
+- Use `/ne market` to compare resale estimates, discounts, low supply and price changes. Filter by Watchlist, ownership, total profit, ROI or investment. Check the listing details before trading. All purchases and sales use Blizzard’s confirmation flow.
+- Use `/ne history` to review sales, purchases, lost deposits and cashflow over four periods. Open any invoice for details, even when the item ID or purchase cost is missing.
+- Use `/ne profit` for matched sales and unmatched revenue. Automatic purchase costs are estimates. You can enter the full acquisition cost for a sale in copper.
+- Compare auction and vendor values on item tooltips. Hold Shift for fees and deposit risk.
+- Choose Native or Modern styling. Adjust width, scale and docking side for the Auction House or Combined Backpack.
 
-Open with `/ne` or the backpack coin button. Configure under Settings → AddOns → NativeEconomy.
+Use `/ne`, the addon compartment or the backpack coin to toggle your last tab. Configure with `/ne options`.
 
-The addon works on its own. Download the optional [graphical Windows companion](https://github.com/buelbuel/NativeEconomy/releases/latest/download/NativeEconomy-Companion.exe) to import and update prices and history from [Umbral Market](https://umbralmarket.com/forever).
+The optional [Windows companion](https://github.com/buelbuel/NativeEconomy/releases/download/v1.1.0/NativeEconomy-Companion.exe) adds data from [Umbral Market](https://umbralmarket.com/forever).
 
 Part of [NativeSuite](https://github.com/buelbuel/NativeSuite).
