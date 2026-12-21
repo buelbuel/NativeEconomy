@@ -44,7 +44,7 @@ Enable wealth tracking and visit Blizzard’s Auctions tab and mailbox. Open `/n
 
 - **Net sales** use the selling price minus commission. A returned deposit is separate. A pending invoice can show its expected amount before settlement.
 - **AH cashflow** counts sales when first observed payable, purchases when confirmed and lost deposits on confirmed full-lot cancellations or expirations with a known posting deposit. Missing amounts mark cashflow partial. Purchases include unsold stock.
-- **Profit** subtracts matched acquisition costs from settled net sales. **Unmatched** shows net revenue with unknown costs. Tracked buyer mail, bag changes and postings allow a first-in, first-out estimate marked **~**. Mixed stock or unexplained inventory movement can break the match. To supply a cost, select a sale, enter the total for all units in copper and choose **Save**. **Clear** removes the override.
+- **Profit** subtracts matched acquisition costs from settled net sales. **Unmatched** shows net revenue with unknown costs. Tracked buyer mail, bag changes and postings allow a first-in, first-out estimate marked **~**. Mixed stock or unexplained inventory movement can break the match. Unknown acquisition costs remain unknown; confirmed net revenue is still reported.
 
 Select any transaction for the invoice breakdown, payment status, dates and missing information. **Price history** requires a verified ID or a unique exact name match. Ambiguous names stay unresolved. Seller letters lack auction IDs, so not every sale can be linked. Collected mail cannot supply fields the addon never observed. Use `/ne status` for transaction counts and matching gaps.
 
