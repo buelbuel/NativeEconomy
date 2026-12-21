@@ -106,7 +106,7 @@ local function PriceChart(view)
     local points, start, finish = E.History(view.itemID, plot.days == 1, plot.days)
     local first,last=points[1],points[#points]
     local format=plot.days==1 and "%H:%M" or "!%d %b"
-    view.coverage:SetText(first and (#points.." observations   ·   "..date(format,first.at).." – "..date(format,last.at)) or "")
+    view.coverage:SetText(first and (#points.." observations · Local "..(points.coverage.localData.n or 0).." · Umbral "..(points.coverage.provider.n or 0).." · "..date(format,first.at).." – "..date(format,last.at)) or "")
     if plot.samples ~= points or plot.start ~= start then
         plot:Draw({{key="price", label="Market Price", color=E.colors.gold, points=points}}, start, finish)
     end

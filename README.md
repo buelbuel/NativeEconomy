@@ -7,7 +7,7 @@ Market prices, wealth and auction tracking for World of Warcraft: Forever. Part 
 - **Dashboard** tracks gold, unbound inventory, character bank, auctions and wealth history. Hover a balance or the estimate status for details.
 - **Watchlist** mirrors Blizzard’s Favorites. **Items** shows unbound bags and the last verified bank snapshot, including bound bank items. Only unbound items contribute to net worth.
 - **Auctions** shows active listings and incoming sales. **History** records up to 90 days of confirmed sales, purchases, cancellations and expirations. Pending proceeds and uncollected auction items count once when verified.
-- **Search** accepts names, IDs and item links. Select an item to see current pricing, owned quantity and value, daily lows and medians. Dashed chart lines mark medians. Faint connections bridge gaps without inventing observations.
+- **Search** accepts names, IDs and item links. Select an item to see current pricing, owned quantity and value, daily lows and medians. Dashed chart lines mark medians. Faint connections bridge gaps. A line entering the period uses the preceding price or balance for drawing only.
 - Item tooltips show unit and stack prices. Recipe estimates use required materials, minimum output and a 5% auction commission. Deposits and optional materials are excluded.
 
 ## Installation and controls
@@ -46,7 +46,11 @@ Enable wealth tracking and visit Blizzard’s Auctions tab and mailbox. Open `/n
 - **AH cashflow** counts sales when first observed payable, purchases when confirmed and lost deposits on confirmed full-lot cancellations or expirations with a known posting deposit. Missing amounts mark cashflow partial. Purchases include unsold stock.
 - **Profit** subtracts matched acquisition costs from settled net sales. **Unmatched** shows net revenue with unknown costs. Tracked buyer mail, bag changes and postings allow a first-in, first-out estimate marked **~**. Mixed stock or unexplained inventory movement can break the match. Unknown acquisition costs remain unknown; confirmed net revenue is still reported.
 
-Select any transaction for the invoice breakdown, payment status, dates and missing information. **Price history** requires a verified ID or a unique exact name match. Ambiguous names stay unresolved. Seller letters lack auction IDs, so not every sale can be linked. Collected mail cannot supply fields the addon never observed. Use `/ne status` for transaction counts and matching gaps.
+Select a transaction for its status and amounts. Hover the row for IDs, invoice details and auction quantities. Cancellation notices are pending until an attachment confirms the return. When a return uniquely matches the posting, its remaining cost follows the stock through collection and reposting. FIFO divides integer copper by cumulative quantity, rounding down each cumulative share. Selling 5 of 48 units purchased for 9,085 copper assigns 946 copper to the sale and leaves 8,139 copper with the remainder.
+
+For simple crafts, NativeEconomy compares the actual product and quantity with bag changes for required ingredients. Observed non-container loot has zero direct purchase cost. Existing materials of unknown origin have unknown cost. The estimated material value uses fresh prices observed at crafting time. Crafting margin subtracts that value from net proceeds. Realized profit uses direct costs only. Optional or alternative reagents, ambiguous changes and missing evidence can leave costs unknown.
+
+**Price history** requires a verified ID or a unique exact name match. Ambiguous names stay unresolved. Seller letters lack auction IDs, so not every sale can be linked. Collected mail cannot supply fields the addon never observed. Use `/ne status` for transaction counts and matching gaps.
 
 ## Selling recommendations
 
@@ -64,9 +68,13 @@ Visit the character bank, Blizzard’s Auctions tab and the full inbox to refres
 
 ## Optional companion
 
+An addon update can replace generated `Data.lua` with the empty bundled file. Check the companion points to the active `_forever_/Interface/AddOns/NativeEconomy` directory and the correct market. Choose **Refresh now** to restore the validated cache, then **Reload companion data** in Dashboard. The button reloads the UI and reads the local file. Only the companion downloads data.
+
+Use `/ne status` for Peacebloom (2447), or `/ne status <itemID>`. Accepted timestamps describe the entire market. The item lines count positive observations in the last 90 UTC days and 24 hours. Coincident times share one chart point. Provider coverage varies by item. Intraday coverage accumulates from companion snapshots.
+
 The optional Windows x64 companion shows the selected installation, market and refresh times in a native window. It can minimize to the system tray. It imports prices and history from [Umbral Market](https://umbralmarket.com/forever). All quotes, including local scans and individual searches, expire 60 minutes after observation, even after a fresh download. Older history remains chartable. Only fresh quotes contribute to estimates.
 
-Download [NativeEconomy-Companion.exe](https://github.com/buelbuel/NativeEconomy/releases/download/v1.1.0/NativeEconomy-Companion.exe) from [GitHub Releases](https://github.com/buelbuel/NativeEconomy/releases). See the [companion guide](tools/companion/README.md) for market selection and updates.
+Download [NativeEconomy-Companion.exe](https://github.com/buelbuel/NativeEconomy/releases/latest/download/NativeEconomy-Companion.exe) from [GitHub Releases](https://github.com/buelbuel/NativeEconomy/releases). See the [companion guide](tools/companion/README.md) for market selection and updates.
 
 [Changelog](CHANGELOG.md) · [CurseForge description](curseforge/description.md)
 

@@ -147,75 +147,164 @@ function E.AcceptSales(rows,now,mail)
     end
 end
 
+-- Notices carry an ID, never a returned stack size. Keep them out of
+-- cashflow and holdings until the system letter physically arrives.
+local function ReturnMatch(db,a)
+    local match
+    for id,r in pairs(db.returning or {}) do
+        local p=E.Post(id)
+        if p and p.id==a.id and r.id==a.id and r.kind==a.kind
+            and math.abs(r.at-a.sent)<=60 and not p.returned
+            and (not p.quantity or p.quantity-(p.sold or 0)>=a.quantity) then
+            if match then return end
+            match=id
+        end
+    end
+    if not match and a.kind=="Expired" then
+        -- A timed expiry can occur offline. Require the precise owned
+        -- deadline and a unique remaining quantity as independent evidence.
+        for id,p in pairs(E.Posts()) do
+            if p.id==a.id and not p.returned and p.expires and math.abs(p.expires-a.sent)<=10
+                and p.quantity and p.quantity-(p.sold or 0)==a.quantity then
+                if match then return end
+                match=id
+            end
+        end
+    end
+    return match
+end
+
+local function ConfirmReturn(db,a,id)
+    local p=E.Post(id)
+    if not p or p.id~=a.id or p.returned then return end
+    a.auctionID,a.variant=id,p.variant
+    p.returned,p.active,p.pending=a.quantity,0,nil
+    if p.quantity==a.quantity and (p.sold or 0)==0 then a.lost=p.deposit end
+    if db.returning then db.returning[id]=nil end
+    if db.auctions then
+        for i=#db.auctions.rows,1,-1 do
+            if db.auctions.rows[i].auctionID==id then table.remove(db.auctions.rows,i) end
+        end
+    end
+    E.LedgerChanged()
+end
+
 function E.AuctionNotice(db,kind,id)
-    local ah=db.auctions
     if not E.Number(id) or id==0 then
-        db.ahIncomplete=kind=="sold" and "Sale reported without auction ID" or "Notice without auction ID"
+        db.ahIncomplete="Notice without auction ID"
         return true
     end
-    if kind~="sold" and db.returning and db.returning[id] then return end
-    if not ah then ah={rows={}} end
-    local label=kind=="sold" and "Sold" or kind=="expired" and "Expired" or "Cancelled"
-    local index
-    for i,a in ipairs(ah.rows) do
-        if a.auctionID==id then
-            if index then ah.uncertain="Notice has multiple active rows"; return true end
-            index=i
-        end
-    end
-    for _,a in ipairs(sales) do
-        if a.auctionID==id and kind=="sold" then
-            if index then ah.uncertain="Sale notice with an active remainder"; return true end
-            return
-        end
-    end
-    if not index then
-        for i=#E.transactions,1,-1 do
-            local prior=E.transactions[i]
-            if prior.auctionID==id and prior.kind==label then return end
-        end
-        -- A notification can beat the post response. The ID lookup
-        -- supplies an item key, but no quantity or settlement amount.
-        local info=C_AuctionHouse.GetAuctionInfoByID and C_AuctionHouse.GetAuctionInfoByID(id)
-        local post=E.Post(id)
-        local item=post and post.id or E.Table(info) and E.Table(info.itemKey) and info.itemKey.itemID
+    local ah=db.auctions
+    local post=E.Post(id)
+    if not post then
+        local info=C_AuctionHouse.GetAuctionInfoByID(id)
+        local item=E.Table(info) and E.Table(info.itemKey) and info.itemKey.itemID
         if E.Number(item) and item>0 then
-            local row={id=item,auctionID=id,at=time(),kind=label}
-            if post then
-                row.ask,row.limit,row.variant=post.ask,post.quantity,post.variant
-                if kind~="sold" and post.observed and not post.partial then row.quantity,row.lost=post.quantity,post.deposit end
-            end
-            if kind=="sold" then row.notice=true
-            elseif row.quantity then
-                db.returning=db.returning or {}
-                db.returning[id]={id=item,quantity=row.quantity,kind=kind,at=row.at}
-            end
-            Record(row,kind=="sold")
+            E.RememberPost({id=item,auctionID=id,kind="Notice"})
+            post=E.Post(id)
         end
-        db.ahIncomplete="Notice for uncached auction "..id
-        return true
     end
-    local a=ah.rows[index]
-    local held=ah.held and ah.held[a.id] or 0
-    if held>0 then
-        ah.uncertain="Mail arrived before auction notice"
-        return true
-    end
-    table.remove(ah.rows,index)
-    local now=time()
+    db.ahIncomplete="Waiting for owned auction update"
+    if not post or post.returned then return true end
     if kind=="sold" then
-        -- A sale notice gives neither quantity nor proceeds. A stack can
-        -- split. Only an authoritative row or invoice can supply those.
-        Record({id=a.id,auctionID=id,kind="Sold",at=now,notice=true,
-            quantity=a.quantity==1 and 1 or nil,limit=a.quantity,ask=a.buyout or a.bid,variant=a.variant},true)
+        for _,a in ipairs(sales) do if a.auctionID==id then return true end end
+        Record({id=post.id,auctionID=id,kind="Sold",at=time(),notice=true,
+            limit=post.active or post.quantity,ask=post.ask,variant=post.variant},true)
     else
-        local post=E.Post(id)
-        local lost=post and post.id==a.id and post.observed and not post.partial and post.quantity==a.quantity and post.deposit or nil
-        Record({id=a.id,quantity=a.quantity,kind=label,at=now,auctionID=id,lost=lost})
+        local label=kind=="expired" and "Expired" or "Cancelled"
         db.returning=db.returning or {}
-        db.returning[id]={id=a.id,quantity=a.quantity,kind=kind,at=now}
+        if db.returning[id] and not db.returning[id].superseded then return true end
+        db.returning[id]={id=post.id,kind=label,at=time(),uncertain=true}
+        post.pending=label
+        local match
+        for i=#E.transactions,1,-1 do
+            local a=E.transactions[i]
+            if a.at<time()-60 then break end
+            if a.attachment and not a.auctionID and a.id==post.id and ReturnMatch(db,a)==id then
+                if match then match=nil;break end
+                match=a
+            end
+        end
+        if match then
+            ConfirmReturn(db,match,id)
+            for _,slot in pairs(E.inboxSlots or {}) do
+                if slot.attachment and slot.id==match.id and slot.quantity==match.quantity
+                    and math.abs(slot.sent-match.sent)<=5 then slot.auctionID=id end
+            end
+        end
+    end
+    if not post.returned then post.active=nil end
+    -- A cached row can now overlap pending mail. A complete owned
+    -- snapshot will restore the actual remainder, including partial fills.
+    if ah then
+        for i=#ah.rows,1,-1 do
+            if ah.rows[i].auctionID==id then table.remove(ah.rows,i) end
+        end
     end
     return true
+end
+
+function E.ReconcileOwned(db,ah)
+    local active,sold={},{}
+    for _,a in ipairs(ah.rows) do
+        local id=a.auctionID
+        if id then active[id]=(active[id] or 0)+a.quantity end
+    end
+    for _,a in ipairs(E.transactions) do
+        local id=a.auctionID
+        if id and a.kind=="Sold" and a.quantity and not a.notice then
+            sold[id]=(sold[id] or 0)+a.quantity
+            a.ownedFill=true
+        end
+    end
+    for id,p in pairs(E.Posts()) do
+        local n=active[id] or 0
+        p.sold=sold[id] or 0
+        p.active=n
+        if p.returned and n>0 then
+            -- A lagging owned snapshot cannot resurrect returned goods.
+            p.active=0
+            ah.uncertain="Waiting for returned listing to disappear"
+        end
+        if p.active>0 and p.pending then
+            p.pending=nil
+            -- Retain the event time as a matching hint if the owned
+            -- response was already in flight when cancellation arrived.
+            if db.returning and db.returning[id] then db.returning[id].superseded=true end
+        end
+        if p.quantity then
+            local left=p.quantity-p.sold-(p.returned or 0)
+            if p.active>left then
+                p.active=math.max(0,left)
+                ah.uncertain="Conflicting auction quantities"
+            end
+            if left==0 then
+                p.pending=nil
+                if db.returning then db.returning[id]=nil end
+            end
+        end
+    end
+    for i=#ah.rows,1,-1 do
+        local a=ah.rows[i]
+        local p=E.Post(a.auctionID)
+        if p and p.active==0 then table.remove(ah.rows,i)
+        elseif p and active[a.auctionID]>p.active then
+            local excess=active[a.auctionID]-p.active
+            local drop=math.min(excess,a.quantity)
+            active[a.auctionID]=active[a.auctionID]-drop
+            a.quantity=a.quantity-drop
+            if a.quantity==0 then table.remove(ah.rows,i) end
+        end
+    end
+    for i=#E.transactions,1,-1 do
+        local a=E.transactions[i]
+        local p=E.Post(a.auctionID)
+        if p and (a.kind=="Cancelled" or a.kind=="Expired") and not a.attachment
+            and (p.active>0 or p.returned or p.quantity and p.sold+(a.quantity or 0)>p.quantity) then
+            table.remove(E.transactions,i)
+            E.LedgerChanged()
+        end
+    end
 end
 
 -- Quotes and bids are evidence of price only. Nothing is written until
@@ -471,6 +560,8 @@ local function ReadInbox(previous)
                     local label=Subject(subject,AUCTION_EXPIRED_MAIL_SUBJECT) and "Expired" or "Cancelled"
                     attachmentsByItem[#attachmentsByItem+1]={id=id,quantity=n,kind=label,at=mail.at,
                         sent=mail.at-math.max(0,30-days)*86400}
+                    slots[i]=attachmentsByItem[#attachmentsByItem]
+                    slots[i].attachment=true
                     mail.returns[id]=(mail.returns[id] or 0)+n
                     tracked=true
                 end
@@ -620,6 +711,9 @@ local function CheckSales(db,invoices,mail)
                     for id in pairs(possible) do units[id]=(units[id] or 0)+sale.count end
                 end
             end
+            if paid and not a.auctionID and sale.amount and ah and (not sale.sent or sale.sent+10>=ah.at) then
+                mail.possibleOverlap=(mail.possibleOverlap or 0)+sale.amount
+            end
             used[a],refs[i]=true,a.uid
             local collected=paid and i<=sale.collected or nil
             if not a.invoiced or a.invoice~=key or paid and not a.paid or collected and not a.collected
@@ -633,6 +727,13 @@ local function CheckSales(db,invoices,mail)
             a.delivered=sale.delivered or a.delivered
             if paid and not a.sent and sale.sent then a.sent=sale.sent;E.LedgerChanged() end
             a.ask,a.limit,a.notice=nil,nil,nil
+            if a.auctionID and a.quantity and not a.ownedFill then
+                local post=E.Post(a.auctionID)
+                if post then
+                    post.sold=(post.sold or 0)+a.quantity
+                    a.ownedFill=true
+                end
+            end
             if paid then
                 a.settled=a.settled or (a.paid and a.at or mail.at)
                 a.paid=true
@@ -661,44 +762,37 @@ function E.ReconcileInbox(db,opening)
     for _,a in ipairs(attachments) do
         local n=units[a.id]
         if n>=a.quantity then
-            local found
-            local sent=a.sent
-            a.sent=nil
-            if db.returning then
-                for key,r in pairs(db.returning) do
-                    if r.id==a.id and r.quantity==a.quantity and sent+2>=r.at and
-                        ((r.kind=="expired" and a.kind=="Expired") or (r.kind=="cancelled" and a.kind=="Cancelled")) then
-                        db.returning[key]=nil
-                        found=true
-                        break
-                    end
-                end
-            end
-            if not found then
-                -- An uncached cancellation can provide an ID but no lot
-                -- size. Require one matching item, event and delivery time.
-                local match
-                for i=#E.transactions,1,-1 do
-                    local prior=E.transactions[i]
-                    if prior.at<sent-5 then break end
-                    if not prior.quantity and prior.id==a.id and prior.kind==a.kind and prior.at<=sent+5 then
-                        if match then match=nil;mail.partial=true;break end
-                        match=prior
-                    end
-                end
-                if match then
-                    match.quantity=a.quantity
-                    E.LedgerChanged()
-                else
-                    Record(a)
-                end
-                if ah and sent+2>=ah.at then Reserve(ah,{[a.id]=a.quantity}) end
-            end
+            local id=ReturnMatch(db,a)
+            if id then ConfirmReturn(db,a,id)
+            elseif ah and a.sent+2>=ah.at then Reserve(ah,{[a.id]=a.quantity}) end
+            Record(a)
             units[a.id]=n-a.quantity
         end
     end
-    -- A complete inbox supersedes transit estimates, even when empty.
-    db.returning=nil
+    -- Retain unresolved notices across early inbox reads and reloads.
+    for id,r in pairs(db.returning or {}) do
+        if mail.at-r.at>30*86400 then
+            db.returning[id]=nil
+            local p=E.Post(id)
+            if p then p.pending=nil end
+        end
+    end
+    if db.returning and not next(db.returning) then db.returning=nil end
+    -- A later read recreates the slot objects. Reattach a unique recorded
+    -- return only when its kind, delivery time and physical count agree.
+    for _,a in ipairs(attachments) do
+        if not a.auctionID then
+            local match
+            for _,b in ipairs(E.transactions) do
+                if b.attachment and b.id==a.id and b.kind==a.kind and b.quantity==a.quantity
+                    and math.abs(b.sent-a.sent)<=5 then
+                    if match then match=nil;break end
+                    match=b
+                end
+            end
+            if match then a.auctionID=match.auctionID end
+        end
+    end
     for _,a in ipairs(purchases) do a.current=nil end
     wipe(purchases)
     if next(receipts) then CheckBuys(db.mail,mail,receipts) end

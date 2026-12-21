@@ -112,7 +112,7 @@ func useCachedMarket(c *config) error {
 	if err != nil {
 		return err
 	}
-	var latest int64
+	var latest int64 = -1
 	for _, f := range entries {
 		m := syncName.FindStringSubmatch(f.Name())
 		if m == nil {

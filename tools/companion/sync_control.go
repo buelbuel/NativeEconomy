@@ -52,7 +52,7 @@ func refresh(ctx context.Context, c config, report *syncReport) (time.Time, erro
 		if restoreErr != nil {
 			return next, restoreErr
 		}
-		if stamp == 0 {
+		if stamp == 0 && !hasDailyExport(c) {
 			return next, errors.New("no download cached yet")
 		}
 		return next, nil
@@ -80,4 +80,14 @@ func refresh(ctx context.Context, c config, report *syncReport) (time.Time, erro
 		err = errors.Join(err, e)
 	}
 	return time.Unix(next.Unix()+1, 0), err
+}
+
+func hasDailyExport(c config) bool {
+	_, backup := syncFiles(c)
+	data, err := readLocal(backup)
+	if err != nil {
+		return false
+	}
+	market, _, _, err := projection(data)
+	return err == nil && market == expectedMarket(c)
 }

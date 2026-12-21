@@ -130,7 +130,7 @@ function E.RememberPost(row)
     local p=k and posts[k]
     if p and p.id~=row.id then posts[k]=nil;p=nil;E.LedgerChanged() end
     if k and not p then
-        p={id=row.id,at=time(),quantity=row.quantity,ask=row.buyout or row.bid}
+        p={id=row.id,at=time(),ask=row.buyout or row.bid}
         posts[k]=p
         E.LedgerChanged()
     end
@@ -142,30 +142,79 @@ function E.RememberPost(row)
         p.name=row.name or p.name
         if not row.kind then
             p.observed=true
+            p.active=row.quantity
+            p.expires=row.expires or p.expires
             if row.quantity~=p.quantity then p.partial=true end
         end
         row.variant=row.variant or p.variant
     end
     E.IndexName(row.id,row.name,row.variant)
 end
+function E.Posts() return posts end
 function E.Post(id) return posts[id] end
 function E.Variant(key) return Variant(key) end
 
--- A buyer letter must be observed before collection and the corresponding
--- increase must appear in clean bag stock. An unexplained change breaks
--- the chain. Post allocations stay with the auction even after reload.
+-- Retain the original denominator and offset through every split. A
+-- returned fragment can be sold again without rounding its basis twice.
+local function Slice(lot,offset,count)
+    return {n=lot.n,used=lot.used+offset,count=count,amount=lot.amount,
+        materials=lot.materials,recipe=lot.recipe,at=lot.at}
+end
 local function Take(q,n)
     local lots={}
     while n>0 do
         local lot=q[1]
-        local part=math.min(n,lot.n-lot.used)
-        lots[#lots+1]={n=lot.n,amount=lot.amount,used=lot.used,count=part}
+        local part=math.min(n,lot.count or lot.n-lot.used)
+        lots[#lots+1]=Slice(lot,0,part)
+        lot.count=(lot.count or lot.n-lot.used)-part
         lot.used=lot.used+part
         q.count=q.count-part
         n=n-part
-        if lot.used==lot.n then table.remove(q,1) end
+        if lot.count==0 then table.remove(q,1) end
     end
     return lots
+end
+
+local function Portion(amount,n,start,count)
+    local per,rem=math.floor(amount/n),amount%n
+    return per*count+math.floor(rem*(start+count)/n)-math.floor(rem*start/n)
+end
+local function Cost(p,offset,n,field)
+    if not p or not p.lots or not n or not offset or offset+n>p.quantity then return end
+    local total=0
+    for _,lot in ipairs(p.lots) do
+        if offset>=lot.count then offset=offset-lot.count
+        else
+            local amount=lot[field or "amount"]
+            if not amount then return end
+            local take=math.min(n,lot.count-offset)
+            total=total+Portion(amount,lot.n,lot.used+offset,take)
+            n,offset=n-take,0
+            if n==0 then return total end
+        end
+    end
+end
+
+function E.Acquire(id,lot,suffix)
+    local c=collection[id]
+    if not c or time()-c.at>10 then c={count=0};collection[id]=c end
+    suffix=suffix or 0
+    if c.suffix and c.suffix~=suffix then c.mixed=true end
+    c.suffix=suffix
+    c.at,c.count=time(),c.count+(lot.count or lot.n)
+    c[#c+1]=lot
+end
+function E.IngredientCost(id,n,old)
+    local q=stock[id]
+    if not q or q.count~=old or q.suffix~=0 then return end
+    local offset,total=0,0
+    for _,lot in ipairs(q) do
+        if not lot.amount then return end
+        local take=math.min(n-offset,lot.count or lot.n-lot.used)
+        total=total+Portion(lot.amount,lot.n,lot.used,take)
+        offset=offset+take
+        if offset==n then return total end
+    end
 end
 function E.BagEvidence(id,old,total,initial)
     local q=stock[id]
@@ -177,24 +226,31 @@ function E.BagEvidence(id,old,total,initial)
     local c=collection[id]
     collection[id]=nil
     local p=pendingPost[id]
-    if total>old and c and not c.mixed and time()-c.at<=10 and total-old==c.count
-        and (old==0 or q and q.suffix==c.suffix) then
-        q=q or {count=0}
-        for _,lot in ipairs(c) do q[#q+1]=lot end
-        q.count,q.at,q.suffix=total,time(),c.suffix
+    if total>old then
+        if c and (c.mixed or time()-c.at>10 or total-old~=c.count) then c=nil end
+        if not q and not c then return end
+        if not q then
+            q={count=old,suffix=c.suffix}
+            if old>0 then q[1]={n=old,used=0} end
+        end
+        if c and q.suffix==c.suffix then
+            for _,lot in ipairs(c) do q[#q+1]=lot end
+        else q[#q+1]={n=total-old,used=0} end
+        q.count,q.at=total,time()
         stock[id]=q
-    elseif total<old and p and time()-p.at<=15 and p.quantity==old-total and q and (q.suffix or 0)==p.suffix and not p.lots then
-        p.lots=Take(q,p.quantity)
+    elseif total<old and q then
+        local lots=Take(q,old-total)
+        if p and time()-p.at<=15 and p.quantity==old-total and q.suffix==p.suffix and not p.lots then
+            p.lots=lots
+            pendingPost[id]=nil
+            E.LedgerChanged()
+        end
         if total==0 then stock[id]=nil end
-        pendingPost[id]=nil
-        E.LedgerChanged()
-    else
-        stock[id]=nil
     end
 end
-function E.ValidateStock(bags,incomplete)
+function E.ValidateStock(bags)
     for id,q in pairs(stock) do
-        if incomplete or bags[id]~=q.count then stock[id]=nil end
+        if bags[id]~=q.count then stock[id]=nil end
     end
 end
 function E.BreakStock()
@@ -206,7 +262,12 @@ local submitted
 function E.PostCreated(id)
     local p=submitted
     submitted=nil
-    if not p or time()-p.at>15 or posts[id] then return end
+    if not p or time()-p.at>15 then return end
+    local prior=posts[id]
+    if prior then
+        if prior.id~=p.id or prior.lots or prior.at<p.at-2 then return end
+        p.observed,p.active,p.sold=prior.observed,prior.active,prior.sold
+    end
     posts[id]=p
     E.LedgerChanged()
     E.IndexName(p.id,p.name,p.variant)
@@ -216,22 +277,45 @@ function E.PostFailed()
     submitted=nil
 end
 function E.ObserveOrders()
-    hooksecurefunc("TakeInboxItem",function(index)
+    local function Collect(index,slot)
         if not E.Enabled("wealth") or not E.Number(index) or InCombatLockdown() then return end
         local b=E.inboxSlots and E.inboxSlots[index]
-        if not b or not b.id or not b.amount or not b.quantity or b.quantity~=b.attached or b.taken then return end
-        local _,item,_,quantity=GetInboxItem(index,1)
-        if hasanysecretvalues(item,quantity) or item~=b.id or quantity~=b.quantity then return end
-        local kind,_,_,bid=GetInboxInvoiceInfo(index)
-        if hasanysecretvalues(kind,bid) or kind~="buyer" or bid~=b.amount then return end
+        if not b or not b.id or not b.quantity or b.taken then return end
+        if issecretvalue(slot) or slot and not E.Number(slot) then return end
+        local item,quantity=b.id,0
+        for i=slot or 1,slot or ATTACHMENTS_MAX_RECEIVE do
+            local _,id,_,n=GetInboxItem(index,i)
+            if hasanysecretvalues(id,n) then return end
+            if id then
+                if id~=item or not E.Number(n) then return end
+                quantity=quantity+n
+            end
+        end
+        if quantity==0 then return end
+        if b.attachment then
+            local p=posts[b.auctionID]
+            if not p or not p.lots or p.restored or p.returned~=quantity or p.id~=item then return end
+            -- Returns are the tail of the posting, even if the sale
+            -- invoice comes later. Do not allocate an overlapping slice.
+            local skip=p.quantity-quantity
+            if skip<(p.sold or 0) then return end
+            for _,lot in ipairs(p.lots) do
+                if skip<lot.count then
+                    E.Acquire(item,Slice(lot,skip,lot.count-skip),p.suffix)
+                    skip=0
+                else skip=skip-lot.count end
+            end
+            p.restored=true
+        else
+            if not b.amount or not b.attached or quantity>b.attached or b.attached>b.quantity then return end
+            local kind,_,_,bid=GetInboxInvoiceInfo(index)
+            if hasanysecretvalues(kind,bid) or kind~="buyer" or bid~=b.amount then return end
+            E.Acquire(item,{n=b.quantity,count=quantity,used=b.quantity-b.attached,amount=b.amount},b.suffix)
+        end
         b.taken=true
-        local c=collection[b.id]
-        if not c or time()-c.at>10 then c={count=0};collection[b.id]=c end
-        if c.suffix and c.suffix~=b.suffix then c.mixed=true end
-        c.suffix=b.suffix
-        c.at,c.count=time(),c.count+b.quantity
-        c[#c+1]={n=b.quantity,used=0,amount=b.amount}
-    end)
+    end
+    hooksecurefunc("TakeInboxItem",Collect)
+    hooksecurefunc("AutoLootMailItem",function(index) Collect(index) end)
     -- Observe Blizzard's post calls. Only the creation event binds the
     -- submitted item and native deposit calculation to an auction ID.
     local function Observe(loc,duration,n,bid,buyout)
@@ -254,29 +338,15 @@ function E.ObserveOrders()
     end
 end
 
-local function Cost(p,offset,n)
-    if not p or not p.lots or not n or not offset or offset+n>p.quantity then return end
-    local total=0
-    for _,lot in ipairs(p.lots) do
-        if offset>=lot.count then offset=offset-lot.count
-        else
-            local start=lot.used+offset
-            local take=math.min(n,lot.count-offset)
-            local per,rem=math.floor(lot.amount/lot.n),lot.amount%lot.n
-            total=total+per*take+math.floor(rem*(start+take)/lot.n)-math.floor(rem*start/lot.n)
-            n,offset=n-take,0
-            if n==0 then return total end
-        end
-    end
-end
 -- A seller letter has no auction ID. Only estimate a link when one
 -- observed posting fits the identity, price, quantity and time window.
 -- A competing post, even one without a known cost, makes it ambiguous.
 local function Candidate(a,offers)
-    if not a.id or not a.quantity or not a.gross or not a.sent then return end
+    if not a.id or not a.quantity or not a.gross or not a.invoiced then return end
+    local stamp=a.sent or a.at
     local match
     for _,p in ipairs(offers[a.id] or {}) do
-        if p.at<=a.sent+10 and p.at>=a.sent-26*3600 and (not p.quantity or p.quantity>=a.quantity)
+        if p.at<=stamp+10 and p.at>=stamp-26*3600 and (not p.quantity or p.quantity>=a.quantity)
             and (not p.ask or p.ask*a.quantity==a.gross or p.ask==a.gross) then
             if match then return end
             match=p
@@ -289,18 +359,25 @@ local function MoneyRow(a,used,offers,returned)
     local p=posts[a.auctionID]
     if a.kind=="Sold" and not a.auctionID then
         p=Candidate(a,offers)
-        if p and returned[p] then p=nil end
+        if p and returned[p] and not p.returned then p=nil end
         r.inferred=p~=nil
     end
     if p and (p.id~=a.id or a.variant and p.variant and a.variant~=p.variant) then p=nil end
     if a.kind=="Sold" then
         local offset=p and (used[p] or 0)
-        if p then used[p]=a.quantity and offset+a.quantity or math.huge end
+        if p and not a.notice then used[p]=a.quantity and offset+a.quantity or math.huge end
         r.net=a.netSale
         r.status=a.collected and "Collected" or a.paid and "Settled" or a.invoiced and "Pending" or "Await invoice"
-        if not a.resolved or r.inferred then
+        if (not a.resolved or r.inferred) and p and p.lots and a.quantity
+            and offset+a.quantity<=p.quantity-(p.returned or 0) then
             r.cost=Cost(p,offset,a.quantity)
+            r.materials=Cost(p,offset,a.quantity,"materials")
             r.estimate=r.cost~=nil
+            if r.materials and r.net then r.craftMargin=r.net-r.materials end
+            if not a.paid and r.cost then
+                local net=r.net or p.ask and E.SaleNet(p.ask*a.quantity)
+                if net then r.margin=net-r.cost end
+            end
         end
         if not a.paid then r.reason="Waiting for a payable seller invoice."
         elseif not r.net then r.reason="Missing gross and cut, or payout and returned deposit."
@@ -308,15 +385,15 @@ local function MoneyRow(a,used,offers,returned)
             r.reason=not a.id and "No unique item ID. Purchase origin unknown."
                 or not a.quantity and "Sale quantity unknown."
                 or not p and "No verified posting linked to this sale."
-                or "No continuous purchase, bag and posting evidence. Stock may be mixed."
+                or "Missing purchase or ingredient cost for this stock."
         else r.profit=r.net-r.cost end
     elseif a.kind=="Bought" then
         r.cost=a.amount
         r.status=a.collected and "Collected" or a.invoiced and "Invoiced" or "Purchased"
         if not r.cost then r.reason="Waiting for the buyer invoice total." end
     else
-        r.status=a.kind
-        r.lost=a.lost
+        r.status=a.attachment and "Returned" or "Unverified"
+        r.lost=a.attachment and a.lost or nil
         if not r.lost then r.reason="No confirmed full-lot deposit available." end
     end
     return r

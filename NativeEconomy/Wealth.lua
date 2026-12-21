@@ -37,6 +37,7 @@ end
 -- Merge all changed bags before invalidating prices. Moving stacks between
 -- bags or sorting the backpack does not change the character's holdings.
 local initialBags=true
+local deferred={}
 local function ScanBags()
     local changed
     for id in pairs(dirtyBags) do
@@ -60,17 +61,31 @@ local function ScanBags()
         valuation.bagIncomplete=incomplete
         changed=true
     end
+    -- Keep FIFO evidence at the last complete snapshot while an unreadable
+    -- bag is excluded from wealth. Reconcile only the combined change.
+    if incomplete then
+        for item,n in pairs(delta) do deferred[item]=(deferred[item] or 0)+n end
+    elseif next(deferred) then
+        for item,n in pairs(deferred) do
+            delta[item]=(delta[item] or 0)+n
+            local old=(bags[item] or 0)-n
+            bags[item]=old>0 and old or nil
+        end
+        wipe(deferred)
+        valuation.bag=nil
+    end
+    if not initialBags and not incomplete then E.ProductionBatch(delta,bags) end
     for item,n in pairs(delta) do
         if n~=0 then
             local total=(bags[item] or 0)+n
             E.IndexName(item)
-            E.BagEvidence(item,bags[item] or 0,total,initialBags)
+            if not incomplete then E.BagEvidence(item,bags[item] or 0,total,initialBags) end
             bags[item]=total>0 and total or nil
             valuation.bag=nil
             changed=true
         end
     end
-    if initialBags or incomplete then E.ValidateStock(bags,incomplete);initialBags=false end
+    if initialBags and not incomplete then E.ValidateStock(bags);initialBags=false end
     wipe(delta)
     return changed
 end
@@ -190,10 +205,6 @@ local function ScanAuctions()
             list[#list+1]=row
             local id=row.auctionID
             if posted and id then posted[id]=nil end
-            if not row.kind and id and db.returning and db.returning[id] then
-                db.returning[id]=nil
-                if not next(db.returning) then db.returning=nil end
-            end
         else
             bad=bad+1
             reason=reason or ("row "..i.." "..err)
@@ -219,6 +230,7 @@ local function ScanAuctions()
         end
     end
     if not same then E.AcceptSales(sold,now,db.mail) end
+    if bad==0 then E.ReconcileOwned(db,ah) end
     db.auctions,db.ahIncomplete=ah,reason
 end
 
@@ -228,6 +240,9 @@ local function AuctionProblem()
     if not ah then return "Open Blizzard’s Auctions tab" end
     if ah.uncertain then return ah.uncertain end
     if ah.held then return "Possible invoice or return overlap" end
+    for _,r in pairs(db.returning or {}) do
+        if not r.superseded then return "Return pending · check mailbox" end
+    end
     for _,a in ipairs(E.sales) do
         if not a.amount or not a.quantity then return "Incomplete sale details for item "..a.id end
     end
@@ -336,8 +351,9 @@ local function AuctionTotals(t,now)
             -- Temporary invoices can describe incoming rows without IDs.
             -- Credit only the non-overlapping balance when identity is unclear.
             t.pending=mail.pending
-            if mail.delayed and mail.delayed>matched and t.incoming>0 then
-                t.incoming=math.max(0,t.incoming-(mail.delayed-matched))
+            local overlap=math.max(0,(mail.delayed or 0)-matched)+(mail.possibleOverlap or 0)
+            if overlap>0 and t.incoming>0 then
+                t.incoming=math.max(0,t.incoming-overlap)
                 t.unverifiedSale=true
             end
             if mail.expires then t.expires=math.min(t.expires,mail.expires) end
@@ -364,14 +380,8 @@ local function AuctionTotals(t,now)
                 t.purchased=t.purchased+n
             end
         end
-        if db.returning then
-            for _,a in pairs(db.returning) do
-                if a.uncertain or now>=a.at+3600 then t.uncertainReturn=true
-                else
-                    t.expires=math.min(t.expires,a.at+3600)
-                    returns[a.id]=(returns[a.id] or 0)+a.quantity
-                end
-            end
+        for _,r in pairs(db.returning or {}) do
+            if not r.superseded then t.uncertainReturn=true;break end
         end
     end
     t.pending=t.pending+t.incoming
@@ -490,9 +500,18 @@ local function Save(t,now)
         local first=1
         while history[first] and history[first].at<now-90*86400 do first=first+1 end
         if first>1 then
-            local n=#history
-            for i=first,n do history[i-first+1]=history[i] end
-            for i=n-first+2,n do history[i]=nil end
+            local gold,net
+            for i=first-1,1,-1 do
+                local p=history[i]
+                if not gold and p.gold then gold=i end
+                if not net and p.net and p.market==market then net=i end
+                if gold and net then break end
+            end
+            local kept=0
+            for i=1,#history do
+                if i>=first or i==gold or i==net then kept=kept+1;history[kept]=history[i] end
+            end
+            for i=#history,kept+1,-1 do history[i]=nil end
         end
     end
     return true
@@ -593,13 +612,7 @@ local function AuctionDetails(t)
     end
     GameTooltip:AddDoubleLine("Mailbox checked",E.CacheTime(db.mail))
     if db.returning and not db.mailIncomplete then
-        local cancelled,expired=0,0
-        for _,a in pairs(db.returning) do
-            if not a.uncertain and time()<a.at+3600 then
-                if a.kind=="expired" then expired=expired+a.quantity else cancelled=cancelled+a.quantity end
-            end
-        end
-        if cancelled+expired>0 then GameTooltip:AddDoubleLine("Cancelled / expired in transit",cancelled.." / "..expired) end
+        if t.uncertainReturn then GameTooltip:AddLine("Return pending · quantity unconfirmed") end
     end
     if db.ahIncomplete or (db.auctions and (db.auctions.held or db.auctions.uncertain)) then
         GameTooltip:AddLine("Check owned auctions for uncertain listings",1,0.7,0.3)
@@ -758,7 +771,7 @@ function ns.dashboard(parent)
         f.scanHint=E.Text(f,"GameFontDisableSmall",20,0,820)
         f.scanHint:ClearAllPoints();f.scanHint:SetPoint("BOTTOMLEFT",20,23)
         f.scan=E.Button(f,"Scan AH",-20,46,160,E.StartScan,"BOTTOMRIGHT")
-        local load=E.Button(f,"Import online history",-20,20,160,E.LoadDownloadedPrices,"BOTTOMRIGHT")
+        local load=E.Button(f,"Reload companion data",-20,20,160,E.LoadDownloadedPrices,"BOTTOMRIGHT")
         f.import=load
         function ns.styleDashboard(modern) f.plot:Style(modern) end
         function ns.layoutDashboard()
@@ -777,8 +790,8 @@ function ns.dashboard(parent)
             if scanTimer then scanTimer:Cancel();scanTimer=nil end
         end)
         load:SetScript("OnEnter",function(self)
-            GameTooltip:SetOwner(self,"ANCHOR_TOP");GameTooltip:SetText("Import online history")
-            GameTooltip:AddLine("Reloads the UI to import the companion's download.",1,1,1,true);GameTooltip:Show()
+            GameTooltip:SetOwner(self,"ANCHOR_TOP");GameTooltip:SetText("Reload companion data")
+            GameTooltip:AddLine("Reloads the UI to read Data.lua. Run the companion first. This button does not download prices.",1,1,1,true);GameTooltip:Show()
         end)
         load:SetScript("OnLeave",function() GameTooltip:Hide() end)
     end

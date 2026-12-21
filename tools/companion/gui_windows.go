@@ -173,7 +173,7 @@ func update() {
 		setText(app.snapshot, stamp.Format(time.DateTime)+"   ·   Expires "+stamp.Add(syncInterval).Format("15:04:05"))
 	}
 	if !r.last.IsZero() {
-		setText(app.last, fmt.Sprintf("%s   ·   %d items", r.last.Format(time.DateTime), r.count))
+		setText(app.last, fmt.Sprintf("%s   ·   %d history rows", r.last.Format(time.DateTime), r.count))
 	}
 	switch {
 	case r.err != nil:
@@ -181,6 +181,9 @@ func update() {
 		if app.hidden {
 			tray(1, r.err.Error())
 		}
+	case r.snapshot == 0:
+		setText(app.snapshot, "Daily history only")
+		setText(app.status, "Daily history ready. Use /reload in WoW.")
 	case time.Since(time.Unix(r.snapshot, 0)) >= syncInterval:
 		setText(app.status, "The latest snapshot has expired. Only price history is available from this download.")
 	case r.last.IsZero():

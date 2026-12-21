@@ -103,6 +103,25 @@ function E.ScheduleDepth(at) Schedule(at,time()) end
 function E.LocalScans() return scans end
 function E.OnlineItems() return online and online.daily end
 local charts,chartCount={},0
+-- One predecessor per item and resolution, independent of gaps in scans.
+function E.KeepEdge(db,hourly,id,at,price,source,daily)
+    local key=hourly and "hourEdge" or "dayEdge"
+    local edges=db[key] or {}
+    db[key]=edges
+    if not edges[id] or at>=edges[id].at then
+        edges[id]={at=at,price=price,source=source,daily=daily}
+    end
+end
+local function PruneSearch(db,axis,first,span)
+    for bucket,items in pairs(axis or {}) do
+        if bucket<first then
+            for id,v in pairs(items) do
+                E.KeepEdge(db,span==900,id,bucket*span+v%span,math.floor(v/span),"AH search")
+            end
+            axis[bucket]=nil
+        end
+    end
+end
 function E.ResolvePrices(market)
     if expiryTimer then expiryTimer:Cancel();expiryTimer,deadline=nil,nil end
     local root=NativeEconomyCharacterDB
@@ -114,10 +133,8 @@ function E.ResolvePrices(market)
         for id,p in pairs(scans.prior or {}) do
             if p.at<now-86400 then scans.prior[id]=nil end
         end
-        for d in pairs(scans.daily or {}) do if d<first then scans.daily[d]=nil end end
-        for bucket in pairs(scans.detail or {}) do
-            if bucket<math.floor((now-86400)/900) then scans.detail[bucket]=nil end
-        end
+        PruneSearch(scans,scans.daily,first,86400)
+        PruneSearch(scans,scans.detail,math.floor((now-86400)/900),900)
     end
     E.LoadDepth(scans,now)
     if scans and scans.depthAt then Schedule(scans.depthAt,now) end
@@ -129,14 +146,22 @@ function E.ResolvePrices(market)
     elseif data.version~=1 then importStatus="Unsupported or empty companion export"
     elseif not market or data.market~=market then
         importStatus="Market mismatch: "..tostring(data.market).." / "..tostring(market)
-    elseif not E.Table(data.daily) or not E.Table(data.hourly) or not E.Number(data.updated) then
-        importStatus="Missing history tables or observation timestamp"
-    elseif not Axis(data.days,90,now,true) then importStatus="Rejected daily timestamp axis"
-    elseif Axis(data.hours,25,now)~=data.updated then importStatus="Rejected hourly timestamp axis"
     else
-        online=data
-        importStatus=("Accepted: %d daily timestamps (%s – %s), %d intraday timestamps"):format(
-            #data.days,date("!%d %b",data.days[1]),date("!%d %b",data.days[#data.days]),#data.hours)
+        online={}
+        local function Accept(axis,field,limit,daily)
+            if not Axis(data[axis],limit,now,daily) then return "invalid timestamps" end
+            if not E.Table(data[field]) then return "missing prices" end
+            online[axis],online[field]=data[axis],data[field]
+            return #data[axis].." timestamps"
+        end
+        local daily=Accept("days","daily",90,true)
+        local hourly=Accept("hours","hourly",25,false)
+        local current="missing or invalid"
+        if E.Number(data.updated) and data.updated>0 and data.updated<=now and E.Table(data.current) and next(data.current) then
+            online.current,online.updated=data.current,data.updated
+            current=Fresh(data.updated,now) and "fresh" or "expired"
+        end
+        importStatus=market.." · Daily "..daily.." · Intraday "..hourly.." · Quote "..current
     end
     local latest=scans and scans.hours[#scans.hours]
     if latest and not Fresh(latest.at,now) then latest=nil end
@@ -181,7 +206,7 @@ local function Lookup(id)
     local q=id and searches and searches[id]
     if q and (not updated or q.at>=updated) then return q.price,q.at,"AH search" end
     local p=prices and prices[id]
-    if type(p)~="number" or p<=0 or p>=math.huge then p=nil end
+    if not E.Number(p) or p==0 or p%1~=0 then p=nil end
     return p,updated,source
 end
 
@@ -251,7 +276,7 @@ function E.SearchPrice(id,price,at)
         local bucket=math.floor(at/span)
         if not axis[bucket] then
             local first=low and bucket-89 or bucket-96
-            for index in pairs(axis) do if index<first then axis[index]=nil end end
+            PruneSearch(scans,axis,first,span)
         end
         local values=axis[bucket] or {}
         axis[bucket]=values
@@ -296,8 +321,28 @@ function E.History(id,hourly,days,uncached)
         return cached.points,start,finish
     end
     local points,byTime={},{}
-    local function Add(at,price,source,daily)
-        if not at or at<start or at>now or not price or price<=0 or price>=math.huge then return end
+    local coverage={localData={},provider={},history={}}
+    points.coverage=coverage
+    local function Add(at,price,source,daily,history)
+        if not at or at>now or not E.Number(price) or price<=0 then return end
+        if at<start then
+            if not points.edge or at>=points.edge.at then
+                points.edge={at=at,price=price,source=source,daily=daily}
+            end
+            return
+        end
+        local stats=source=="Umbral Market" and coverage.provider or coverage.localData
+        if not stats[at] then
+            stats[at]=true
+            stats.n=(stats.n or 0)+1
+            stats.first=math.min(stats.first or at,at)
+            stats.last=math.max(stats.last or at,at)
+        end
+        if history then
+            local h=coverage.history
+            h.n=(h.n or 0)+1
+            h.first,h.last=h.first or at,at
+        end
         local point=byTime[at]
         if not point then
             point={at=at}
@@ -306,28 +351,31 @@ function E.History(id,hourly,days,uncached)
         end
         point.price,point.source,point.daily=price,source,daily
     end
-    local encoded=online and (hourly and online.hourly or online.daily)[id]
-    if type(encoded)=="string" and not encoded:find(",,",1,true) and encoded:sub(1,1)~="," then
-        local read=encoded:gmatch("[^,]+")
-        for _,at in ipairs(hourly and online.hours or online.days) do
-            local raw=read()
-            Add(at,tonumber(raw),"Umbral Market",not hourly)
-        end
+    local rows=online and online[hourly and "hourly" or "daily"]
+    local encoded=rows and rows[id]
+    if type(encoded)=="string" then
+        local stamps=online[hourly and "hours" or "days"]
+        local _,commas=encoded:gsub(",","")
+        if commas==#stamps-1 and not encoded:find("[^0-9,]") then
+            local read=(encoded..","):gmatch("(%d*),")
+            for _,at in ipairs(stamps) do Add(at,tonumber(read()),"Umbral Market",not hourly,true) end
+        else coverage.invalid=true end
     end
     if scans then
         local block,needle=math.floor(id/64),","..(id%64)..":"
         for _,sample in ipairs(hourly and scans.hours or scans.days) do
-            if sample.at>=start then
-                local price,offset=ArchivePrice(sample,id,block,needle)
-                Add(sample.at+(offset or 0),price,"AH scan",not hourly and not offset)
-            end
+            local price,offset=ArchivePrice(sample,id,block,needle)
+            Add(sample.at+(offset or 0),price,"AH scan",not hourly and not offset)
         end
+        local edges=scans[hourly and "hourEdge" or "dayEdge"]
+        local edge=edges and edges[id]
+        if edge then Add(edge.at,edge.price,edge.source,edge.daily) end
         local prior=hourly and scans.prior and scans.prior[id]
         if prior then Add(prior.at,prior.price,"AH search") end
         local span=hourly and 900 or 86400
-        local axis=hourly and scans.detail or scans.daily
+        local axis=scans[hourly and "detail" or "daily"]
         if axis then
-            for bucket=math.floor(start/span),math.floor(now/span) do
+            for bucket in pairs(axis) do
                 local v=axis[bucket] and axis[bucket][id]
                 if v then Add(bucket*span+v%span,math.floor(v/span),"AH search") end
             end
@@ -344,8 +392,12 @@ function E.History(id,hourly,days,uncached)
             if scan and scan.prices[id] and (not last or scan.at>last) then Add(scan.at,scan.prices[id],"AH scan") end
         end
     end
+    -- Only a fresh current quote augments the historical series.
+    if online and online.current and Fresh(online.updated,now) then
+        Add(online.updated,online.current[id],"Umbral Market")
+    end
     local value,stamp,origin=Lookup(id)
-    if value then Add(stamp,value,origin) end
+    if value and origin~="Umbral Market" then Add(stamp,value,origin) end
     table.sort(points,function(a,b) return a.at<b.at end)
     if not uncached then
         if chartCount>=16 then charts,chartCount={},0 end
@@ -353,4 +405,18 @@ function E.History(id,hourly,days,uncached)
         charts[key]={day=day,start=start,first=points[1] and points[1].at or finish,points=points}
     end
     return points,start,finish
+end
+
+
+function E.HistoryStatus(id)
+    local function Describe(stats)
+        if not stats.n then return "0" end
+        return ("%d (%s–%s)"):format(stats.n,date("!%d %b",stats.first),date("!%d %b",stats.last))
+    end
+    for _,days in ipairs({90,1}) do
+        local points=E.History(id,days==1,days)
+        local c=points.coverage
+        print(("NativeEconomy | #%d %s · Local %s · Umbral history %s%s · %d chart times UTC"):format(
+            id,E.PeriodLabel(days),Describe(c.localData),Describe(c.history),c.invalid and " (invalid row)" or "",#points))
+    end
 end

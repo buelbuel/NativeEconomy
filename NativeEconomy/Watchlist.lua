@@ -50,7 +50,7 @@ end
 
 local function HoverRow(row)
     local item = row:GetElementData()
-    if not item then return end
+    if not item or item.tab~=tab or item.columns~=layouts[tab] then return end
     GameTooltip:SetOwner(row,"ANCHOR_RIGHT")
     if item.id then GameTooltip:SetItemByID(item.id) else GameTooltip:SetText(item.name) end
     if item.availableAt then
@@ -73,8 +73,8 @@ end
 local function Listing(row,id)
     local item=row:GetElementData()
     if not item or item.id~=id then return end
-    if tab==2 then return E.StockListing(id) end
-    if tab==3 and not item.sold then return item.quantity end
+    if item.tab==2 then return E.StockListing(id) end
+    if item.tab==3 and not item.sold then return item.quantity end
 end
 
 local function SetupRow(row, item)
@@ -117,8 +117,8 @@ local function SetupRow(row, item)
         item.name,item.icon = E.ItemInfo(item.id)
         item.uncached = nil
     end
-    if item.uncached and not pending[item.id] and not InCombatLockdown() then
-        pending[item.id] = true
+    if rowTab==tab and columns==layouts[rowTab] and item.uncached and not pending[item.id] and not InCombatLockdown() then
+        pending[item.id] = columns
         window:RegisterEvent("ITEM_DATA_LOAD_RESULT")
         C_Item.RequestLoadItemDataByID(item.id)
     end
@@ -140,9 +140,9 @@ local function SetupRow(row, item)
         elseif key=="kind" or key=="status" then
             value = value or "—"
         elseif key=="profit" then
-            value=value and ((item.estimate and "~" or "")..E.Signed(value,true)) or "Unknown"
+            value=value and ((item.estimate and "~" or "")..E.Signed(value,true)) or "—"
         elseif key=="value" or key=="amount" or key=="net" or key=="cost" or key=="ask" or key=="nextAsk" or key=="gain" then
-            value = rowTab==4 and not value and "Unknown" or E.Money(value,true)
+            value = E.Money(value,true)
         elseif key=="at" then
             value = date("%d.%m %H:%M",value)
         elseif key=="price" then
@@ -424,9 +424,10 @@ local function Populate()
     end
     if earliest then
         local function Tick()
+            if tab~=3 or not window:IsVisible() then return end
             local left = earliest-time()
             if left<=0 then timer=nil; Populate(); return end
-            window.scroll:ForEachFrame(function(row,item) row.cells[4]:SetText(TimeLeft(item.expires)) end)
+            window.scroll:ForEachFrame(function(row,item) if item.tab==3 then row.cells[4]:SetText(TimeLeft(item.expires)) end end)
             timer=C_Timer.NewTimer(math.min(60,left),Tick)
         end
         timer=C_Timer.NewTimer(math.min(60,math.max(1,earliest-now)),Tick)
@@ -482,7 +483,7 @@ local function Search()
     local token=results
     local yielded=false
     local function Batch()
-        if searching~=token then return end
+        if searching~=token or tab~=5 or not window:IsVisible() then return end
         local stop=debugprofilestop()+1
         local steps=0
         while index<=#sources and #results<100 do
@@ -655,6 +656,7 @@ local function CreateWindow()
         h.arrow:SetAtlas("auctionhouse-ui-sortarrow",true)
         h.arrow:SetPoint("RIGHT",-5,0)
         h:SetScript("OnClick",function()
+            if not layouts[tab] or not layouts[tab][i] then return end
             local key = layouts[tab][i][2]
             descending[tab] = key==sortKey[tab] and not descending[tab]
             sortKey[tab] = key
@@ -696,28 +698,34 @@ local function CreateWindow()
         NativeEconomyCharacterDB.watchPeriod = days
     end)
     f.accounts=E.AccountControls(f,function(index)
-        f.scroll:SetDataProvider(CreateDataProvider())
-        layouts[4],sortKey[4]=E.AccountMode(index)
-        descending[4]=true
+        if tab~=4 then return end
+        local columns,key=E.AccountMode(index)
+        if layouts[4]~=columns then
+            f.scroll:SetDataProvider(CreateDataProvider())
+            layouts[4],sortKey[4]=columns,key
+        end
+        if index then descending[4]=true end
         f.accounts:Activate(true)
         Populate()
     end)
     f.market=E.TradeControls(f,Populate,function() return selected end)
-    local loaded
     f:SetScript("OnEvent",function(_,_,id,success)
-        if not E.Number(id) or not pending[id] then return end
+        if not E.Number(id) or pending[id]~=layouts[tab] or not pending[id] then return end
         pending[id]=nil
-        loaded = loaded or (not issecretvalue(success) and success)
-        if next(pending) then return end
-        f:UnregisterEvent("ITEM_DATA_LOAD_RESULT")
-        if loaded then
-            loaded = nil
+        if not next(pending) then f:UnregisterEvent("ITEM_DATA_LOAD_RESULT") end
+        if not issecretvalue(success) and success and f:IsVisible() then
             local batch=ns.queueViews()
-            if tab==6 then
-                window.scroll:ForEachFrame(function(_,item)
-                    if item.uncached and C_Item.IsItemDataCachedByID(item.id) then batch.items[item.id]=true end
+            if tab==6 then batch.items[id]=true
+            elseif sortKey[tab]=="name" or queries[tab] and queries[tab]~="" then
+                batch.loadedLayout=layouts[tab]
+            else
+                f.scroll:ForEachFrame(function(row,item)
+                    if item.id==id and item.columns==layouts[tab] then
+                        SetupRow(row,item)
+                        if selected==item then SelectItem(item,true) end
+                    end
                 end)
-            else batch.loadedTab=tab end
+            end
         end
     end)
     f:HookScript("OnHide",function()
@@ -857,7 +865,7 @@ function ns.refreshWindow(batch)
         UpdateMarket(batch.items)
         if batch.favorites or batch.owned then window.market:Favorite(selected) end
     end
-    if batch.loadedTab==tab or tab==1 and batch.favorites or tab==2 and batch.inventory or tab==3 and batch.auctions
+    if batch.loadedLayout==layouts[tab] or tab==1 and batch.favorites or tab==2 and batch.inventory or tab==3 and batch.auctions
         or tab==4 and batch.transactions then
         Populate()
         return

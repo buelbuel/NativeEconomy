@@ -30,12 +30,34 @@ end
 
 function E.TransactionTip(tip,a)
     local r=E.Finances()[a]
+    if not r then return end
     tip:AddLine(Identity(a))
+    tip:AddLine("Transaction #"..a.uid..(a.auctionID and " · Auction #"..a.auctionID or ""))
+    local post=E.Post(a.auctionID)
+    if post and a.kind~="Bought" then
+        local sold,active,returned=post.sold or 0,post.active or 0,post.returned or 0
+        if post.quantity then tip:AddDoubleLine("Posted",tostring(post.quantity)) end
+        tip:AddDoubleLine("Sold / active / returned",sold.." / "..active.." / "..returned)
+        local missing=post.quantity and post.quantity-sold-active-returned
+        if post.pending then tip:AddLine("Return pending · awaiting attachment") end
+        if missing and missing~=0 then tip:AddLine(missing>0 and (missing.." units unconfirmed") or "Conflicting quantities") end
+        if post.lots then
+            for _,lot in ipairs(post.lots) do
+                if lot.recipe then tip:AddLine("Recipe #"..lot.recipe.." · "..Date(lot.at));break end
+            end
+        end
+    end
     tip:AddLine(a.kind.." · "..r.status.." · "..Date(a.at))
     if a.kind=="Sold" then
-        tip:AddDoubleLine("Net excluding returned deposit",Money(r.net))
+        if a.gross then tip:AddDoubleLine("Gross",Money(a.gross)) end
+        if a.commission then tip:AddDoubleLine("Commission",Money(a.commission)) end
+        if a.deposit then tip:AddDoubleLine("Returned deposit",Money(a.deposit)) end
+        if a.amount then tip:AddDoubleLine("Payout incl. deposit",Money(a.amount)) end
+        if a.paid then tip:AddDoubleLine("Settled",Date(r.at)) end
+        if r.net then tip:AddDoubleLine(a.paid and "Net proceeds" or "Expected net",Money(r.net)) end
         tip:AddDoubleLine("Acquisition cost",Money(r.cost))
-        tip:AddDoubleLine("Trading profit",Result(r))
+        if r.profit then tip:AddDoubleLine("Profit",Result(r)) end
+        if r.margin then tip:AddDoubleLine("Estimated margin",E.Signed(r.margin,true)) end
     elseif a.kind=="Bought" then tip:AddDoubleLine("Paid",Money(a.amount))
     else tip:AddDoubleLine("Lost deposit",Money(r.lost)) end
     if r.reason then tip:AddLine(r.reason,.88,.79,.63,true) end
@@ -79,7 +101,7 @@ function E.AccountRows(f,add)
                 elseif buy then
                     buys=buys+1
                     if r.cost then spent=spent+r.cost else missingBuys=missingBuys+1 end
-                elseif not sale then
+                elseif not sale and a.attachment then
                     returns=returns+1
                     if r.lost then lost=lost+r.lost else missingLoss=missingLoss+1 end
                 end
@@ -138,13 +160,12 @@ function E.AccountControls(f,change)
     title:SetWordWrap(false)
     local sub=E.Text(detail,"GameFontDisableSmall",39,-18,435)
     local labels,values={},{}
-    for i=1,10 do
+    for i=1,6 do
         local x,y=(i-1)%2*238,-45-math.floor((i-1)/2)*33
         labels[i]=E.Text(detail,"GameFontDisableSmall",x,y,228)
         values[i]=E.Text(detail,"GameFontHighlightSmall",x,y-14,228)
     end
-    local identity=E.Text(detail,"GameFontHighlightSmall",0,-215,474)
-    local reason=E.Text(detail,"GameFontHighlightSmall",0,-234,474)
+    local reason=E.Text(detail,"GameFontHighlightSmall",0,-160,474)
     function bar:Activate(active)
         self:SetShown(active)
         if not active then return end
@@ -156,6 +177,7 @@ function E.AccountControls(f,change)
     function bar:Select(item)
         local a=item.transaction
         local r=E.Finances()[a]
+        if not r then detail:Hide();return end
         f.detail:Hide()
         detail:Show()
         f:SetTitle("NativeEconomy · History · "..a.kind)
@@ -163,29 +185,26 @@ function E.AccountControls(f,change)
         f.search.action:SetEnabled(item.id~=nil)
         f.search.action:SetText("Price history")
         title:SetText(item.name)
-        sub:SetText(a.kind.." · "..r.status.." · Transaction #"..a.uid..(a.auctionID and " · Auction #"..a.auctionID or ""))
+        sub:SetText(a.kind.." · "..r.status.." · "..Date(r.at))
         icon:SetTexture(item.icon)
-        local sale=a.kind=="Sold"
-        local buy=a.kind=="Bought"
-        local function Field(i,label,value)
+        for i=1,#labels do labels[i]:SetText("");values[i]:SetText("") end
+        local i=0
+        local function Field(label,value)
+            i=i+1
             labels[i]:SetText(label)
             values[i]:SetText(value)
         end
-        Field(1,"Quantity",a.quantity or "Unknown")
-        Field(2,"First confirmed",Date(a.at))
-        Field(3,sale and "Gross sale" or "Purchase amount",sale and Money(a.gross) or buy and Money(a.amount) or "N/A")
-        Field(4,"Commission",sale and Money(a.commission) or "N/A")
-        Field(5,sale and "Returned deposit" or "Lost deposit",sale and Money(a.deposit) or buy and "N/A" or Money(r.lost))
-        Field(6,sale and "Net sale" or "Cash expense",sale and Money(r.net) or Money(r.cost or r.lost))
-        Field(7,r.estimate and "Cost · FIFO estimate" or "Acquisition cost",Money(r.cost))
-        Field(8,"Trading profit",sale and Result(r) or "N/A")
-        Field(9,"Settlement observed",sale and (a.paid and Date(r.at) or "Pending") or Date(r.at))
-        Field(10,sale and "Payout incl. deposit" or "Evidence",sale and Money(a.delivered or a.amount) or a.invoiced and "Buyer invoice" or "Auction House")
-        identity:SetText(Identity(a)..(a.invoiced and " · Invoice recorded" or " · AH confirmation"))
-        local why=r.reason or (r.estimate and (r.inferred and "Estimated FIFO · one matching post. The invoice omits the auction ID." or
-            "Estimated FIFO from observed purchases and bag movements.") or "Confirmed transaction.")
-        if sale and (not a.deposit or not a.commission or not a.gross) then why=why.." Invoice breakdown incomplete." end
-        reason:SetText(why)
+        Field("Quantity",a.quantity or "Awaiting confirmation")
+        if a.kind=="Sold" then
+            if r.cost then Field("Direct cost · FIFO",Money(r.cost)) end
+            if r.net then Field(a.paid and "Net proceeds" or "Expected net",Money(r.net)) end
+            if r.profit then Field("Realized profit",Result(r))
+            elseif r.margin then Field("Estimated margin",E.Signed(r.margin,true)) end
+            if r.materials then Field("Material value at craft · est.",Money(r.materials)) end
+            if r.craftMargin then Field("Crafting margin · est.",E.Signed(r.craftMargin,true)) end
+        elseif a.kind=="Bought" and r.cost then Field("Purchase cost",Money(r.cost))
+        elseif r.lost then Field("Lost deposit",Money(r.lost)) end
+        reason:SetText(r.reason or "")
     end
     return bar
 end

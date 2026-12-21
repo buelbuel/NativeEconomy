@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.0
+
+- Check local and Umbral coverage separately with `/ne status` for Peacebloom or `/ne status 4424` for another item. Daily history survives missing intraday data and expired quotes.
+- Wealth and price charts retain the line entering the selected period. Only actual visible observations count toward statistics.
+- Improve Native background contrast and keep recycled list rows tied to their own tab and History layout.
+- Separate active, sold and returned quantities. A cancellation notice stays unconfirmed until a return attachment supplies the quantity.
+- Keep automatic FIFO costs through partial sales and matched returns. History separates pending margin, settled profit and material value at craft time. Hover a row for invoice and posting details.
+
 ## 1.2.1
 
 - Bind ScrollBox rows to their own column layout and detach old providers before changing tabs.

@@ -67,7 +67,7 @@ func get(ctx context.Context, endpoint string, query url.Values, dst any) error 
 	if err != nil {
 		return err
 	}
-	req.Header.Set("User-Agent", "NativeEconomy-Companion/1.1.0")
+	req.Header.Set("User-Agent", "NativeEconomy-Companion/1.3.0")
 	req.Header.Set("Accept", "application/json")
 	res, err := client.Do(req)
 	if err != nil {
@@ -368,46 +368,80 @@ func syncPrices(ctx context.Context, c config, latest int64, report *syncReport)
 	if err != nil {
 		return err
 	}
-	var items itemsResponse
-	if err := get(ctx, "/items", url.Values{"region": {c.region}, "set": {selected.Set}, "faction": {c.faction}}, &items); err != nil {
-		return err
-	}
-	if items.Region != c.region || items.House != house || items.TS <= 0 || items.TS > time.Now().Unix() {
-		return errors.New("invalid current-price market or timestamp")
-	}
-	current, err := currentPrices(items)
-	if err != nil {
-		return err
-	}
-	if len(current) == 0 {
-		return errors.New("empty current prices; preserving previous data")
-	}
-	cachePath := filepath.Join(c.cacheDir, fmt.Sprintf(".hourly-%s-%d.json", c.region, house))
-	cached, err := readCache(cachePath, c.region, house)
-	if err != nil {
-		return err
-	}
-	if n := len(cached.Snapshots); n > 0 && cached.Snapshots[n-1].TS > items.TS {
-		return errors.New("provider snapshot moved backwards; preserving previous data")
-	}
+	var hours []int64
+	var hourly map[int][]int64
+	var prices map[int]int64
+	var stamp int64
+	// Daily history remains usable if the independent items request fails.
+	quoteErr := func() error {
+		var items itemsResponse
+		var err error
+		if err = get(ctx, "/items", url.Values{"region": {c.region}, "set": {selected.Set}, "faction": {c.faction}}, &items); err != nil {
+			return err
+		}
+		if items.Region != c.region || items.House != house || items.TS <= 0 || items.TS > time.Now().Unix() {
+			return errors.New("invalid current-price market or timestamp")
+		}
+		current, err := currentPrices(items)
+		if err != nil {
+			return err
+		}
+		if len(current) == 0 {
+			return errors.New("empty current prices; preserving previous data")
+		}
+		cachePath := filepath.Join(c.cacheDir, fmt.Sprintf(".hourly-%s-%d.json", c.region, house))
+		cached, cacheErr := readCache(cachePath, c.region, house)
+		if cacheErr != nil {
+			cached = cache{Version: 1, Region: c.region, House: house}
+		}
+		if n := len(cached.Snapshots); n > 0 && cached.Snapshots[n-1].TS > items.TS {
+			return errors.New("provider snapshot moved backwards; preserving previous data")
+		}
+		if latest > items.TS {
+			return errors.New("provider snapshot older than cached export")
+		}
+		addSnapshot(&cached, snapshot{TS: items.TS, Prices: current})
+		hours, hourly = hourlyPrices(cached)
+		stamp = items.TS
+		prices = current
+		blob, err := json.Marshal(cached)
+		if err != nil || len(blob) > limit {
+			return errors.New("hourly cache unavailable")
+		}
+		if err = atomicWrite(cachePath, blob); err != nil {
+			return err
+		}
+		if cacheErr != nil {
+			return errors.New("invalid hourly cache rebuilt from latest snapshot")
+		}
+		return nil
+	}()
 	_, backup := syncFiles(c)
-	if latest > items.TS {
-		return errors.New("provider snapshot older than cached export")
-	}
-	addSnapshot(&cached, snapshot{TS: items.TS, Prices: current})
-	hours, hourly := hourlyPrices(cached)
-	// Use our validated config values, not remote labels, in generated Lua.
 	market := expectedMarket(c)
-	blob, err := json.Marshal(cached)
-	if err != nil {
-		return err
+	data := luaData(market, stamp, history.Days, hours, daily, hourly, prices)
+	if quoteErr != nil && stamp == 0 && latest > 0 {
+		// Keep only a fully validated, same-market intraday section.
+		prior, e := readLocal(backup)
+		if e != nil {
+			return e
+		}
+		m, ts, clean, e := projection(prior)
+		if e != nil || m != market || ts != latest {
+			return invalidDownload
+		}
+		stamp = ts
+		header, body, _ := strings.Cut(string(clean[len(preamble):]), "\n")
+		_, tail, _ := strings.Cut(body, "\nhourly={")
+		var merged strings.Builder
+		merged.WriteString(preamble)
+		fmt.Fprintf(&merged, "ns.data={version=1,market=%q,updated=%d,days={%s},hours={%s},\n", market, stamp, numbers(history.Days), exportHeader.FindStringSubmatch(header)[4])
+		writeSeries(&merged, "daily", daily)
+		merged.WriteString("hourly={")
+		merged.WriteString(tail)
+		data = []byte(merged.String())
 	}
-	data := luaData(market, items.TS, history.Days, hours, daily, hourly, current)
-	if len(blob) > limit || len(data) > limit {
+	if len(data) > limit {
 		return errors.New("generated data exceeds cache size limit")
-	}
-	if err = atomicWrite(cachePath, blob); err != nil {
-		return err
 	}
 	if err = atomicWrite(backup, data); err != nil {
 		return err
@@ -416,8 +450,11 @@ func syncPrices(ctx context.Context, c config, latest int64, report *syncReport)
 		return err
 	}
 	report.last = time.Now()
-	report.snapshot = items.TS
-	report.count = len(current)
+	report.snapshot = stamp
+	report.count = len(daily)
+	if quoteErr != nil {
+		return fmt.Errorf("Daily history saved. %w", quoteErr)
+	}
 	return nil
 }
 

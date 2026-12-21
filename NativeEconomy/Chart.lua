@@ -182,6 +182,17 @@ local function Paint(plot, series, start, finish, wealthStep, request)
             end
         end
     end
+    -- Clip in time before scaling. The intersection belongs only to the
+    -- renderer, never to the observations, sampling or hover arrays.
+    for _,s in ipairs(series) do
+        local edge,first=s.points.edge,s.points[1]
+        s.boundary=nil
+        if edge and first and edge.at<start and first.at>start then
+            local fraction=(start-edge.at)/(first.at-edge.at)
+            s.boundary=edge[s.key]+(first[s.key]-edge[s.key])*fraction
+            low,high=math.min(low,s.boundary),math.max(high,s.boundary)
+        end
+    end
     plot.market = not wealthStep
     plot.empty:SetShown(not low)
     if not low then
@@ -262,11 +273,15 @@ local function Paint(plot, series, start, finish, wealthStep, request)
             local s = series[i]
             local r,g,b = unpack(s.color)
             if not plot.markers[i] then
-                local marker = plot:CreateTexture(nil, "OVERLAY", nil, 2)
+                local marker = plot.canvas:CreateTexture(nil, "OVERLAY", nil, 2)
                 marker:SetSize(7,7)
                 marker:SetColorTexture(r,g,b,1)
                 marker:Hide()
                 plot.markers[i] = marker
+            end
+            if index==1 and s.boundary then
+                prev,px,py=s.points.edge.at,0,(s.boundary-base)/plot.range*h
+                missing=s.key=="net" and (s.points.edge.partial or s.points.skipped)
             end
             while index <= #s.points do
                 local p = s.points[index]
@@ -278,7 +293,7 @@ local function Paint(plot, series, start, finish, wealthStep, request)
                     dots = dots+1
                     local dot = plot.dots[dots]
                     if not dot then
-                        dot = plot:CreateTexture(nil, "OVERLAY")
+                        dot = plot.canvas:CreateTexture(nil, "OVERLAY")
                         plot.dots[dots] = dot
                         dot:SetSize(3,3)
                     end
@@ -289,7 +304,7 @@ local function Paint(plot, series, start, finish, wealthStep, request)
                         lines = lines+1
                         local line = plot.lines[lines]
                         if not line then
-                            line = plot:CreateLine(nil, "ARTWORK")
+                            line = plot.canvas:CreateLine(nil, "ARTWORK")
                             plot.lines[lines] = line
                             line:SetThickness(1)
                         end
@@ -299,7 +314,7 @@ local function Paint(plot, series, start, finish, wealthStep, request)
                         line:SetEndPoint("BOTTOMLEFT", plot, x, y)
                         line:Show()
                     end
-                    prev, px, py, missing = p.at, x, y, nil
+                    prev, px, py, missing = p.at, x, y, partial
                 else
                     missing = true
                 end
@@ -310,7 +325,7 @@ local function Paint(plot, series, start, finish, wealthStep, request)
                     return
                 end
             end
-            i, index, prev = i+1, 1, nil
+            i, index, prev, missing = i+1, 1, nil, nil
         end
         plot.dotCount, plot.lineCount = dots, lines
         plot.series = series
@@ -348,7 +363,14 @@ local function Draw(plot, series, start, finish, wealthStep, history, market)
     local step = math.max(1, math.ceil((finish-start)/columns))
     local i, first = 1, plot.first
     local lo, hi
-    for _, s in ipairs(series) do wipe(s.points) end
+    for _,s in ipairs(series) do
+        wipe(s.points)
+        for j=plot.first-1,1,-1 do
+            local p=history[j]
+            if p[s.key] and (s.key=="gold" or p.market==market) then s.points.edge=p;break end
+            s.points.skipped=true
+        end
+    end
     local function Prepare()
         if request ~= plot.request or not plot:IsVisible() then return end
         local deadline = debugprofilestop()+1.1
@@ -377,6 +399,10 @@ function E.Chart(parent, days, onPeriod)
     local surface=plot:CreateTexture(nil,"BACKGROUND",nil,-1)
     surface:SetAllPoints()
     surface:SetColorTexture(.064,.066,.071,.96)
+    local canvas=CreateFrame("Frame",nil,plot)
+    canvas:SetAllPoints()
+    canvas:SetClipsChildren(true)
+    plot.canvas=canvas
     plot.Draw, plot.days, plot.request = Draw, days, 0
     plot.dotCount, plot.lineCount = 0, 0
     plot.buttons, plot.lines, plot.dots, plot.markers = {}, {}, {}, {}
@@ -394,12 +420,12 @@ function E.Chart(parent, days, onPeriod)
     plot.empty = plot:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     plot.empty:SetPoint("CENTER")
     plot.empty:SetTextColor(unpack(E.colors.missing))
-    plot.cross = plot:CreateTexture(nil, "OVERLAY")
+    plot.cross = plot.canvas:CreateTexture(nil, "OVERLAY")
     plot.cross:SetWidth(1)
     plot.cross:SetColorTexture(1,1,1,0.25)
     plot.cross:Hide()
     function plot:Style(modern)
-        surface:SetShown(modern)
+        if modern then surface:SetColorTexture(.064,.066,.071,.96) else surface:SetColorTexture(.035,.031,.026,.92) end
         if modern then self.cross:SetColorTexture(.82,.84,.86,.55)
         else self.cross:SetColorTexture(1,1,1,.25) end
     end

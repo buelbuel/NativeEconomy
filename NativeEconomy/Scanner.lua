@@ -63,16 +63,21 @@ local function Prepare(j)
         end
         list[#list+1]=sample
     end
+    local function Evict(sample,hourly)
+        j.work[#j.work+1]={input=sample.prices or sample.blocks,evicted=sample,hourly=hourly,db=E.LocalScans()}
+    end
     local lows,offsets={},{}
     local scans=E.LocalScans()
     if scans then
         for _,sample in ipairs(scans.hours) do
-            if sample.at>=j.at-86400 and sample.at<j.at then Keep(j.hours,sample) end
+            if sample.at>=j.at-86400 and sample.at<j.at then Keep(j.hours,sample)
+            elseif sample.at<j.at then Evict(sample,true) end
         end
         for _,sample in ipairs(scans.days) do
             if sample.at==day then
                 j.work[#j.work+1]={input=sample.prices,lows=lows,offsets=offsets,previous=sample.offsets}
-            elseif sample.at>=day-89*86400 and sample.at<day then Keep(j.days,sample) end
+            elseif sample.at>=day-89*86400 and sample.at<day then Keep(j.days,sample)
+            elseif sample.at<day then Evict(sample,false) end
         end
     end
     j.hours[#j.hours+1]={at=j.at,prices=j.prices}
@@ -81,7 +86,18 @@ local function Prepare(j)
 end
 
 local function Store(work,id,p)
-    if work.blocks then
+    if work.evicted then
+        local sample=work.evicted
+        local function Save(item,price,offset)
+            E.KeepEdge(work.db,work.hourly,item,sample.at+(offset or 0),price,"AH scan",not work.hourly and not offset)
+        end
+        if sample.prices then Save(id,p,sample.offsets and sample.offsets[id])
+        else
+            for index,price,seconds in p:gmatch(",(%d+):(%d+):?(%d*)") do
+                Save(id*64+tonumber(index),tonumber(price),tonumber(seconds))
+            end
+        end
+    elseif work.blocks then
         local key=math.floor(id/64)
         if work.blocks[key] then return end
         -- One reusable buffer avoids interning a growing prefix per item.
