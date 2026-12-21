@@ -56,7 +56,13 @@ local function UpdateOwned(view)
     view.owned:SetTextColor(unpack(count and E.colors.inventory or E.colors.missing))
     E.Value(view.value, count and price and count*price, E.colors.inventory)
     local owner = GameTooltip:GetOwner()
-    if owner == view.valueHover or owner == view.quantityHover then E.OwnedTooltip(owner) end
+    if owner == view.valueHover or owner == view.quantityHover then E.RefreshOwnedTooltip() end
+end
+
+local function UpdatePrice(view)
+    E.Value(view.latest,E.Price(view.itemID),E.colors.gold)
+    view.status:SetText(E.PriceStatus(view.itemID))
+    UpdateOwned(view)
 end
 
 local function PriceChart(view)
@@ -89,7 +95,7 @@ function E.Inspector(panel, days, onPeriod)
     view:SetPoint("TOPRIGHT")
     view:SetPoint("BOTTOMRIGHT")
     view:SetWidth(560)
-    view.ShowItem, view.UpdateOwned = ShowItem, UpdateOwned
+    view.ShowItem, view.UpdateOwned, view.UpdatePrice = ShowItem, UpdateOwned, UpdatePrice
     local fields = {"latest", "median", "owned", "value"}
     for i, name in ipairs({"Latest Price", "7d Median", "Owned Quantity", "Owned Value"}) do
         local x = 20 + (i-1)*132
@@ -117,10 +123,6 @@ function E.Inspector(panel, days, onPeriod)
         if onPeriod then onPeriod(period) end
         PriceChart(view)
     end)
-    view.RefreshGeometry=function(self)
-        self.plot.start=nil
-        if self.itemID and self:IsVisible() then PriceChart(self) end
-    end
     view:SetScript("OnHide", function() view.link:Hide() end)
     view:Hide()
     return view

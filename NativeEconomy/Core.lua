@@ -391,35 +391,69 @@ function E.ClearQuotes()
     quotes={}
     for _,state in pairs(tooltips) do state.pending=nil end
 end
-function E.RefreshTooltips()
+local function RefreshTooltips(batch)
     for tooltip,state in pairs(tooltips) do
         if not tooltip:IsForbidden() and tooltip:IsVisible() then
             local owner=tooltip:GetOwner()
-            if owner and not owner:IsForbidden() and owner.neRefresh and not InCombatLockdown() then
-                owner:neRefresh()
-            elseif state.id then
-                tooltip:RebuildFromTooltipInfo()
+            local custom=owner and not owner:IsForbidden() and owner.neRefresh
+            local id=state.id
+            if custom and not id then
+                local item=owner.GetElementData and owner:GetElementData()
+                id=item and item.id or owner:GetParent().itemID
+            end
+            if batch.tooltips or batch.all or batch.items[id]~=nil or (batch.ownedTooltip and custom==E.OwnedTooltip) then
+                if custom and not InCombatLockdown() then owner:neRefresh()
+                elseif state.id then tooltip:RebuildFromTooltipInfo() end
             end
         end
     end
 end
--- Invalidate synchronously. Queue only visible views, one per frame.
+
+-- Detach before painting. Expiry during a lookup can queue another batch.
+local pending,painting
+local function FlushViews()
+    local batch=pending
+    pending=nil
+    if batch.wealth then batch.wealth(batch.geometry) end
+    if batch.crafting then ns.refreshRecipes(batch.crafting) end
+    painting=batch
+    ns.refreshWindow(batch)
+    painting=nil
+    RefreshTooltips(batch)
+end
+function ns.queueViews()
+    if not pending then
+        pending={items={}}
+        C_Timer.After(0,FlushViews)
+    end
+    return pending
+end
+function E.RefreshOwnedTooltip()
+    local batch=painting or ns.queueViews()
+    batch.ownedTooltip=true
+end
+function E.RefreshTooltips()
+    ns.queueViews().tooltips=true
+end
 function ns.pricesChanged(changed)
-    local views={}
+    local batch=ns.queueViews()
+    batch.all=true
     if changed then
-        views[1]=ns.wealthPricesChanged()
-        views[#views+1]=ns.craftingRefresh(true)
+        batch.reprice=true
+        batch.wealth=ns.wealthPricesChanged()
+        batch.crafting=true
+        ns.invalidateRecipes()
     end
-    views[#views+1]=ns.watchPricesChanged(changed)
-    E.RefreshTooltips()
-    if #views==0 then return end
-    local i=0
-    local function RefreshView()
-        i=i+1
-        if views[i+1] then C_Timer.After(0,RefreshView) end
-        views[i]()
+end
+function ns.itemPriceChanged(id,old,new,coverageChanged)
+    local batch=ns.queueViews()
+    -- A timestamp-only update still affects the inspector and tooltip.
+    batch.items[id]=batch.items[id] or old~=new
+    if old~=new then
+        local refresh=ns.wealthPricesChanged(id,old,new,coverageChanged)
+        batch.wealth=refresh or batch.wealth
+        ns.invalidateRecipes(id,batch)
     end
-    C_Timer.After(0,RefreshView)
 end
 function E.LoadDownloadedPrices()
     if InCombatLockdown() then return end

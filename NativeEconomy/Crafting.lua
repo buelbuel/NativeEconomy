@@ -3,6 +3,12 @@ local E=ns.economy
 local rows=setmetatable({},{__mode="k"})
 local list,queued
 local recipes,estimates
+local dependents={}
+local function Index(item,id)
+    local set=dependents[item] or {}
+    dependents[item]=set
+    set[id]=true
+end
 
 -- Keep only the output and unambiguous required reagents for this
 -- profession. ScrollBox recycling and price changes reuse these quantities.
@@ -27,12 +33,20 @@ local function Requirements(id)
 end
 
 local function Estimate(recipe)
-    if not E.Table(recipe) or not E.Number(recipe.recipeID) or not E.HasPrices() or issecretvalue(recipe.isRecraft) or recipe.isRecraft then return end
+    if not E.Table(recipe) or not E.Number(recipe.recipeID) or issecretvalue(recipe.isRecraft) or recipe.isRecraft then return end
+    E.Latest()
     local id=recipe.recipeID
     if not recipes then recipes={} end
     if not estimates then estimates={} end
     if estimates[id]~=nil then return estimates[id] end
-    if recipes[id]==nil then recipes[id]=Requirements(id) end
+    if recipes[id]==nil then
+        local req=Requirements(id)
+        recipes[id]=req
+        if req then
+            Index(req.output,id)
+            for i=1,#req,2 do Index(req[i],id) end
+        end
+    end
     local items=recipes[id]
     if not items then return end
     local price=E.Price(items.output)
@@ -73,6 +87,7 @@ local function UpdateRow(row,node)
         label:SetJustifyH("RIGHT");label:SetWordWrap(false)
         state={label=label};rows[row]=state
     end
+    state.recipeID=E.Number(recipe.recipeID) and recipe.recipeID or nil
     local label=state.label
     local locked=row.LockedIcon and row.LockedIcon:IsShown() or false
     if state.locked~=locked then
@@ -115,25 +130,39 @@ local function RefreshRows()
     end
     if list:IsVisible() then list.ScrollBox:ForEachFrame(UpdateRow) end
 end
-function ns.craftingRefresh(defer)
+function ns.invalidateRecipes(item,batch)
+    if not item then estimates=nil;return end
+    local set=dependents[item]
+    if not set or not estimates then return end
+    for id in pairs(set) do
+        estimates[id]=nil
+        if batch.crafting~=true then
+            batch.crafting=batch.crafting or {}
+            batch.crafting[id]=true
+        end
+    end
+end
+function ns.refreshRecipes(ids)
+    if not list or not list:IsVisible() or not E.Enabled("crafting") then return end
+    list.ScrollBox:ForEachFrame(function(row,node)
+        local state=rows[row]
+        if ids==true or (state and ids[state.recipeID]) then UpdateRow(row,node) end
+    end)
+end
+function ns.craftingRefresh()
     estimates=nil
     if not E.Enabled("crafting") then
         recipes=nil
+        wipe(dependents)
         for row in pairs(rows) do Clear(row) end
     elseif ProfessionsFrame and ProfessionsFrame:IsVisible() then
-        if defer then
-            if InCombatLockdown() then
-                for _,state in pairs(rows) do state.label:Hide() end
-                return
-            end
-            return RefreshRows
-        end
         RefreshRows()
     end
 end
 function ns.craftingEvent(name)
     if name=="TRADE_SKILL_CLOSE" then
         recipes,estimates=nil,nil
+        wipe(dependents)
     elseif E.Enabled("crafting") and not queued and (name=="TRADE_SKILL_SHOW"
         or (ProfessionsFrame and ProfessionsFrame:IsVisible())) then
         queued=true

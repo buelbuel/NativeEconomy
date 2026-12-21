@@ -785,19 +785,35 @@ function ns.scanStatusChanged()
     window.import:SetEnabled(not InCombatLockdown())
 end
 -- Reprice visible totals even when bag scans and saves must wait for combat.
-local function Reprice()
+local function Reprice(redraw)
     if not window:IsVisible() then return end
+    for _,asset in ipairs(window.assets) do
+        if GameTooltip:GetOwner()==asset.hover then GameTooltip:Hide(); break end
+    end
     local now=time()
     local t=Totals(now)
-    if t then Render(t,now,false) end
+    if t then Render(t,now,redraw) end
 end
-function ns.wealthPricesChanged()
-    -- A new market price cannot change auction quantities or expiry times.
-    valuation.bag,valuation.bank,valuation.ah=nil,nil,nil
-    if window and window:IsVisible() then
-        for _,asset in ipairs(window.assets) do
-            if GameTooltip:GetOwner()==asset.hover then GameTooltip:Hide(); break end
-        end
+-- A nil subtotal is already awaiting a quantity rebuild. Only adjust
+-- complete caches, including the missing-unit count on first/last quote.
+local function Adjust(key,n,old,new)
+    if not n then return false end
+    if valuation[key] then
+        valuation[key]=valuation[key]+n*((new or 0)-(old or 0))
+        local missing=key.."Missing"
+        valuation[missing]=valuation[missing]+(new and 0 or n)-(old and 0 or n)
+    end
+    return true
+end
+function ns.wealthPricesChanged(id,old,new,coverageChanged)
+    if not db then return end
+    if id then
+        local bag=Adjust("bag",bags[id],old,new)
+        local bank=Adjust("bank",not db.bankIncomplete and db.bank and db.bank.items[id],old,new)
+        local ah=Adjust("ah",valuation.auctions and valuation.auctions[id],old,new)
+        if not (bag or bank or ah or coverageChanged) then return end
+    else
+        valuation.bag,valuation.bank,valuation.ah=nil,nil,nil
     end
     Queue()
     if window and window:IsVisible() then return Reprice end

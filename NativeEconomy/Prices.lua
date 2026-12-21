@@ -78,15 +78,13 @@ local function LocalSeries(t)
 end
 
 local prices,updated,source,online,scans,searches
+local searchCount=0
 local lifetime=3600
 local expiryTimer,deadline
 local function Fresh(at,now)
     return E.Number(at) and at>0 and at<=now and now-at<lifetime
 end
-local function Expire()
-    local changed=E.ResolvePrices(E.Market())
-    ns.pricesChanged(changed)
-end
+local Expire
 local function Schedule(at,now)
     local due=at+lifetime
     if deadline and deadline<=due then return end
@@ -112,6 +110,7 @@ function E.ResolvePrices(market)
     -- Keep just one observation per item, separate from complete scans.
     -- A new scan may finish processing after a more recent search.
     searches=scans and E.Table(scans.searches) and scans.searches or nil
+    searchCount=0
     local removed,earliest
     if searches then
         for id,q in pairs(searches) do
@@ -119,8 +118,9 @@ function E.ResolvePrices(market)
                 or not Fresh(q.at,now) or latest and q.at<latest.at then
                 searches[id]=nil
                 removed=true
-            elseif not earliest or q.at<earliest then
-                earliest=q.at
+            else
+                searchCount=searchCount+1
+                if not earliest or q.at<earliest then earliest=q.at end
             end
         end
     end
@@ -144,21 +144,44 @@ function E.ResolvePrices(market)
     if earliest then Schedule(earliest,now) end
     return previous~=prices or removed==true
 end
-function E.Latest()
-    -- A stalled frame can delay expiry, even with only per-item searches.
-    if deadline and time()>=deadline then Expire() end
-    return prices,updated,source
-end
-function E.HasPrices()
-    return E.Latest()~=nil or (searches~=nil and next(searches)~=nil)
-end
-
 local function Lookup(id)
     local q=id and searches and searches[id]
     if q and (not updated or q.at>=updated) then return q.price,q.at,"AH search" end
     local p=prices and prices[id]
     if type(p)~="number" or p<=0 or p>=math.huge then p=nil end
     return p,updated,source
+end
+
+Expire=function()
+    local now=time()
+    if updated and not Fresh(updated,now) then
+        ns.pricesChanged(E.ResolvePrices(E.Market()))
+        return
+    end
+    -- Expiring searches leave complete snapshots and chart caches intact.
+    if expiryTimer then expiryTimer:Cancel() end
+    expiryTimer,deadline=nil,nil
+    local earliest
+    if searches then
+        for id,q in pairs(searches) do
+            if not Fresh(q.at,now) then
+                local old=Lookup(id)
+                searches[id]=nil
+                searchCount=searchCount-1
+                ns.itemPriceChanged(id,old,Lookup(id),not prices and searchCount==0)
+            elseif not earliest or q.at<earliest then earliest=q.at end
+        end
+    end
+    if updated then Schedule(updated,now) end
+    if earliest then Schedule(earliest,now) end
+end
+function E.Latest()
+    -- A stalled frame can delay expiry, even with only per-item searches.
+    if deadline and time()>=deadline then Expire() end
+    return prices,updated,source
+end
+function E.HasPrices()
+    return E.Latest()~=nil or searchCount>0
 end
 
 function E.PriceInfo(id)
@@ -172,14 +195,6 @@ function E.Price(id)
     return (E.PriceInfo(id))
 end
 
--- Publish immediately for lookups, but refresh visible views only once
--- for a batch of browse rows and the matching detail events.
-local queued,changed
-local function PublishSearch()
-    local reprice=changed
-    queued,changed=false,false
-    ns.pricesChanged(reprice)
-end
 function E.SearchPrice(id,price,at)
     local now=time()
     E.Latest()
@@ -195,14 +210,13 @@ function E.SearchPrice(id,price,at)
     local q=searches[id]
     if q and (q.at>at or q.at==at and q.price==price) then return end
     Schedule(at,now)
-    changed=changed or price~=Lookup(id)
+    local old=Lookup(id)
+    local first=not prices and searchCount==0
+    if not q then searchCount=searchCount+1 end
     q=q or {}
     q.price,q.at=price,at
     searches[id]=q
-    if not queued then
-        queued=true
-        C_Timer.After(0,PublishSearch)
-    end
+    ns.itemPriceChanged(id,old,price,first)
 end
 
 -- Both writers store timestamps in ascending order. Merge once, retaining

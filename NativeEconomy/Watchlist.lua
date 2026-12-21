@@ -11,7 +11,7 @@ local layouts = {
     {{"Price","price",124}, {"Name","name",264}, {"ID","id",80}},
 }
 local selection, sortKey, descending = {}, {"price","name","expires","at","name"}, {[3]=true,[4]=true}
-local dirty, stalePrices = true, false
+local pricedItems,priceOrder = {},nil
 local pending = {}
 local results,searching,submitted={}
 local queries,restoring,filterTimer={},false,nil
@@ -159,21 +159,23 @@ local function SetupRow(row, item)
     row.cells[5]:SetShown(tab==4)
 end
 
+local function Before(a,b)
+    local key,reverse = sortKey[tab],descending[tab]
+    if key=="expires" and a.sold~=b.sold then return a.sold end
+    local l,r = a[key],b[key]
+    if a.transaction and key~="name" then l,r=a.transaction[key],b.transaction[key] end
+    if l~=r then
+        if l==nil then return false end
+        if r==nil then return true end
+        if reverse then return l>r end
+        return l<r
+    end
+    if a.name~=b.name then return a.name<b.name end
+    return a.token<b.token
+end
+
 local function Sort(items,chronological)
     local key,reverse = sortKey[tab],descending[tab]
-    local function Before(a,b)
-        if key=="expires" and a.sold~=b.sold then return a.sold end
-        local l,r = a[key],b[key]
-        if a.transaction and key~="name" then l,r=a.transaction[key],b.transaction[key] end
-        if l~=r then
-            if l==nil then return false end
-            if r==nil then return true end
-            if reverse then return l>r end
-            return l<r
-        end
-        if a.name~=b.name then return a.name<b.name end
-        return a.token<b.token
-    end
     if key=="at" and chronological then
         if reverse then
             for i=1,math.floor(#items/2) do
@@ -205,6 +207,7 @@ local function Populate()
     if timer then timer:Cancel(); timer=nil end
     window:UnregisterEvent("ITEM_DATA_LOAD_RESULT")
     wipe(pending)
+    wipe(pricedItems)
     local items, choice = {}, nil
     local query=tab~=5 and (queries[tab] or ""):match("^%s*(.-)%s*$") or ""
     local filterID=E.ItemID(query)
@@ -234,6 +237,11 @@ local function Populate()
         end
         local entry={id=id,token=token,name=name,icon=icon,uncached=uncached}
         if metadata and id and not known then metadata[id]=entry end
+        if id and (tab<=2 or tab==5) then
+            -- Different favorite variants can share one base item price.
+            entry.sameItem=pricedItems[id]
+            pricedItems[id]=entry
+        end
         if sortKey[tab]=="price" then entry.price=E.Price(id) end
         items[#items+1] = entry
         if token==selection[tab] then choice=entry end
@@ -311,6 +319,7 @@ local function Populate()
     if not E.Enabled("wealth") and tab>=2 and tab<=4 then window.note:SetText("Wealth tracking disabled · Cached data only") end
     if query~="" and #items==0 then window.empty:SetText("No matching items.") end
     Sort(items,chronological)
+    priceOrder=sortKey[tab]=="price" and items or nil
     selected = choice or items[1]
     window.empty:SetShown(not selected)
     window.scroll:SetDataProvider(CreateDataProvider(items),true)
@@ -322,7 +331,6 @@ local function Populate()
         window:SetTitle("NativeEconomy · "..sections[tab])
         window:SetPortraitToAsset(E.icon)
     end
-    dirty, stalePrices = false, false
     if earliest then
         local function Tick()
             local left = earliest-time()
@@ -572,7 +580,7 @@ local function CreateWindow()
         f:UnregisterEvent("ITEM_DATA_LOAD_RESULT")
         if loaded then
             loaded = nil
-            Populate()
+            ns.queueViews().loadedTab=tab
         end
     end)
     f:HookScript("OnHide",function()
@@ -582,31 +590,11 @@ local function CreateWindow()
         searching=nil
         if timer then timer:Cancel(); timer=nil end
     end)
-    local geometryQueued
     f.geometryChanged=function()
-        if geometryQueued then return end
-        geometryQueued=true
-        C_Timer.After(0,function()
-            geometryQueued=nil
-            if not f:IsVisible() then return end
-            if tab==0 then ns.dashboardResized()
-            else f.detail:RefreshGeometry() end
-        end)
+        ns.queueViews().geometry=true
     end
     selection[1] = NativeEconomyCharacterDB.watchSelection
     return f
-end
-
-local function RefreshDetail()
-    if not window:IsVisible() or tab==0 then return end
-    if dirty then Populate(); return end
-    if stalePrices then
-        window.scroll:ForEachFrame(function(row,item)
-            row.cells[1]:SetText(E.Money(E.Price(item.id)))
-        end)
-        stalePrices=false
-    end
-    if selected and selected.id then window.detail:ShowItem(selected.id,selected) end
 end
 
 function ns.openTab(target,toggle,query)
@@ -660,24 +648,82 @@ function ns.inspectorRefresh(days)
     NativeEconomyCharacterDB.watchPeriod=days
     if not window then return end
     window.detail.plot.days=days
-    RefreshDetail()
+    if window:IsVisible() and tab~=0 then ns.queueViews().detail=true end
 end
 
 function ns.favoritesChanged()
-    if tab==1 and window:IsVisible() then Populate() end
-end
-function ns.watchPricesChanged(changed)
-    if not window or tab==0 or not window:IsVisible() then return end
-    if changed and (tab<=2 or tab==5) then
-        if sortKey[tab]=="price" then dirty=true else stalePrices=true end
-    end
-    if selected or dirty or stalePrices then return RefreshDetail end
+    if tab==1 and window:IsVisible() then ns.queueViews().favorites=true end
 end
 function ns.holdingsChanged(items,auctions,transactions)
     if not window or not window:IsVisible() then return end
+    local batch=ns.queueViews()
+    batch.owned=true
+    batch.inventory=batch.inventory or items
+    batch.auctions=batch.auctions or auctions
+    batch.transactions=batch.transactions or transactions
+end
+-- Keep selection and the scroll provider when prices stay in order.
+local function UpdateOrder(changes)
+    local moved=false
+    for id,changed in pairs(changes) do
+        local item=changed and pricedItems[id]
+        if item then
+            local price=E.Price(id)
+            while item do
+                local i=item.index
+                item.price=price
+                if i>1 and Before(item,priceOrder[i-1]) or i<#priceOrder and Before(priceOrder[i+1],item) then
+                    moved=true
+                end
+                item=item.sameItem
+            end
+        end
+    end
+    if not moved then return false end
+    -- Keep the previous provider untouched while ScrollBox releases its rows.
+    local ordered={}
+    for i,item in ipairs(priceOrder) do ordered[i]=item end
+    priceOrder=ordered
+    table.sort(priceOrder,Before)
+    for i,item in ipairs(priceOrder) do item.index=i end
+    window.scroll:SetDataProvider(CreateDataProvider(priceOrder),true)
+    if selected then window.scroll:ScrollToElementData(selected,ScrollBoxConstants.AlignNearest,0,true) end
+    return true
+end
+function ns.refreshWindow(batch)
+    if not window or not window:IsVisible() then return end
     if tab==0 then
         local disabled=not E.Enabled("wealth")
-        if window.disabled:IsShown()~=disabled then Switch(1) end
-    elseif tab==2 and items or tab==3 and auctions or tab==4 and transactions then Populate()
-    elseif selected and selected.id then window.detail:UpdateOwned() end
+        if batch.owned and window.disabled:IsShown()~=disabled then Switch(1)
+        elseif batch.geometry and not batch.wealth then ns.dashboardResized() end
+        return
+    end
+    if batch.geometry then window.detail.plot.start=nil end
+    if batch.loadedTab==tab or tab==1 and batch.favorites or tab==2 and batch.inventory or tab==3 and batch.auctions
+        or tab==4 and batch.transactions then
+        Populate()
+        return
+    end
+    if tab<=2 or tab==5 then
+        local affected=batch.reprice
+        if not affected then
+            for id,changed in pairs(batch.items) do
+                if changed and pricedItems[id] then affected=true;break end
+            end
+        end
+        if affected then
+            if priceOrder and batch.reprice then Populate();return end
+            if not priceOrder or not UpdateOrder(batch.items) then
+                window.scroll:ForEachFrame(function(row,item)
+                    if batch.reprice or batch.items[item.id] then
+                        row.cells[1]:SetText(E.Money(E.Price(item.id)))
+                    end
+                end)
+            end
+        end
+    end
+    if not selected or not selected.id then return end
+    if batch.geometry or batch.detail or batch.all then window.detail:ShowItem(selected.id,selected)
+    elseif batch.items[selected.id]~=nil then window.detail:UpdatePrice()
+    elseif batch.owned then window.detail:UpdateOwned() end
 end
