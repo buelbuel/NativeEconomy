@@ -56,7 +56,6 @@ local function ScanBags()
     local incomplete=next(dirtyBags)~=nil
     if valuation.bagIncomplete~=incomplete then
         valuation.bagIncomplete=incomplete
-        valuation.unknown=nil
         changed=true
     end
     for item,n in pairs(delta) do
@@ -102,13 +101,12 @@ local function ScanBank()
     local items,bound={},{}
     if not ReadBank(items,bound) then
         db.bankIncomplete=true
-        valuation.bank,valuation.unknown=nil,nil
+        valuation.bank=nil
         return
     end
     if db.bankIncomplete or not db.bank or not Same(db.bank.items,items) then valuation.bank=nil end
     db.bank={items=items,bound=next(bound) and bound or nil,at=time()}
     db.bankIncomplete=nil
-    valuation.unknown=nil
     return true
 end
 function E.BankQuantity(bank,id)
@@ -376,7 +374,6 @@ local function AuctionTotals(t,now)
     end
     t.returns=returns
     if not Same(t.auctions,items) then t.auctions,t.ah=items,nil end
-    t.unknown=nil
 end
 
 -- Use the same reconciled listings and returns as net worth. The item
@@ -440,29 +437,28 @@ local function Totals(now)
     local bank=db.bank and now-db.bank.at<3600
     local ah=db.auctions and now-db.auctions.at<3600
     local mail=db.mail and now-db.mail.at<3600
-    if t.mailFresh~=mail or t.unknown~=unknown or t.bankFresh~=bank or t.ahFresh~=ah or t.lastExpired~=t.expired then
-        t.mailFresh=mail
-        t.unknown,t.bankFresh,t.ahFresh,t.lastExpired=unknown,bank,ah,t.expired
-        local notes={}
-        if not loaded then notes[#notes+1]="No market prices" end
-        if t.bagIncomplete then notes[#notes+1]="Incomplete inventory scan" end
-        if unknown>0 then notes[#notes+1]=unknown.." unpriced units" end
-        if not db.bank then notes[#notes+1]="Bank not visited"
-        elseif not bank then notes[#notes+1]="Bank cache older than 1h" end
-        if not db.auctions then notes[#notes+1]="AH not visited"
-        elseif not ah then notes[#notes+1]="AH cache older than 1h" end
-        if db.bankIncomplete then notes[#notes+1]="Incomplete bank scan" end
-        if db.ahIncomplete or (db.auctions and (db.auctions.uncertain or db.auctions.held)) then
-            notes[#notes+1]="Uncertain listings · refresh owned auctions"
-        end
-        if not db.mail then notes[#notes+1]="Mailbox not checked" end
-        if t.unverifiedSale then notes[#notes+1]="Sale awaiting mailbox confirmation" end
-        if db.mailIncomplete or t.mailExpired or t.uncertainReturn or (db.mail and db.mail.partial) then
-            notes[#notes+1]="Incomplete auction mail · check inbox"
-        elseif not mail and (t.pending>0 or t.returned+t.purchased>0) then notes[#notes+1]="Check auction mail" end
-        if t.expired>0 then notes[#notes+1]=t.expired.." expired cached auctions" end
-        t.notes,t.reason,t.complete=notes,table.concat(notes,"; "),#notes==0
+    -- Warnings also depend on scan and reconciliation flags that can
+    -- change without changing any quantities or snapshot ages.
+    t.mailFresh,t.bankFresh,t.ahFresh,t.unknown=mail,bank,ah,unknown
+    local notes={}
+    if not loaded then notes[#notes+1]="No market prices" end
+    if t.bagIncomplete then notes[#notes+1]="Incomplete inventory scan" end
+    if unknown>0 then notes[#notes+1]=unknown.." unpriced units" end
+    if not db.bank then notes[#notes+1]="Bank not visited"
+    elseif not bank then notes[#notes+1]="Bank cache older than 1h" end
+    if not db.auctions then notes[#notes+1]="AH not visited"
+    elseif not ah then notes[#notes+1]="AH cache older than 1h" end
+    if db.bankIncomplete then notes[#notes+1]="Incomplete bank scan" end
+    if db.ahIncomplete or (db.auctions and (db.auctions.uncertain or db.auctions.held)) then
+        notes[#notes+1]="Uncertain listings · refresh owned auctions"
     end
+    if not db.mail then notes[#notes+1]="Mailbox not checked" end
+    if t.unverifiedSale then notes[#notes+1]="Sale awaiting mailbox confirmation" end
+    if db.mailIncomplete or t.mailExpired or t.uncertainReturn or (db.mail and db.mail.partial) then
+        notes[#notes+1]="Incomplete auction mail · check inbox"
+    elseif not mail and (t.pending>0 or t.returned+t.purchased>0) then notes[#notes+1]="Check auction mail" end
+    if t.expired>0 then notes[#notes+1]=t.expired.." expired cached auctions" end
+    t.notes,t.reason,t.complete=notes,table.concat(notes,"; "),#notes==0
     return t
 end
 
@@ -797,7 +793,7 @@ local function Reprice()
 end
 function ns.wealthPricesChanged()
     -- A new market price cannot change auction quantities or expiry times.
-    valuation.bag,valuation.bank,valuation.ah,valuation.unknown=nil,nil,nil,nil
+    valuation.bag,valuation.bank,valuation.ah=nil,nil,nil
     if window and window:IsVisible() then
         for _,asset in ipairs(window.assets) do
             if GameTooltip:GetOwner()==asset.hover then GameTooltip:Hide(); break end
@@ -906,7 +902,7 @@ function ns.wealthEvent(name,bag,auctionID,second)
     elseif name=="BANKFRAME_CLOSED" then
         if dirty.bank and E.Enabled("wealth") then
             db.bankIncomplete=true
-            valuation.bank,valuation.unknown=nil,nil
+            valuation.bank=nil
         end
         bankOpen=false
         if db.bankIncomplete then Queue("items") end

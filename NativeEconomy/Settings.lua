@@ -25,7 +25,7 @@ function ns.registerSettings()
     Choice("period","Default period",function() return E.periods[store.period] and store.period or 2 end,
         function() ns.inspectorRefresh(E.DefaultDays()) end,periods,"Choose the initial item chart period.")
     Choice("dock","Window docking",E.DockMode,
-        function() if ns.refreshDock then ns.refreshDock(true) end end,{"Floating","Auction House","Combined Backpack"},
+        ns.dockChanged,{"Floating","Auction House","Combined Backpack"},
         "Open and close with the selected window. You can always open NativeEconomy manually. Choose Floating to move it.")
     local threshold=Settings.RegisterProxySetting(category,"NativeEconomy_minimumProfit",
         Settings.VarType.Number,"Minimum auction profit",5,E.MinimumProfit,

@@ -78,12 +78,27 @@ local function LocalSeries(t)
 end
 
 local prices,updated,source,online,scans,searches
-local expiryTimer
+local lifetime=3600
+local expiryTimer,deadline
+local function Fresh(at,now)
+    return E.Number(at) and at>0 and at<=now and now-at<lifetime
+end
+local function Expire()
+    local changed=E.ResolvePrices(E.Market())
+    ns.pricesChanged(changed)
+end
+local function Schedule(at,now)
+    local due=at+lifetime
+    if deadline and deadline<=due then return end
+    if expiryTimer then expiryTimer:Cancel() end
+    deadline=due
+    expiryTimer=C_Timer.NewTimer(due-now,Expire)
+end
 function E.LocalScans() return scans end
 function E.OnlineItems() return online and online.daily end
 local charts,chartCount={},0
 function E.ResolvePrices(market)
-    if expiryTimer then expiryTimer:Cancel();expiryTimer=nil end
+    if expiryTimer then expiryTimer:Cancel();expiryTimer,deadline=nil,nil end
     local root=NativeEconomyCharacterDB
     local now=time()
     local saved=market and E.Table(root.localScans) and root.localScans[market]
@@ -93,21 +108,25 @@ function E.ResolvePrices(market)
         and E.Table(data.daily) and E.Table(data.hourly) and E.Number(data.updated)
         and Axis(data.days,90,now,true) and Axis(data.hours,25,now)==data.updated and data or nil
     local latest=scans and scans.hours[#scans.hours]
-    if latest and latest.at>now then latest=nil end
+    if latest and not Fresh(latest.at,now) then latest=nil end
     -- Keep just one observation per item, separate from complete scans.
     -- A new scan may finish processing after a more recent search.
     searches=scans and E.Table(scans.searches) and scans.searches or nil
+    local removed,earliest
     if searches then
         for id,q in pairs(searches) do
             if not E.Number(id) or id==0 or not E.Table(q) or not E.Number(q.price) or q.price==0
-                or not E.Number(q.at) or q.at>now or q.at<=0 or latest and q.at<latest.at then
+                or not Fresh(q.at,now) or latest and q.at<latest.at then
                 searches[id]=nil
+                removed=true
+            elseif not earliest or q.at<earliest then
+                earliest=q.at
             end
         end
     end
     local previous=prices
     local stamp=online and online.updated
-    if online and now-stamp<3600
+    if online and Fresh(stamp,now)
         and E.Table(online.current) and next(online.current) and (not latest or stamp>latest.at) then
         prices,updated,source=online.current,stamp,"Umbral Market"
     else
@@ -121,24 +140,13 @@ function E.ResolvePrices(market)
     end
     charts,chartCount={},0
     E.ClearQuotes()
-    if source=="Umbral Market" then
-        expiryTimer=C_Timer.NewTimer(updated+3600-now,function()
-            expiryTimer=nil
-            local changed=E.ResolvePrices(market)
-            ns.pricesChanged(changed)
-        end)
-    end
-    return previous~=prices
+    if updated then Schedule(updated,now) end
+    if earliest then Schedule(earliest,now) end
+    return previous~=prices or removed==true
 end
 function E.Latest()
-    -- Historical Umbral data remains available to charts, but a provider
-    -- snapshot is never a current price after its first 60 minutes.
-    if source=="Umbral Market" and time()-updated>=3600 then
-        -- A frame stall can delay the timer. Switch before serving the
-        -- lookup so even the first request after expiry sees the fallback.
-        local changed=E.ResolvePrices(online.market)
-        ns.pricesChanged(changed)
-    end
+    -- A stalled frame can delay expiry, even with only per-item searches.
+    if deadline and time()>=deadline then Expire() end
     return prices,updated,source
 end
 function E.HasPrices()
@@ -173,6 +181,9 @@ local function PublishSearch()
     ns.pricesChanged(reprice)
 end
 function E.SearchPrice(id,price,at)
+    local now=time()
+    E.Latest()
+    if not Fresh(at,now) or (updated and at<updated) or not E.Number(price) or price==0 then return end
     if not searches then
         local root=NativeEconomyCharacterDB
         if not E.Table(root.localScans) then root.localScans={} end
@@ -182,7 +193,8 @@ function E.SearchPrice(id,price,at)
         scans.searches=searches
     end
     local q=searches[id]
-    if q and q.at==at and q.price==price then return end
+    if q and (q.at>at or q.at==at and q.price==price) then return end
+    Schedule(at,now)
     changed=changed or price~=Lookup(id)
     q=q or {}
     q.price,q.at=price,at

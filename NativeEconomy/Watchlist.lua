@@ -646,7 +646,13 @@ function ns.resumeDockOpen()
     pendingDockOpen=nil
     if mode then ns.openDock(mode) end
 end
-function ns.toggleBagEconomy()
+function ns.dockChanged()
+    pendingDockOpen=nil
+    if ns.refreshDock then ns.refreshDock(true) end
+    local anchor=E.DockTarget()
+    if anchor and anchor:IsVisible() then ns.openDock(E.DockMode()) end
+end
+function E.Toggle()
     ns.openTab(LastTab(),true)
 end
 
@@ -665,7 +671,7 @@ function ns.watchPricesChanged(changed)
     if changed and (tab<=2 or tab==5) then
         if sortKey[tab]=="price" then dirty=true else stalePrices=true end
     end
-    if selected then return RefreshDetail end
+    if selected or dirty or stalePrices then return RefreshDetail end
 end
 function ns.holdingsChanged(items,auctions,transactions)
     if not window or not window:IsVisible() then return end

@@ -2,6 +2,9 @@
 
 ## 1.1.0
 
+- Market quotes, scans and individual search results expire after 60 minutes. Historical charts retain older observations.
+- All launchers toggle the last tab. Selecting a visible docking target opens the window immediately.
+- Wealth warnings reflect incomplete scans and uncertain listings even when balances stay the same.
 - Newer faction Auction House searches update individual prices, even when the lowest listing has gone up. Other items keep their original prices and timestamps.
 - Item tooltips compare auction proceeds with vendor value for the stack. Hold Shift to see the commission, break-even price and potential deposit loss.
 - Choose the minimum extra profit per listing in Settings. The default is 5 silver. You can also turn recommendations off.

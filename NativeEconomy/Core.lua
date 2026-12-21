@@ -426,9 +426,6 @@ function E.LoadDownloadedPrices()
     UIState().reopenDashboard=true
     ReloadUI()
 end
-function E.Toggle()
-    ns.openTab(0,true)
-end
 function NativeEconomy_Toggle() E.Toggle() end
 function ns.initEconomy()
     if type(NativeEconomyCharacterDB)~="table" then NativeEconomyCharacterDB={} end

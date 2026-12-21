@@ -26,7 +26,7 @@ function ns.initBagButtons()
             button:SetSize(22,22)
             button:SetIcon(E.icon)
             button:SetTooltipInfo("NativeEconomy · Toggle last tab")
-            button:SetOnClickHandler(ns.toggleBagEconomy)
+            button:SetOnClickHandler(E.Toggle)
         end
         -- Forever anchors search at (62,-37). Mouse mode uses a fixed
         -- width and a sort button. Gamepad mode stretches to the right edge.
