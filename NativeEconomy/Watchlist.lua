@@ -2,7 +2,7 @@ local _, ns = ...
 local GameTooltip=ns.economy.Tooltip()
 local E = ns.economy
 local window, tab, selected, timer, pendingDockOpen
-local sections = {[0]="Dashboard", "Watchlist", "Items", "Auctions", "History", "Search", "Market"}
+local sections = {[0]="Dashboard", "Watchlist", "Items", "Auctions", "History", "Search"}
 -- One virtualized list for all item tabs. Widths include cell padding.
 local layouts = {
     {{"Price","price",132}, {"Name","name",230}, {"Available","available",106}},
@@ -11,8 +11,7 @@ local layouts = {
     E.AccountMode(),
     {{"Price","price",124}, {"Name","name",264}, {"ID","id",80}},
 }
-local selection, sortKey, descending = {}, {"price","name","expires","at","name","gain"}, {[3]=true,[4]=true,[6]=true}
-layouts[6]={{"Item","name",144},{"Qty","quantity",48},{"Ask","ask",90},{"Ref.","nextAsk",90},{"Est. profit","gain",96}}
+local selection, sortKey, descending = {}, {"price","name","expires","at","name"}, {[3]=true,[4]=true}
 local pricedItems,priceOrder = {},nil
 local pending = {}
 local results,searching,submitted={}
@@ -43,7 +42,6 @@ local function SelectItem(entry,temporary)
         window.accounts:Select(entry)
     elseif entry.id then
         window.detail:ShowItem(entry.id,entry)
-        if tab==6 then window.market:Favorite(entry) end
     end
     window.empty:Hide()
 end
@@ -56,9 +54,7 @@ local function HoverRow(row)
     if item.availableAt then
         GameTooltip:AddLine("Availability · "..date("%d.%m %H:%M",item.availableAt),0.7,0.7,0.7)
     end
-    if item.trade then
-        E.TradeTip(GameTooltip,item.trade)
-    elseif item.sold then
+    if item.sold then
         GameTooltip:AddLine("Sold · excluded from owned quantity",0.3,1,0.3)
         if item.expires then GameTooltip:AddDoubleLine("Delivery",date("%d.%m %H:%M",item.expires)) end
         GameTooltip:AddDoubleLine("Incoming",E.Money(item.amount))
@@ -141,7 +137,7 @@ local function SetupRow(row, item)
             value = value or "—"
         elseif key=="profit" then
             value=value and ((item.estimate and "~" or "")..E.Signed(value,true)) or "—"
-        elseif key=="value" or key=="amount" or key=="net" or key=="cost" or key=="ask" or key=="nextAsk" or key=="gain" then
+        elseif key=="value" or key=="amount" or key=="net" or key=="cost" then
             value = E.Money(value,true)
         elseif key=="at" then
             value = date("%d.%m %H:%M",value)
@@ -159,8 +155,7 @@ local function SetupRow(row, item)
         cell:SetWidth(width-offset-pad)
         cell:SetJustifyH(key=="name" and "LEFT" or "RIGHT")
         cell:SetText(value)
-        if NativeEconomyDB.appearance=="modern" and key=="gain" and item.gain then cell:SetTextColor(.57,.78,.63)
-        else cell:SetTextColor(1,1,1) end
+        cell:SetTextColor(1,1,1)
         cell:SetAlpha(item.sold and 0.75 or 1)
         cell:Show()
         x = x+width
@@ -191,7 +186,7 @@ local function Sort(items)
         local column = layouts[tab][i]
         header:SetShown(column~=nil)
         if column then
-            header:SetPoint("TOPLEFT",20+x,tab==6 and -103 or tab==4 and -125 or -76)
+            header:SetPoint("TOPLEFT",20+x,tab==4 and -125 or -76)
             header:SetWidth(column[3])
             header:SetText(column[1])
             header.arrow:SetShown(column[2]==key)
@@ -201,106 +196,7 @@ local function Sort(items)
     end
 end
 
-local marketJob,marketRows,provider,accountRows
-local function MarketItem(id)
-    local query=(queries[6] or ""):match("^%s*(.-)%s*$")
-    local filterID=E.ItemID(query)
-    if filterID and id~=filterID then return end
-    local a=E.Trade(id)
-    if not a then return end
-    local name,icon=E.ItemInfo(id)
-    if not filterID and query~="" and not strlower(name):find(strlower(query),1,true) then return end
-    local item={id=id,token=id,name=name,icon=icon,uncached=not C_Item.IsItemDataCachedByID(id),tab=6,columns=layouts[6]}
-    E.TradeRow(item,a)
-    return item
-end
-
-local function MarketSelection()
-    local bar=window.market
-    bar.found=provider:GetSize()
-    local old=selected
-    selected=marketRows[selection[6]] or old and marketRows[old.id] or provider:Find(1)
-    if selected==old and old then bar:Status();return end
-    window.empty:SetShown(not selected)
-    if selected then
-        SelectItem(selected,true)
-    else
-        window.detail:Hide()
-        window:SetTitle("NativeEconomy · Market")
-        window:SetPortraitToAsset(E.icon)
-    end
-    bar:Status()
-end
-
--- A single new book changes at most one row. Use native provider
--- notifications, retaining the current scroll position and selection.
-local function UpdateMarket(changes)
-    if marketJob then
-        for id in pairs(changes) do marketJob[id]=true end
-        return
-    end
-    local changed=false
-    for id in pairs(changes) do
-        local old=marketRows[id]
-        local item=MarketItem(id)
-        if (old or item) and not (old and item and old.trade==item.trade and old.name==item.name and old.uncached==item.uncached) then
-            changed=true
-            if old then provider:Remove(old) end
-            marketRows[id]=item
-            if item then
-                local lo,hi=1,provider:GetSize()+1
-                while lo<hi do
-                    local mid=math.floor((lo+hi)/2)
-                    if Before(item,provider:Find(mid)) then hi=mid else lo=mid+1 end
-                end
-                item.index=lo
-                provider:InsertAtIndex(item,lo)
-            end
-        end
-    end
-    if changed then MarketSelection() elseif next(changes) then window.market:Status() end
-end
-
-local function BuildMarket()
-    local scan,details=E.DepthSources()
-    local job,items,rows={},{},{}
-    marketJob=job
-    local bar=window.market
-    bar.working=true
-    bar.found=0
-    selected=nil
-    window.detail:Hide()
-    window.empty:Show()
-    Sort({})
-    window.scroll:SetDataProvider(CreateDataProvider())
-    bar:Status()
-    local source,key=scan,nil
-    local function Batch()
-        if job~=marketJob or tab~=6 or not window:IsVisible() then return end
-        local deadline=debugprofilestop()+1.3
-        repeat
-            -- A search can retire the current key between slices.
-            if key and not source[key] then key=nil end
-            key=next(source,key)
-            if key then
-                local item=MarketItem(key)
-                if item and not rows[key] then items[#items+1]=item;rows[key]=item end
-            elseif source==scan then source=details
-            else
-                marketJob,bar.working=nil,nil
-                Sort(items)
-                provider,marketRows=CreateDataProvider(items),rows
-                window.scroll:SetDataProvider(provider,true)
-                MarketSelection()
-                if selected then window.scroll:ScrollToElementData(selected,ScrollBoxConstants.AlignNearest,0,true) end
-                UpdateMarket(job)
-                return
-            end
-        until debugprofilestop()>=deadline
-        C_Timer.After(0,Batch)
-    end
-    Batch()
-end
+local accountRows
 
 local function Populate()
     CancelFilter()
@@ -308,7 +204,6 @@ local function Populate()
     window:UnregisterEvent("ITEM_DATA_LOAD_RESULT")
     wipe(pending)
     wipe(pricedItems)
-    if tab==6 then BuildMarket();return end
     local items, choice = {}, nil
     local query=tab~=5 and (queries[tab] or ""):match("^%s*(.-)%s*$") or ""
     local filterID=E.ItemID(query)
@@ -538,17 +433,19 @@ local function Switch(id)
     searching=nil
     window:UnregisterEvent("ITEM_DATA_LOAD_RESULT")
     wipe(pending)
-    marketJob,marketRows,provider=nil,nil,nil
     accountRows=nil
     -- Detach old elements before changing the current tab.
     window.scroll:SetDataProvider(CreateDataProvider())
     tab=id-1
-    window.market:Activate(tab==6)
+    window.scroll:SetPoint("TOPLEFT",20,-96)
+    window.scroll:SetPoint("BOTTOMLEFT",20,46)
+    window.detail.plot:SetPoint("BOTTOMRIGHT",-20,98)
+    window.detail.plot.start=nil
     window.accounts:Activate(tab==4)
     NativeEconomyCharacterDB.ui=NativeEconomyCharacterDB.ui or {}
     NativeEconomyCharacterDB.ui.lastTab=tab
     window.section=sections[tab]
-    window.detail:SetDepth(tab==6)
+    window.detail:SetDepth(false)
     window.search.action:Enable()
     window.search.action:SetText(tab==4 and "Price history" or "Search")
     window.disabled:SetShown(tab==0 and not E.Enabled("wealth"))
@@ -708,15 +605,13 @@ local function CreateWindow()
         f.accounts:Activate(true)
         Populate()
     end)
-    f.market=E.TradeControls(f,Populate,function() return selected end)
     f:SetScript("OnEvent",function(_,_,id,success)
         if not E.Number(id) or pending[id]~=layouts[tab] or not pending[id] then return end
         pending[id]=nil
         if not next(pending) then f:UnregisterEvent("ITEM_DATA_LOAD_RESULT") end
         if not issecretvalue(success) and success and f:IsVisible() then
             local batch=ns.queueViews()
-            if tab==6 then batch.items[id]=true
-            elseif sortKey[tab]=="name" or queries[tab] and queries[tab]~="" then
+            if sortKey[tab]=="name" or queries[tab] and queries[tab]~="" then
                 batch.loadedLayout=layouts[tab]
             else
                 f.scroll:ForEachFrame(function(row,item)
@@ -729,7 +624,6 @@ local function CreateWindow()
         end
     end)
     f:HookScript("OnHide",function()
-        marketJob,marketRows,provider=nil,nil,nil
         pendingDockOpen=nil
         CancelFilter()
         f:UnregisterEvent("ITEM_DATA_LOAD_RESULT")
@@ -753,7 +647,7 @@ local function CreateWindow()
 end
 
 function ns.openTab(target,toggle,query)
-    if InCombatLockdown() then return end
+    if InCombatLockdown() or not sections[target] then return end
     pendingDockOpen=nil
     if toggle and window and window:IsShown() and target==tab then window:Hide();return end
     if not window then window=CreateWindow() end
@@ -813,7 +707,7 @@ function ns.inspectorRefresh(days)
 end
 
 function ns.favoritesChanged()
-    if (tab==1 or tab==6) and window:IsVisible() then ns.queueViews().favorites=true end
+    if tab==1 and window:IsVisible() then ns.queueViews().favorites=true end
 end
 function ns.holdingsChanged(items,auctions,transactions)
     if not window or not window:IsVisible() then return end
@@ -860,11 +754,6 @@ function ns.refreshWindow(batch)
         return
     end
     if batch.geometry then window.detail.plot.start=nil end
-    if tab==6 then
-        if batch.all or E.RefilterTrades(batch) then Populate();return end
-        UpdateMarket(batch.items)
-        if batch.favorites or batch.owned then window.market:Favorite(selected) end
-    end
     if batch.loadedLayout==layouts[tab] or tab==1 and batch.favorites or tab==2 and batch.inventory or tab==3 and batch.auctions
         or tab==4 and batch.transactions then
         Populate()

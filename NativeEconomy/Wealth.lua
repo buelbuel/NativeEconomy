@@ -808,7 +808,6 @@ function ns.dashboardResized()
     end
 end
 function ns.scanStatusChanged()
-    if ns.marketStatus then ns.marketStatus() end
     if not window or not window:IsVisible() then return end
     if scanTimer then scanTimer:Cancel() end
     local enabled,label,hint,countdown=E.ScanState()

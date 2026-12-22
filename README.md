@@ -18,17 +18,9 @@ Use `/ne`, the addon compartment or the Combined Backpack coin to toggle the las
 
 Use `/ne options` to open **Settings → AddOns → NativeEconomy**. Choose Native or Modern appearance, the default chart period, docking and tracking options.
 
-- **Modern** uses a charcoal surface, flat navigation and compact controls. **Native** keeps Blizzard’s artwork. Both use the same seven tabs.
+- **Modern** uses a charcoal surface, flat navigation and compact controls. **Native** keeps Blizzard’s artwork. Both use the same six tabs.
 - Set width and scale in `/ne options`. Floating remembers the character’s position. **Reset position** centers it. Docking follows the Auction House (right by default) or Combined Backpack (left by default). Choose a side for each. The window opens and closes with its target.
 - The list and inspector stay side by side. If the chosen side cannot fit the window and tabs, the window temporarily floats. Reduce width or scale, or choose the other side. Opening manually with the parent closed also floats. Dragging while floating saves that position.
-
-## Market and manual trading
-
-Open `/ne market`. At a faction capital Auction House choose **Scan AH**, or complete an individual search in Blizzard’s auction window. The mode menu shows all opportunities, resale, asks below the prior seven-day median, low supply (up to five units), increases or decreases since the previous observation. **Filters** limits results to favorites, owned items, minimum total profit, minimum ROI or maximum investment. Monetary filters use silver. Zero clears a limit.
-
-Resale ranks estimated **total** profit across the five lowest distinct levels. The estimate buys eligible whole lots below a target ask, subtracts their exact buyouts from projected proceeds after a 5% cut and excludes identifiable own lots. Hover a row for return, deposit risk and historical context. Deposits are refundable on sale and can be lost on expiry. These are asking prices. Verify demand, variants and ownership before buying.
-
-**Search in AH** opens Blizzard’s buying UI or searches by name when a scan lacks an exact key. **Sell owned item** selects a matching auctionable bag item. Confirm purchases and listings in Blizzard’s UI. The Watchlist action uses Blizzard Favorites. Mixed or unverified variants require a specific search for resale and variant actions.
 
 ## History and depth
 

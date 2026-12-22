@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.1
+
+- Remove the experimental Market tab and its dedicated trading controls from the main addon. The full implementation is preserved on `feature/market`.
+- Keep item price history, market depth, scanning, wealth, transaction and crafting features.
+
 ## 1.3.0
 
 - Check local and Umbral coverage separately with `/ne status` for Peacebloom or `/ne status 4424` for another item. Daily history survives missing intraday data and expired quotes.

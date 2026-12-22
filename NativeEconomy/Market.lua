@@ -1,5 +1,5 @@
 local _,ns=...
-local E,AH=ns.economy,C_AuctionHouse
+local E=ns.economy
 local floor=math.floor
 
 -- Five distinct unit asks, each followed by total units, eligible units
@@ -89,10 +89,6 @@ function E.Depth(id)
     local at=b.at or E.LocalScans().depthAt
     if at and time()-at<3600 then return b,at,b.at and "AH search" or "AH scan" end
 end
-function E.DepthSources() return books,overrides,count end
-function E.BookKey(id,b)
-    return b.key or AH.MakeItemKey(id,0,b.suffix or 0,0)
-end
 
 -- Compare whole price levels. A higher target must clear every cheaper
 -- eligible lot. Use the best total net among the observed targets.
@@ -145,61 +141,3 @@ function E.Analysis(id)
     return a
 end
 
-local function SellLocation(id,key)
-    for bag=0,NUM_TOTAL_BAG_FRAMES do
-        local slots=C_Container.GetContainerNumSlots(bag)
-        if not E.Number(slots) then return end
-        for slot=1,slots do
-            local item=C_Container.GetContainerItemID(bag,slot)
-            if E.Number(item) and item==id then
-                local loc=ItemLocation:CreateFromBagAndSlot(bag,slot)
-                local valid=AH.IsSellItemValid(loc,false)
-                if not issecretvalue(valid) and valid then
-                    local actual=AH.GetItemKeyFromItem(loc)
-                    if E.Table(actual) and not hasanysecretvalues(actual.itemSuffix,actual.battlePetSpeciesID,actual.itemLevel)
-                        and actual.itemSuffix==key.itemSuffix and actual.battlePetSpeciesID==key.battlePetSpeciesID
-                        and (key.itemLevel==0 or actual.itemLevel==key.itemLevel) then return loc end
-                end
-            end
-        end
-    end
-end
-function E.MarketAction(id,action)
-    if InCombatLockdown() then return "Unavailable in combat." end
-    local f=AuctionHouseFrame
-    if not f or not f:IsVisible() or not E.AtFactionHouse() then return "Open the faction Auction House." end
-    local b=E.Depth(id)
-    if not b then return "Refresh this item's market depth." end
-    local key=E.BookKey(id,b)
-    if action=="favorite" then
-        if b.mixed then return "Search a single variant first." end
-        if not AH.FavoritesAreAvailable() then return "Favorites unavailable." end
-        local state=AH.IsFavoriteItem(key)
-        if issecretvalue(state) or type(state)~="boolean" then return "Favorite status unavailable." end
-        if not state and AH.HasMaxFavorites() then return "Watchlist full. Remove a favorite first." end
-        AH.SetFavoriteItem(key,not state)
-        return
-    end
-    if AuctionHouseMultisellProgressFrame:IsShown() then return "Wait for posting to finish." end
-    if action=="sell" then
-        if b.mixed then return "Search a single variant first." end
-        local loc=SellLocation(id,key)
-        if not loc then return "No matching auctionable item in your bags." end
-        local status=AH.GetItemCommodityStatus(loc)
-        if not E.Number(status) or status==Enum.ItemCommodityStatus.Unknown then return "Item data unavailable." end
-        f:SetPostItem(loc)
-    else
-        if not AH.IsThrottledMessageSystemReady() then return "Auction House busy. Try again shortly." end
-        local info=AH.GetItemKeyInfo(key)
-        if b.mixed or not b.key and not b.commodity and (not E.Table(info) or issecretvalue(info.isCommodity) or not info.isCommodity) then
-            local name=C_Item.GetItemNameByID(id)
-            if issecretvalue(name) or not name then return "Item name unavailable." end
-            f:SetDisplayMode(AuctionHouseFrameDisplayMode.Buy)
-            f.SearchBar:SetSearchText(name)
-            f.SearchBar:StartSearch()
-            return
-        end
-        if not E.Table(info) or issecretvalue(info.isCommodity) then return "Item data unavailable. Search by name in the Auction House." end
-        f:SelectBrowseResult({itemKey=key,minPrice=b[1]})
-    end
-end
