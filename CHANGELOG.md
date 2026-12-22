@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.3
+
+- Replace the profit and cashflow interface with a compact transaction history: item, quantity, type, recorded amount and date, plus simple filters and details.
+- Remove FIFO acquisition tracking, crafting-cost attribution and loot accounting from the runtime. Preserve the complete implementation on `feature/profit`.
+- Retain auction and invoice reconciliation, price history, wealth tracking, recipe estimates and vendor comparisons.
+
 ## 1.3.2
 
 - Retain hourly Umbral snapshots as explicitly delayed valuation references from 60 minutes up to three hours after observation. Keep local quotes and depth limited to one hour.

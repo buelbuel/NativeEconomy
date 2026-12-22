@@ -30,19 +30,15 @@ Searches retain quarter-hour closing observations for 24 hours, the preceding ch
 
 Local quotes and depth expire after 60 minutes. Umbral snapshots older than 60 minutes are marked delayed and may be used for valuation estimates until three hours after observation. Selling recommendations and crafting profitability require quotes under 60 minutes old. Expiration leaves historical charts available.
 
-## Transactions and profit
+## Transaction history
 
-Enable wealth tracking and visit Blizzard’s Auctions tab and mailbox. Open `/ne history` for **All**, **Sales**, **Purchases** or **Profit**. Use `/ne profit` to open Profit directly. Choose Today, 7, 30 or 90 local calendar days. The totals cover all transaction types matching the search and period.
+Enable wealth tracking and visit Blizzard’s Auctions tab and mailbox. Open `/ne history` to see the last 90 days of recorded transactions, newest first. Filter by All, Sales, Purchases or Returns, or search for an item.
 
-- **Net sales** use the selling price minus commission. A returned deposit is separate. A pending invoice can show its expected amount before settlement.
-- **AH cashflow** counts sales when first observed payable, purchases when confirmed and lost deposits on confirmed full-lot cancellations or expirations with a known posting deposit. Missing amounts mark cashflow partial. Purchases include unsold stock.
-- **Profit** subtracts matched acquisition costs from settled net sales. **Unmatched** shows net revenue with unknown costs. Tracked buyer mail, bag changes and postings allow a first-in, first-out estimate marked **~**. Mixed stock or unexplained inventory movement can break the match. Unknown acquisition costs remain unknown; confirmed net revenue is still reported.
+The list shows item, quantity, type, recorded amount and date. Sales awaiting payment are marked Pending. Amounts are the observed auction payout (including returned deposit), known net proceeds when no payout is available, purchase total or confirmed lost deposit. The detail pane labels the amount explicitly. Missing amounts remain blank rather than being estimated.
 
-Select a transaction for its status and amounts. Hover the row for IDs, invoice details and auction quantities. Cancellation notices are pending until an attachment confirms the return. When a return uniquely matches the posting, its remaining cost follows the stock through collection and reposting. FIFO divides integer copper by cumulative quantity, rounding down each cumulative share. Selling 5 of 48 units purchased for 9,085 copper assigns 946 copper to the sale and leaves 8,139 copper with the remainder.
+Select a transaction to inspect its status and recorded amounts. Use **Price history** to open the item's chart when its ID is known. Cancellation and expiry quantities require a confirmed return attachment. Partial sales and incoming payments are reconciled with owned auctions and mail. Previously collected mail cannot supply fields the addon never observed.
 
-For simple crafts, NativeEconomy compares the actual product and quantity with bag changes for required ingredients. Observed non-container loot has zero direct purchase cost. Existing materials of unknown origin have unknown cost. The estimated material value uses fresh prices observed at crafting time. Crafting margin subtracts that value from net proceeds. Realized profit uses direct costs only. Optional or alternative reagents, ambiguous changes and missing evidence can leave costs unknown.
-
-**Price history** requires a verified ID or a unique exact name match. Ambiguous names stay unresolved. Seller letters lack auction IDs, so not every sale can be linked. Collected mail cannot supply fields the addon never observed. Use `/ne status` for transaction counts and matching gaps.
+The experimental realized-profit and acquisition-cost tracker is preserved on [feature/profit](https://github.com/buelbuel/NativeEconomy/tree/feature/profit), but is not part of the main addon. Recipe and auction-versus-vendor estimates remain available.
 
 ## Selling recommendations
 
