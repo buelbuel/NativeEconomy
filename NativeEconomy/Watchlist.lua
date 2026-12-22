@@ -135,9 +135,7 @@ local function SetupRow(row, item)
             value=tostring(value)
         elseif key=="kind" or key=="status" then
             value = value or "—"
-        elseif key=="profit" then
-            value=value and ((item.estimate and "~" or "")..E.Signed(value,true)) or "—"
-        elseif key=="value" or key=="amount" or key=="net" or key=="cost" then
+        elseif key=="value" or key=="amount" then
             value = E.Money(value,true)
         elseif key=="at" then
             value = date("%d.%m %H:%M",value)
@@ -186,7 +184,7 @@ local function Sort(items)
         local column = layouts[tab][i]
         header:SetShown(column~=nil)
         if column then
-            header:SetPoint("TOPLEFT",20+x,tab==4 and -125 or -76)
+            header:SetPoint("TOPLEFT",20+x,tab==4 and -101 or -76)
             header:SetWidth(column[3])
             header:SetText(column[1])
             header.arrow:SetShown(column[2]==key)
@@ -656,9 +654,9 @@ function ns.openTab(target,toggle,query)
     window:Raise()
     SelectTab(target+1)
 end
-function ns.openHistory(profit)
+function ns.openHistory()
     if InCombatLockdown() then return end
-    layouts[4],sortKey[4]=E.AccountMode(profit and 4 or 1)
+    layouts[4],sortKey[4]=E.AccountMode(1)
     descending[4]=true
     ns.openTab(4)
 end

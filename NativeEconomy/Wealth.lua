@@ -36,8 +36,6 @@ end
 
 -- Merge all changed bags before invalidating prices. Moving stacks between
 -- bags or sorting the backpack does not change the character's holdings.
-local initialBags=true
-local deferred={}
 local function ScanBags()
     local changed
     for id in pairs(dirtyBags) do
@@ -61,31 +59,15 @@ local function ScanBags()
         valuation.bagIncomplete=incomplete
         changed=true
     end
-    -- Keep FIFO evidence at the last complete snapshot while an unreadable
-    -- bag is excluded from wealth. Reconcile only the combined change.
-    if incomplete then
-        for item,n in pairs(delta) do deferred[item]=(deferred[item] or 0)+n end
-    elseif next(deferred) then
-        for item,n in pairs(deferred) do
-            delta[item]=(delta[item] or 0)+n
-            local old=(bags[item] or 0)-n
-            bags[item]=old>0 and old or nil
-        end
-        wipe(deferred)
-        valuation.bag=nil
-    end
-    if not initialBags and not incomplete then E.ProductionBatch(delta,bags) end
     for item,n in pairs(delta) do
         if n~=0 then
             local total=(bags[item] or 0)+n
             E.IndexName(item)
-            if not incomplete then E.BagEvidence(item,bags[item] or 0,total,initialBags) end
             bags[item]=total>0 and total or nil
             valuation.bag=nil
             changed=true
         end
     end
-    if initialBags and not incomplete then E.ValidateStock(bags);initialBags=false end
     wipe(delta)
     return changed
 end
@@ -854,7 +836,6 @@ function ns.wealthPricesChanged(id,old,new,coverageChanged)
     if window and window:IsVisible() then return Reprice end
 end
 function ns.wealthRefresh()
-    if not E.Enabled("wealth") then E.BreakStock() end
     if not E.Enabled("wealth") then
         ClearPosts()
         E.ClearPurchases()
