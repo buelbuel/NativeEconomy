@@ -142,7 +142,7 @@ local function SetupRow(row, item)
         elseif key=="at" then
             value = date("%d.%m %H:%M",value)
         elseif key=="price" then
-            value = E.Money(E.Price(item.id))
+            value = E.DisplayPrice(item.id)
         elseif key=="buyout" or key=="bid" then
             value = item.sold and key=="bid" and ((item.expires or item.amount) and "Incoming" or "Check mail") or E.Money(value)
         elseif key=="expires" then
@@ -771,7 +771,7 @@ function ns.refreshWindow(batch)
             if not priceOrder or not UpdateOrder(batch.items) then
                 window.scroll:ForEachFrame(function(row,item)
                     if batch.reprice or batch.items[item.id] then
-                        row.cells[1]:SetText(E.Money(E.Price(item.id)))
+                        row.cells[1]:SetText(E.DisplayPrice(item.id))
                     end
                 end)
             end

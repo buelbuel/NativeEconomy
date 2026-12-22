@@ -120,6 +120,10 @@ function E.AddSelling(tip,id,count,price,data,location,info,boundOnly)
         tip:AddLine("Faction prices only · sale estimate unavailable",unpack(gray))
         return
     end
+    if E.DelayedPrice(id) then
+        tip:AddLine("No fresh price · refresh before selling",unpack(gray))
+        return
+    end
     if not price or price~=floor(price) then
         tip:AddLine("Market price unavailable",unpack(gray))
         return

@@ -157,16 +157,16 @@ local function AddPrices(tooltip,data)
     if not E.Number(count) or count<1 then count=1 end
     if at then
         local color=q.price and E.colors.gold or E.colors.missing
-        tooltip:AddDoubleLine("AH latest / unit",q.unit,0.85,0.75,0.42,unpack(color))
+        tooltip:AddDoubleLine(E.DelayedPrice(id) and "AH last known / unit" or "AH latest / unit",q.unit,0.85,0.75,0.42,unpack(color))
         if count>1 and q.price then
             if count~=q.count then
                 q.count=count
-                q.label="AH latest / ×"..count
+                q.label=(E.DelayedPrice(id) and "AH last known / ×" or "AH latest / ×")..count
                 q.stack=E.Money(q.price*count)
             end
             tooltip:AddDoubleLine(q.label,q.stack,0.85,0.75,0.42,unpack(color))
         end
-        if now-at>7200 then tooltip:AddLine("AH snapshot older than 2 hours",0.9,0.5,0.2) end
+        if E.DelayedPrice(id) then tooltip:AddLine("Delayed snapshot · valuation reference only",0.9,0.65,0.3) end
         tooltip:AddLine(source.." · "..math.max(0,math.floor((now-at)/60)).."m old",0.55,0.55,0.55)
     elseif not E.Enabled("selling") then
         tooltip:AddLine("AH: no prices — scan from Economy",unpack(E.colors.missing))
@@ -367,7 +367,7 @@ function E.PriceStatus(id)
     local _,at,source=E.PriceInfo(id)
     if not at and E.HasPrices() then return "AH searches · partial coverage" end
     if not at then return "|cff9e9e9eNo market prices loaded|r" end
-    return source.." · "..date("%H:%M",at).." · "..math.max(0,math.floor((time()-at)/60)).."m old"
+    return source..(E.DelayedPrice(id) and " (delayed)" or "").." · "..date("%H:%M",at).." · "..math.max(0,math.floor((time()-at)/60)).."m old"
 end
 function E.ClearQuotes()
     quotes={}
@@ -427,13 +427,15 @@ function ns.pricesChanged(changed)
         ns.invalidateRecipes()
     end
 end
-function ns.itemPriceChanged(id,old,new,coverageChanged)
+function ns.itemPriceChanged(id,old,new,coverageChanged,freshChanged)
     local batch=ns.queueViews()
     -- A timestamp-only update still affects the inspector and tooltip.
     batch.items[id]=batch.items[id] or old~=new
     if old~=new then
         local refresh=ns.wealthPricesChanged(id,old,new,coverageChanged)
         batch.wealth=refresh or batch.wealth
+        ns.invalidateRecipes(id,batch)
+    elseif freshChanged then
         ns.invalidateRecipes(id,batch)
     end
 end

@@ -93,6 +93,7 @@ local function Depth(view)
 end
 
 local function UpdatePrice(view)
+    view.latestLabel:SetText(E.DelayedPrice(view.itemID) and "Last Known Price" or "Latest Price")
     E.Value(view.latest,E.Price(view.itemID),E.colors.gold)
     view.status:SetText(E.PriceStatus(view.itemID))
     UpdateOwned(view)
@@ -121,6 +122,7 @@ local function ShowItem(view, id, entry)
     panel:SetPortraitToAsset(icon)
     panel:SetPortraitTexCoord(0,1,0,1)
     view:Show()
+    view.latestLabel:SetText(E.DelayedPrice(id) and "Last Known Price" or "Latest Price")
     E.Value(view.latest, E.Price(id), E.colors.gold)
     E.Value(view.median, E.Median7(id), E.colors.gold)
     UpdateOwned(view)
@@ -140,6 +142,7 @@ function E.Inspector(panel, days, onPeriod)
         local x = 20 + (i-1)*132
         local label = E.Text(view, "GameFontHighlightSmall", x, -45, 124)
         label:SetText(name)
+        if i==1 then view.latestLabel=label end
         label:SetTextColor(unpack(i <= 2 and E.colors.gold or E.colors.inventory))
         local value = E.Text(view, "GameFontHighlight", x, -62, 124)
         value:SetWordWrap(false)

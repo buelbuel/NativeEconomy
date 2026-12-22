@@ -421,7 +421,7 @@ function E.OwnedTooltip(owner)
     if returned>0 then GameTooltip:AddDoubleLine("Auction returns",tostring(returned),1,1,1,unpack(E.colors.auctions)) end
     if purchased>0 then GameTooltip:AddDoubleLine("Uncollected purchases",tostring(purchased),1,1,1,unpack(E.colors.auctions)) end
     GameTooltip:AddDoubleLine("Known total",tostring(total or "—"))
-    GameTooltip:AddDoubleLine("Price per unit",E.Money(price),1,1,1,unpack(E.colors.gold))
+    GameTooltip:AddDoubleLine(E.DelayedPrice(id) and "Last known price per unit" or "Price per unit",E.Money(price),1,1,1,unpack(E.colors.gold))
     GameTooltip:AddDoubleLine("Owned value",E.Money(total and price and total*price),1,1,1,unpack(E.colors.inventory))
     if E.Enabled("selling") and E.Enabled("wealth") and not InCombatLockdown() then
         local n,_,_,bound=E.StockListing(id)
@@ -458,7 +458,8 @@ local function Totals(now)
     -- change without changing any quantities or snapshot ages.
     t.mailFresh,t.bankFresh,t.ahFresh,t.unknown=mail,bank,ah,unknown
     local notes={}
-    if not loaded then notes[#notes+1]="No market prices" end
+    if not loaded then notes[#notes+1]="No market prices"
+    elseif E.DelayedPrice() then notes[#notes+1]="Delayed market estimates" end
     if t.bagIncomplete then notes[#notes+1]="Incomplete inventory scan" end
     if unknown>0 then notes[#notes+1]=unknown.." unpriced units" end
     if not db.bank then notes[#notes+1]="Bank not visited"

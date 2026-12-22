@@ -86,18 +86,23 @@ local prices,updated,source,online,scans,searches
 local importStatus="Not loaded"
 function E.ImportStatus() return importStatus end
 local searchCount=0
-local lifetime=3600
-local expiryTimer,deadline
-local function Fresh(at,now)
-    return E.Number(at) and at>0 and at<=now and now-at<lifetime
+local lifetime,providerLifetime=3600,10800
+local expiryTimer,deadline,delayed
+local function Fresh(at,now,ttl)
+    return E.Number(at) and at>0 and at<=now and now-at<(ttl or lifetime)
 end
 local Expire
-local function Schedule(at,now)
-    local due=at+lifetime
+local function Schedule(at,now,ttl)
+    local due=at+(ttl or lifetime)
     if deadline and deadline<=due then return end
     if expiryTimer then expiryTimer:Cancel() end
     deadline=due
     expiryTimer=C_Timer.NewTimer(due-now,Expire)
+end
+-- Provider publication and the required UI reload can lag the hourly fetch.
+-- Keep an explicitly delayed reference for valuations, not trade decisions.
+local function ScheduleQuote(now)
+    if updated then Schedule(updated,now,source=="Umbral Market" and delayed and providerLifetime or lifetime) end
 end
 function E.ScheduleDepth(at) Schedule(at,time()) end
 function E.LocalScans() return scans end
@@ -159,7 +164,7 @@ function E.ResolvePrices(market)
         local current="missing or invalid"
         if E.Number(data.updated) and data.updated>0 and data.updated<=now and E.Table(data.current) and next(data.current) then
             online.current,online.updated=data.current,data.updated
-            current=Fresh(data.updated,now) and "fresh" or "expired"
+            current=Fresh(data.updated,now) and "fresh" or Fresh(data.updated,now,providerLifetime) and "delayed reference" or "expired"
         end
         importStatus=market.." · Daily "..daily.." · Intraday "..hourly.." · Quote "..current
     end
@@ -184,21 +189,21 @@ function E.ResolvePrices(market)
     end
     local previous=prices
     local stamp=online and online.updated
-    if online and Fresh(stamp,now)
+    if online and Fresh(stamp,now,providerLifetime)
         and E.Table(online.current) and next(online.current) and (not latest or stamp>latest.at) then
         prices,updated,source=online.current,stamp,"Umbral Market"
     else
-        -- Data.lua can only change on reload. Keep its encoded history.
-        if online then online.current=nil end
+        -- Keep validated historical observations even when no longer usable as quotes.
         if latest then
             prices,updated,source=latest.prices,latest.at,"AH scan"
         else
             prices,updated,source=nil,nil,nil
         end
     end
+    delayed=source=="Umbral Market" and not Fresh(updated,now)
     charts,chartCount={},0
     E.ClearQuotes()
-    if updated then Schedule(updated,now) end
+    ScheduleQuote(now)
     if earliest then Schedule(earliest,now) end
     return previous~=prices or removed==true
 end
@@ -212,8 +217,11 @@ end
 
 Expire=function()
     local now=time()
-    if updated and not Fresh(updated,now) or scans and scans.depthAt and not Fresh(scans.depthAt,now) then
-        ns.pricesChanged(E.ResolvePrices(E.Market()))
+    if updated and (not Fresh(updated,now,source=="Umbral Market" and providerLifetime or lifetime)
+        or source=="Umbral Market" and not delayed and not Fresh(updated,now))
+        or scans and scans.depthAt and not Fresh(scans.depthAt,now) then
+        E.ResolvePrices(E.Market())
+        ns.pricesChanged(true)
         return
     end
     -- Expiring searches leave complete snapshots and chart caches intact.
@@ -227,11 +235,12 @@ Expire=function()
                 local old=Lookup(id)
                 searches[id]=nil
                 searchCount=searchCount-1
-                ns.itemPriceChanged(id,old,Lookup(id),not prices and searchCount==0)
+                local new=Lookup(id)
+                ns.itemPriceChanged(id,old,new,not prices and searchCount==0,delayed)
             elseif not earliest or q.at<earliest then earliest=q.at end
         end
     end
-    if updated then Schedule(updated,now) end
+    ScheduleQuote(now)
     if earliest then Schedule(earliest,now) end
 end
 function E.Latest()
@@ -252,6 +261,18 @@ local secret=issecretvalue
 function E.Price(id)
     if (secret and secret(id)) or type(id)~="number" or id<=0 then return end
     return (E.PriceInfo(id))
+end
+function E.FreshPrice(id)
+    local price,at=E.PriceInfo(id)
+    if price and Fresh(at,time()) then return price end
+end
+function E.DelayedPrice(id)
+    local _,at,origin=E.PriceInfo(id)
+    return origin=="Umbral Market" and at and not Fresh(at,time()) or false
+end
+function E.DisplayPrice(id)
+    local price=E.Price(id)
+    return (price and E.DelayedPrice(id) and "~" or "")..E.Money(price)
 end
 
 function E.SearchPrice(id,price,at)
@@ -299,13 +320,13 @@ function E.SearchPrice(id,price,at)
         if charts[key] then charts[key]=nil;chartCount=chartCount-1 end
     end
     Schedule(at,now)
-    local old=Lookup(id)
+    local old,oldAt=Lookup(id)
     local first=not prices and searchCount==0
     if not q then searchCount=searchCount+1 end
     q=q or {}
     q.price,q.at=price,at
     searches[id]=q
-    ns.itemPriceChanged(id,old,price,first)
+    ns.itemPriceChanged(id,old,price,first,oldAt and not Fresh(oldAt,now))
 end
 
 -- Resolve ties in order of precision. Daily aggregates without a time
@@ -392,8 +413,8 @@ function E.History(id,hourly,days,uncached)
             if scan and scan.prices[id] and (not last or scan.at>last) then Add(scan.at,scan.prices[id],"AH scan") end
         end
     end
-    -- Only a fresh current quote augments the historical series.
-    if online and online.current and Fresh(online.updated,now) then
+    -- A validated observation remains historical evidence after expiry.
+    if online and online.current then
         Add(online.updated,online.current[id],"Umbral Market")
     end
     local value,stamp,origin=Lookup(id)

@@ -49,12 +49,12 @@ local function Estimate(recipe)
     end
     local items=recipes[id]
     if not items then return end
-    local price=E.Price(items.output)
+    local price=E.FreshPrice(items.output)
     estimates[id]=false
     if not price then return end
     local cost=0
     for i=1,#items,2 do
-        local p=E.Price(items[i])
+        local p=E.FreshPrice(items[i])
         if not p then return end
         cost=cost+p*items[i+1]
     end
@@ -230,7 +230,7 @@ function E.ProductionBatch(delta,bags)
         if used<=0 or used%n~=0 or casts and casts~=used/n then return end
         casts=used/n
         local cost=E.IngredientCost(id,used,bags[id])
-        local price=E.Price(id)
+        local price=E.FreshPrice(id)
         direct=direct and cost and direct+cost
         materials=materials and price and materials+used*price
     end
