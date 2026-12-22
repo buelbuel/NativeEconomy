@@ -28,7 +28,7 @@ Switch between **History** and **Market depth** in the shared inspector. Depth s
 
 Searches retain quarter-hour closing observations for 24 hours, the preceding change within a bucket and daily lows for 90 UTC days. Local scans, searches and optional companion data share a chart. Hover for source and time. Day-only observations are marked as such. History groups variants by base item ID. Local records are saved per character and isolated by region, ruleset and faction.
 
-Current quotes and depth expire independently after 60 minutes, including across reloads. Expiration leaves historical charts available.
+Local quotes and depth expire after 60 minutes. Umbral snapshots older than 60 minutes are marked delayed and may be used for valuation estimates until three hours after observation. Selling recommendations and crafting profitability require quotes under 60 minutes old. Expiration leaves historical charts available.
 
 ## Transactions and profit
 
@@ -64,7 +64,7 @@ An addon update can replace generated `Data.lua` with the empty bundled file. Ch
 
 Use `/ne status` for Peacebloom (2447), or `/ne status <itemID>`. Accepted timestamps describe the entire market. The item lines count positive observations in the last 90 UTC days and 24 hours. Coincident times share one chart point. Provider coverage varies by item. Intraday coverage accumulates from companion snapshots.
 
-The optional Windows x64 companion shows the selected installation, market and refresh times in a native window. It can minimize to the system tray. It imports prices and history from [Umbral Market](https://umbralmarket.com/forever). All quotes, including local scans and individual searches, expire 60 minutes after observation, even after a fresh download. Older history remains chartable. Only fresh quotes contribute to estimates.
+The optional Windows x64 companion shows the selected installation, market and refresh times in a native window. It can minimize to the system tray. It imports prices and history from [Umbral Market](https://umbralmarket.com/forever). Downloads do not reset observation age. Umbral snapshots remain usable as delayed valuation references for up to three hours; local quotes and market depth retain their one-hour limit. Selling recommendations and crafting profitability require fresh prices. Older history remains chartable.
 
 Download [NativeEconomy-Companion.exe](https://github.com/buelbuel/NativeEconomy/releases/latest/download/NativeEconomy-Companion.exe) from [GitHub Releases](https://github.com/buelbuel/NativeEconomy/releases). See the [companion guide](tools/companion/README.md) for market selection and updates.
 

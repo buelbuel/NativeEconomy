@@ -14,6 +14,9 @@ import (
 // once per hour. Manual refresh and restarts share this cooldown.
 const syncInterval = time.Hour
 
+// Delayed provider snapshots remain indicative valuation references in Lua.
+const valuationLifetime = 3 * time.Hour
+
 func syncFiles(c config) (attempt, backup string) {
 	prefix := filepath.Join(c.cacheDir, ".ne-sync-"+c.region+"-"+c.ruleset+"-"+c.faction)
 	return prefix + ".attempt", prefix + ".data"

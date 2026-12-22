@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.2
+
+- Retain hourly Umbral snapshots as explicitly delayed valuation references from 60 minutes up to three hours after observation. Keep local quotes and depth limited to one hour.
+- Require fresh quotes for selling recommendations and crafting profitability; show delayed prices in the dashboard, lists, inspector and tooltips.
+- Clarify companion snapshot validity without increasing download frequency.
+
 ## 1.3.1
 
 - Remove the experimental Market tab and its dedicated trading controls from the main addon. The full implementation is preserved on `feature/market`.

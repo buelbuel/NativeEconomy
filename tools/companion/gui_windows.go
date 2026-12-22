@@ -170,7 +170,7 @@ func update() {
 	}
 	if r.snapshot > 0 {
 		stamp := time.Unix(r.snapshot, 0)
-		setText(app.snapshot, stamp.Format(time.DateTime)+"   ·   Expires "+stamp.Add(syncInterval).Format("15:04:05"))
+		setText(app.snapshot, stamp.Format(time.DateTime)+"   ·   Usable until "+stamp.Add(valuationLifetime).Format("15:04:05"))
 	}
 	if !r.last.IsZero() {
 		setText(app.last, fmt.Sprintf("%s   ·   %d history rows", r.last.Format(time.DateTime), r.count))
@@ -184,8 +184,10 @@ func update() {
 	case r.snapshot == 0:
 		setText(app.snapshot, "Daily history only")
 		setText(app.status, "Daily history ready. Use /reload in WoW.")
+	case time.Since(time.Unix(r.snapshot, 0)) >= valuationLifetime:
+		setText(app.status, "Snapshot expired. Historical prices remain available. Use /reload in WoW.")
 	case time.Since(time.Unix(r.snapshot, 0)) >= syncInterval:
-		setText(app.status, "The latest snapshot has expired. Only price history is available from this download.")
+		setText(app.status, "Delayed snapshot. Available for valuation estimates; fresh trading prices unavailable. Use /reload in WoW.")
 	case r.last.IsZero():
 		setText(app.status, "Cached data ready. Use /reload in WoW to import.")
 	default:

@@ -2,7 +2,7 @@
 
 Track gold, inventory, bank value, auctions and realized profit in World of Warcraft: Forever. NativeEconomy works independently.
 
-- Scan a faction capital Auction House or search items in Blizzard’s UI. View 24 hours of detailed asking prices, up to 90 days of daily history and five levels of market depth. Quotes and depth expire after an hour.
+- Scan a faction capital Auction House or search items in Blizzard’s UI. View 24 hours of detailed asking prices, up to 90 days of daily history and five levels of market depth. Local quotes and depth expire after an hour; delayed Umbral snapshots remain valuation references for up to three hours.
 - Use `/ne history` to review sales, purchases, lost deposits and cashflow over four periods. Open any invoice for details, even when the item ID or purchase cost is missing.
 - Use `/ne profit` for matched sales and unmatched revenue. Automatic FIFO estimates use observed purchases, crafting and matched returns. Hover for auction quantities and fees.
 - Compare auction and vendor values on item tooltips. Hold Shift for fees and deposit risk.

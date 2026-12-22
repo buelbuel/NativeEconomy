@@ -2,7 +2,7 @@
 
 [Download the optional Windows x64 app](https://github.com/buelbuel/NativeEconomy/releases/latest/download/NativeEconomy-Companion.exe) to update prices and history from [Umbral Market](https://umbralmarket.com/forever). Open the executable and check the market and addon path. Use **Select WoW folder** to change installations. Run `/reload` in WoW after a refresh.
 
-The window separates the last download this session from the market snapshot. Quotes expire 60 minutes after observation. **Refresh now** restores cached data during the hourly cooldown, including after an addon update. If current prices are unavailable, valid daily history can still be saved with the previous verified quotes or on its own. The addon loads each component independently. Longer provider waits also apply across restarts.
+The window separates the last download this session from the market snapshot. Provider prices are fresh for 60 minutes after observation and remain clearly marked valuation references for up to three hours. Downloading never resets observation age. **Refresh now** restores cached data during the hourly cooldown, including after an addon update. If current prices are unavailable, valid daily history can still be saved with the previous verified quotes or on its own. The addon loads each component independently. Longer provider waits also apply across restarts.
 
 Closing exits by default. Enable the tray checkbox to hide the window on minimize or close. Double-click the icon to restore it or right-click for **Open**, **Refresh now** and **Exit**.
 
