@@ -38,12 +38,16 @@ local function SelectItem(entry,temporary)
     window.scroll:ForEachFrame(function(row, item)
         row.selected:SetShown(item==entry)
     end)
-    if tab==4 then
-        window.accounts:Select(entry)
-    elseif entry.id then
+    if entry.id then
         window.detail:ShowItem(entry.id,entry)
+        window.empty:Hide()
+    else
+        window.detail:Hide()
+        window:SetTitle("NativeEconomy · "..sections[tab].." · "..entry.name)
+        window:SetPortraitToAsset(entry.icon)
+        window.empty:SetText("Price history unavailable · item ID unknown.")
+        window.empty:Show()
     end
-    window.empty:Hide()
 end
 
 local function HoverRow(row)
@@ -311,7 +315,6 @@ local function Populate()
         window.scroll:ScrollToElementData(selected,ScrollBoxConstants.AlignNearest,0,true)
     else
         window.detail:Hide()
-        if tab==4 then window.accounts.detail:Hide();window.search.action:Disable() end
         window:SetTitle("NativeEconomy · "..sections[tab])
         window:SetPortraitToAsset(E.icon)
     end
@@ -443,9 +446,10 @@ local function Switch(id)
     NativeEconomyCharacterDB.ui=NativeEconomyCharacterDB.ui or {}
     NativeEconomyCharacterDB.ui.lastTab=tab
     window.section=sections[tab]
-    window.detail:SetDepth(false)
+    window.detail:SetHistoryOnly(tab==4)
+    window.search.action:SetShown(tab~=4)
     window.search.action:Enable()
-    window.search.action:SetText(tab==4 and "Price history" or "Search")
+    window.search.box:SetWidth(tab==4 and 456 or 346)
     window.disabled:SetShown(tab==0 and not E.Enabled("wealth"))
     window.list:SetShown(tab~=0)
     window.search:SetShown(tab~=0)
@@ -530,16 +534,7 @@ local function CreateWindow()
         end)
     end)
     box:SetScript("OnEscapePressed",function(self) self:ClearFocus() end)
-    search.action=E.Button(search,"Search",0,0,104,function()
-        if tab~=4 then return ApplyQuery() end
-        if not selected or not selected.id then return end
-        if window.accounts.detail:IsShown() then
-            window.accounts.detail:Hide()
-            window.detail:SetDepth(false)
-            window.detail:ShowItem(selected.id,selected)
-            window.search.action:SetText("Details")
-        else window.accounts:Select(selected) end
-    end,"RIGHT")
+    search.action=E.Button(search,"Search",0,0,104,ApplyQuery,"RIGHT")
     E.StyleControl(box,"input")
     if box.clearButton then E.StyleControl(box.clearButton,"close") end
     search.box=box
@@ -775,7 +770,7 @@ function ns.refreshWindow(batch)
             end
         end
     end
-    if not selected or not selected.id or tab==4 and window.accounts.detail:IsShown() then return end
+    if not selected or not selected.id then return end
     if batch.geometry or batch.detail or batch.all then window.detail:ShowItem(selected.id,selected)
     elseif batch.items[selected.id]~=nil then window.detail:ShowItem(selected.id,selected)
     elseif batch.owned then window.detail:UpdateOwned() end

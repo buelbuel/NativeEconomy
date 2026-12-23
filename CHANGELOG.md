@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.4
+
+- Show the shared item price chart directly when selecting a History transaction. Remove the redundant transaction details panel and its toggle; retain invoice information in row tooltips.
+- Expand the History search field and hide market-depth controls in the History tab.
+
 ## 1.3.3
 
 - Replace the profit and cashflow interface with a compact transaction history: item, quantity, type, recorded amount and date, plus simple filters and details.

@@ -71,51 +71,12 @@ function E.AccountControls(f,change)
         b.segment=true
         bar.views[i]=b
     end
-    local detail=CreateFrame("Frame",nil,bar)
-    detail:SetPoint("TOPLEFT",f,"TOPLEFT",540,-41)
-    detail:SetPoint("BOTTOMRIGHT",f,"BOTTOMRIGHT",-20,12)
-    bar.detail=detail
-    local icon=detail:CreateTexture(nil,"ARTWORK")
-    icon:SetSize(30,30)
-    icon:SetPoint("TOPLEFT")
-    local title=E.Text(detail,"GameFontHighlight",39,-1,428)
-    title:SetWordWrap(false)
-    local sub=E.Text(detail,"GameFontDisableSmall",39,-18,435)
-    local fields={}
-    for i=1,5 do
-        fields[i]=E.Text(detail,"GameFontHighlight",0,-55-(i-1)*25,474)
-    end
     function bar:Activate(active)
         self:SetShown(active)
         if not active then return end
         for i,b in ipairs(self.views) do b:SetEnabled(i~=mode) end
         f.scroll:SetPoint("TOPLEFT",20,-121)
         f.scroll:SetPoint("BOTTOMLEFT",20,46)
-    end
-    function bar:Select(item)
-        local a=item.transaction
-        f.detail:Hide()
-        detail:Show()
-        f:SetTitle("NativeEconomy · History · "..a.kind)
-        f:SetPortraitToAsset(item.icon)
-        f.search.action:SetEnabled(item.id~=nil)
-        f.search.action:SetText("Price history")
-        title:SetText(item.name)
-        sub:SetText(a.kind.." · "..Date(a.at))
-        icon:SetTexture(item.icon)
-        for _,field in ipairs(fields) do field:SetText("") end
-        fields[1]:SetText("Quantity  "..tostring(a.quantity or "—"))
-        local amount,label=Amount(a)
-        if amount then fields[2]:SetText(label.."  "..Money(amount)) end
-        fields[3]:SetText("Status  "..Status(a))
-        if a.kind=="Sold" and a.netSale and label~="Net proceeds" then
-            fields[4]:SetText("Net proceeds  "..Money(a.netSale))
-        end
-        if a.kind=="Sold" and not a.paid then
-            fields[5]:SetText("Awaiting payable auction mail.")
-        elseif not amount and a.kind=="Bought" then
-            fields[5]:SetText("Purchase amount not recorded.")
-        end
     end
     return bar
 end

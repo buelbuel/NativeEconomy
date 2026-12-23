@@ -34,9 +34,9 @@ Local quotes and depth expire after 60 minutes. Umbral snapshots older than 60 m
 
 Enable wealth tracking and visit Blizzard’s Auctions tab and mailbox. Open `/ne history` to see the last 90 days of recorded transactions, newest first. Filter by All, Sales, Purchases or Returns, or search for an item.
 
-The list shows item, quantity, type, recorded amount and date. Sales awaiting payment are marked Pending. Amounts are the observed auction payout (including returned deposit), known net proceeds when no payout is available, purchase total or confirmed lost deposit. The detail pane labels the amount explicitly. Missing amounts remain blank rather than being estimated.
+The list shows item, quantity, type, recorded amount and date. Sales awaiting payment are marked Pending. Amounts are the observed auction payout (including returned deposit), known net proceeds when no payout is available, purchase total or confirmed lost deposit. Hover a transaction for its amount breakdown and payment status. Missing amounts remain blank rather than being estimated.
 
-Select a transaction to inspect its status and recorded amounts. Use **Price history** to open the item's chart when its ID is known. Cancellation and expiry quantities require a confirmed return attachment. Partial sales and incoming payments are reconciled with owned auctions and mail. Previously collected mail cannot supply fields the addon never observed.
+Select a transaction to display the item's price history directly. If its ID is unknown, the chart is unavailable until the item can be resolved. Cancellation and expiry quantities require a confirmed return attachment. Partial sales and incoming payments are reconciled with owned auctions and mail. Previously collected mail cannot supply fields the addon never observed.
 
 The experimental realized-profit and acquisition-cost tracker is preserved on [feature/profit](https://github.com/buelbuel/NativeEconomy/tree/feature/profit), but is not part of the main addon. Recipe and auction-versus-vendor estimates remain available.
 
