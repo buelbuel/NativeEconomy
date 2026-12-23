@@ -67,8 +67,7 @@ function E.AccountControls(f,change)
     bar:SetAllPoints()
     bar.views={}
     for i,title in ipairs(views) do
-        local b=E.Button(bar,title,20+(i-1)*117,-72,115,function() change(i) end)
-        b.segment=true
+        local b=E.Button(bar,title,20+(i-1)*117,-72,115,function() change(i) end,nil,false,true)
         bar.views[i]=b
     end
     function bar:Activate(active)

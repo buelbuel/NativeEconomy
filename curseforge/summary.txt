@@ -1,1 +1,1 @@
-Track wealth and auction prices in WoW Forever. Compare auction and vendor returns by stack. An optional Windows app updates market data.
+Track wealth, auction prices and transactions in WoW Forever. Compare vendor and auction returns with fresh quotes.

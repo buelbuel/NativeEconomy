@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.0
+
+- Restore Blizzard backpack artwork in Native. Modern integrates the tabs, close control, search fields, scroll thumb, lists and charts.
+- Align dashboard metrics and the backpack launcher. Include the tabs in dock height and show the source and age of observed availability.
+- Refresh bags when new listings arrive, exclude ambiguous duplicate payouts from estimates and refresh indicators at the delayed-price boundary. Keep History focused on transactions and price charts.
+
 ## 1.3.4
 
 - Show the shared item price chart directly when selecting a History transaction. Remove the redundant transaction details panel and its toggle; retain invoice information in row tooltips.

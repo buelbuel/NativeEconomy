@@ -187,7 +187,7 @@ function E.ResolvePrices(market)
             end
         end
     end
-    local previous=prices
+    local previous,wasDelayed=prices,delayed
     local stamp=online and online.updated
     if online and Fresh(stamp,now,providerLifetime)
         and E.Table(online.current) and next(online.current) and (not latest or stamp>latest.at) then
@@ -205,7 +205,7 @@ function E.ResolvePrices(market)
     E.ClearQuotes()
     ScheduleQuote(now)
     if earliest then Schedule(earliest,now) end
-    return previous~=prices or removed==true
+    return previous~=prices or wasDelayed~=delayed or removed==true
 end
 local function Lookup(id)
     local q=id and searches and searches[id]

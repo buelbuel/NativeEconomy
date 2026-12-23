@@ -67,7 +67,7 @@ func get(ctx context.Context, endpoint string, query url.Values, dst any) error 
 	if err != nil {
 		return err
 	}
-	req.Header.Set("User-Agent", "NativeEconomy-Companion/1.3.0")
+	req.Header.Set("User-Agent", "NativeEconomy-Companion/1.4.0")
 	req.Header.Set("Accept", "application/json")
 	res, err := client.Do(req)
 	if err != nil {

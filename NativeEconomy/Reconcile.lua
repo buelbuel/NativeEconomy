@@ -227,10 +227,6 @@ function E.AuctionNotice(db,kind,id)
         end
         if match then
             ConfirmReturn(db,match,id)
-            for _,slot in pairs(E.inboxSlots or {}) do
-                if slot.attachment and slot.id==match.id and slot.quantity==match.quantity
-                    and math.abs(slot.sent-match.sent)<=5 then slot.auctionID=id end
-            end
         end
     end
     if not post.returned then post.active=nil end
@@ -413,7 +409,6 @@ local function CheckBuys(previous,mail,receipts)
             if match.invoice~=key or not match.amount or b.quantity and b.quantity~=match.quantity or b.id and b.id~=match.id
                 or not b.attached and not match.collected then E.LedgerChanged() end
             if b.id then match.id,match.resolved=b.id,nil end
-            if b.suffix then match.suffix=b.suffix end
             match.amount,match.invoiced,match.invoice=b.amount,true,key
             match.quantity=b.quantity or match.quantity
             match.settled=match.at
@@ -453,7 +448,6 @@ local function ReadInbox(previous)
     local loaded,total=GetInboxNumItems()
     if not E.Number(loaded) or not E.Number(total) or loaded~=total then return end
     local mail={at=time(),pending=0,returns={}}
-    local slots={}
     local invoices,attachmentsByItem,receipts={},{},{}
     local buyerLoading
     for i=1,loaded do
@@ -493,11 +487,7 @@ local function ReadInbox(previous)
                 if not issecretvalue(link) and type(link)=="string" then
                     local linked=E.ItemID(link)
                     if linked and not id then receipt.id=linked end
-                    if linked==receipt.id then
-                        receipt.suffix=tonumber(link:match("item:%d+:[^:]*:[^:]*:[^:]*:[^:]*:[^:]*:([^:|]*)") or "0") or 0
-                    end
                 end
-                if stack then slots[i]=receipt end
                 receipts[key]=letters
                 mail.purchases=mail.purchases or {}
                 mail.purchases[key]=#letters
@@ -560,8 +550,7 @@ local function ReadInbox(previous)
                     local label=Subject(subject,AUCTION_EXPIRED_MAIL_SUBJECT) and "Expired" or "Cancelled"
                     attachmentsByItem[#attachmentsByItem+1]={id=id,quantity=n,kind=label,at=mail.at,
                         sent=mail.at-math.max(0,30-days)*86400}
-                    slots[i]=attachmentsByItem[#attachmentsByItem]
-                    slots[i].attachment=true
+                    attachmentsByItem[#attachmentsByItem].attachment=true
                     mail.returns[id]=(mail.returns[id] or 0)+n
                     tracked=true
                 end
@@ -585,12 +574,15 @@ local function ReadInbox(previous)
         if overlap>0 then mail.overlap=mail.overlap or {};mail.overlap[key]=overlap end
         local copies=sale.temp+sale.paid-overlap
         sale.units=sale.count*copies
+        -- Without invoice IDs, identical payable and temporary letters
+        -- may overlap. Preserve each receipt but value only the lower bound.
+        local delayed=math.max(0,sale.temp-sale.paid)
         if copies>sale.paid then
             mail.temp=mail.temp or {}
             mail.temp[key]=copies-sale.paid
-            mail.delayed=(mail.delayed or 0)+mail.temp[key]*(sale.amount or 0)
+            mail.delayed=(mail.delayed or 0)+delayed*(sale.amount or 0)
         end
-        mail.pending=mail.pending+(sale.amount or 0)*(copies-sale.paid)+(sale.delivered or 0)*(sale.paid-sale.collected)
+        mail.pending=mail.pending+(sale.amount or 0)*delayed+(sale.delivered or 0)*(sale.paid-sale.collected)
         mail.units=mail.units or {}
         mail.units[key]=sale.units
     end
@@ -602,7 +594,6 @@ local function ReadInbox(previous)
             mail.purchases[key]=math.max(mail.purchases[key] or 0,n)
         end
     end
-    E.inboxSlots=slots
     return mail,invoices,loaded,attachmentsByItem,receipts
 end
 
@@ -778,21 +769,6 @@ function E.ReconcileInbox(db,opening)
         end
     end
     if db.returning and not next(db.returning) then db.returning=nil end
-    -- A later read recreates the slot objects. Reattach a unique recorded
-    -- return only when its kind, delivery time and physical count agree.
-    for _,a in ipairs(attachments) do
-        if not a.auctionID then
-            local match
-            for _,b in ipairs(E.transactions) do
-                if b.attachment and b.id==a.id and b.kind==a.kind and b.quantity==a.quantity
-                    and math.abs(b.sent-a.sent)<=5 then
-                    if match then match=nil;break end
-                    match=b
-                end
-            end
-            if match then a.auctionID=match.auctionID end
-        end
-    end
     for _,a in ipairs(purchases) do a.current=nil end
     wipe(purchases)
     if next(receipts) then CheckBuys(db.mail,mail,receipts) end

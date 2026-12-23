@@ -209,7 +209,7 @@ local function Paint(plot, series, start, finish, wealthStep, request)
             label = plot:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
             plot.ylabels[i] = label
             local line = plot:CreateTexture(nil, "BACKGROUND")
-            line:SetColorTexture(0.6,0.6,0.6,0.16)
+            line:SetColorTexture(0.68,0.69,0.7,0.13)
             line:SetHeight(1)
             plot.grid[i] = line
         end
@@ -274,7 +274,7 @@ local function Paint(plot, series, start, finish, wealthStep, request)
             local r,g,b = unpack(s.color)
             if not plot.markers[i] then
                 local marker = plot.canvas:CreateTexture(nil, "OVERLAY", nil, 2)
-                marker:SetSize(7,7)
+                marker:SetSize(5,5)
                 marker:SetColorTexture(r,g,b,1)
                 marker:Hide()
                 plot.markers[i] = marker
@@ -412,8 +412,7 @@ function E.Chart(parent, days, onPeriod)
         local button = E.Button(parent, E.PeriodLabel(period), -20-(#E.periods-i)*64, -94, 60, function()
             plot.days = period
             onPeriod(period)
-        end, "TOPRIGHT")
-        button.segment=true
+        end, "TOPRIGHT",false,true)
         plot.buttons[period] = button
     end
     for i=1,3 do plot.xlabels[i] = plot:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall") end
@@ -425,7 +424,7 @@ function E.Chart(parent, days, onPeriod)
     plot.cross:SetColorTexture(1,1,1,0.25)
     plot.cross:Hide()
     function plot:Style(modern)
-        if modern then surface:SetColorTexture(.064,.066,.071,.96) else surface:SetColorTexture(.035,.031,.026,.92) end
+        surface:SetShown(modern)
         if modern then self.cross:SetColorTexture(.82,.84,.86,.55)
         else self.cross:SetColorTexture(1,1,1,.25) end
     end

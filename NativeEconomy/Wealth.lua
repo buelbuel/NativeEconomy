@@ -186,7 +186,12 @@ local function ScanAuctions()
             local list=row.kind and sold or ah.rows
             list[#list+1]=row
             local id=row.auctionID
-            if posted and id then posted[id]=nil end
+            if posted and id and posted[id] then
+                -- The owned response may arrive before the source bag event.
+                -- Re-read the stack before valuing both locations.
+                for bag=0,lastBag do dirtyBags[bag]=true end
+                posted[id]=nil
+            end
         else
             bad=bad+1
             reason=reason or ("row "..i.." "..err)
@@ -678,7 +683,7 @@ function ns.dashboard(parent)
         local label=E.Text(f,"GameFontHighlightSmall",20,-44,170)
         label:SetText("Net Worth")
         label:SetTextColor(unpack(E.colors.net))
-        f.net=E.Text(f,"GameFontHighlightLarge",20,-59,170)
+        f.net=E.Text(f,"GameFontHighlight",20,-61,170)
         f.net:SetWordWrap(false)
         f.assets={}
         -- Text-first asset breakdown; shares remain available on hover.
@@ -692,7 +697,7 @@ function ns.dashboard(parent)
             local label=E.Text(hover,"GameFontHighlightSmall",10,-6,142)
             label:SetText(name)
             label:SetTextColor(unpack(colors[i]))
-            local value=E.Text(hover,"GameFontHighlight",10,-21,142)
+            local value=E.Text(hover,"GameFontHighlight",10,-23,142)
             value:SetWordWrap(false)
             hover.key,hover.title=keys[i],name
             hover:EnableMouse(true)
@@ -701,10 +706,10 @@ function ns.dashboard(parent)
             f.assets[i]={hover=hover,label=label,value=value,color=valueColor,key=keys[i]}
         end
         local coverage=CreateFrame("Frame",nil,f)
-        coverage:SetSize(206,30);coverage:SetPoint("TOPRIGHT",-20,-45)
+        coverage:SetSize(400,28);coverage:SetPoint("TOPLEFT",20,-91)
         coverage:EnableMouse(true)
-        f.coverage=E.Text(coverage,"GameFontHighlightSmall",0,-8,206)
-        f.coverage:SetJustifyH("RIGHT")
+        f.coverage=E.Text(coverage,"GameFontHighlightSmall",0,-8,396)
+        f.coverage:SetJustifyH("LEFT")
         f.coverage:SetWordWrap(false)
         f.coverage:SetMaxLines(1)
         coverage:SetScript("OnEnter",function(self)
@@ -753,14 +758,15 @@ function ns.dashboard(parent)
         f.status:ClearAllPoints();f.status:SetPoint("BOTTOMLEFT",20,49)
         f.scanHint=E.Text(f,"GameFontDisableSmall",20,0,820)
         f.scanHint:ClearAllPoints();f.scanHint:SetPoint("BOTTOMLEFT",20,23)
-        f.scan=E.Button(f,"Scan AH",-20,46,160,E.StartScan,"BOTTOMRIGHT")
+        f.scan=E.Button(f,"Scan AH",-20,46,160,E.StartScan,"BOTTOMRIGHT",true)
         local load=E.Button(f,"Reload companion data",-20,20,160,E.LoadDownloadedPrices,"BOTTOMRIGHT")
         f.import=load
         function ns.styleDashboard(modern) f.plot:Style(modern) end
         function ns.layoutDashboard()
-            local width=math.floor((parent:GetWidth()-424)/4)
+            local width=math.floor((parent:GetWidth()-40)/5)
+            f.net:SetWidth(width-18)
             for i,asset in ipairs(f.assets) do
-                asset.hover:SetPoint("TOPLEFT",196+(i-1)*width,-38)
+                asset.hover:SetPoint("TOPLEFT",10+i*width,-38)
                 asset.hover:SetWidth(width)
                 asset.label:SetWidth(width-18)
                 asset.value:SetWidth(width-18)
@@ -783,7 +789,7 @@ function ns.dashboard(parent)
     local t=Totals(now)
     window:Show()
     ns.scanStatusChanged()
-    if t then Save(t,now);Render(t,now,true) end
+    if t then Render(t,now,true) end
 end
 function ns.dashboardResized()
     if window and window:IsVisible() and window.valuation then
@@ -954,7 +960,7 @@ function ns.wealthEvent(name,bag,auctionID,second)
         E.PostFailed()
     elseif name=="MAIL_CLOSED" then
         if mailQueued then AuctionChanged() end
-        mailOpen,mailQueued,E.inboxSlots=nil,nil,nil
+        mailOpen,mailQueued=nil,nil
     elseif not E.Enabled("wealth") then return
     elseif name=="AUCTION_HOUSE_AUCTION_CREATED" and auctionOpen then
         if E.Number(bag) and bag>0 then

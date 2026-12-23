@@ -18,13 +18,13 @@ Use `/ne`, the addon compartment or the Combined Backpack coin to toggle the las
 
 Use `/ne options` to open **Settings → AddOns → NativeEconomy**. Choose Native or Modern appearance, the default chart period, docking and tracking options.
 
-- **Modern** uses a charcoal surface, flat navigation and compact controls. **Native** keeps Blizzard’s artwork. Both use the same six tabs.
+- **Native** uses Blizzard’s Combined Backpack background and controls. **Modern** uses an integrated tab strip, compact scrollbar and charcoal controls. Hover a Watchlist row for the time of its last AH Favorites count. Both use the same six tabs.
 - Set width and scale in `/ne options`. Floating remembers the character’s position. **Reset position** centers it. Docking follows the Auction House (right by default) or Combined Backpack (left by default). Choose a side for each. The window opens and closes with its target.
 - The list and inspector stay side by side. If the chosen side cannot fit the window and tabs, the window temporarily floats. Reduce width or scale, or choose the other side. Opening manually with the parent closed also floats. Dragging while floating saves that position.
 
 ## History and depth
 
-Switch between **History** and **Market depth** in the shared inspector. Depth shows the latest complete scan or detailed search for that base item, including quantities and cumulative supply. A specific search can cover just one variant. Commodity results may group listings. Browse and companion prices supply no depth.
+Outside the transaction tab, switch between **History** and **Market depth** in the shared inspector. Depth shows the latest complete scan or detailed search for that base item, including quantities and cumulative supply. A specific search can cover just one variant. Commodity results may group listings. Browse and companion prices supply no depth.
 
 Searches retain quarter-hour closing observations for 24 hours, the preceding change within a bucket and daily lows for 90 UTC days. Local scans, searches and optional companion data share a chart. Hover for source and time. Day-only observations are marked as such. History groups variants by base item ID. Local records are saved per character and isolated by region, ruleset and faction.
 

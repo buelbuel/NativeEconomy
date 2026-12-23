@@ -133,14 +133,11 @@ function E.RememberPost(row)
     local name=C_Item.GetItemNameByID(row.id)
     if not issecretvalue(name) and name then row.name=name end
     if p then
-        if row.kind and row.quantity and p.quantity and row.quantity<p.quantity then p.partial=true end
         p.variant=row.variant or p.variant
         p.name=row.name or p.name
         if not row.kind then
-            p.observed=true
             p.active=row.quantity
             p.expires=row.expires or p.expires
-            if row.quantity~=p.quantity then p.partial=true end
         end
         row.variant=row.variant or p.variant
     end
@@ -158,7 +155,7 @@ function E.PostCreated(id)
     local prior=posts[id]
     if prior then
         if prior.id~=p.id or prior.at<p.at-2 then return end
-        p.observed,p.active,p.sold=prior.observed,prior.active,prior.sold
+        p.active,p.sold,p.expires=prior.active,prior.sold,prior.expires
     end
     posts[id]=p
     E.LedgerChanged()

@@ -40,7 +40,7 @@ function ns.registerSettings()
         options:Add("native","Native")
         options:Add("modern","Modern")
         return options:GetData()
-    end,"Choose the native bag palette or a minimal anthracite interface.")
+    end,"Native uses Blizzard’s backpack artwork. Modern uses charcoal surfaces and compact controls.")
     local periods={}
     for i,days in ipairs(E.periods) do periods[i]=E.PeriodLabel(days) end
     Choice("period","Default period",function() return E.periods[store.period] and store.period or 2 end,

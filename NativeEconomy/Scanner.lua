@@ -149,7 +149,7 @@ local function Process(j)
         local prices,read=j.prices,AH.GetReplicateItemInfo
         local stop=math.min(j.total,j.index+350)
         repeat
-            local name,_,count,_,_,_,_,_,_,buyout,_,_,_,owner,full,status,id=read(j.index)
+            local name,_,count,_,_,_,_,_,_,buyout,_,_,_,_,_,status,id=read(j.index)
             if hasanysecretvalues(buyout,count,id,status) or type(buyout)~="number" or buyout<0 or type(status)~="number" then
                 Finish("Incomplete scan; previous prices kept");return
             end
@@ -162,12 +162,6 @@ local function Process(j)
                 if price<1 then price=1 end
                 local book=j.depth[id] or {}
                 j.depth[id]=book
-                local own
-                if not hasanysecretvalues(owner,full) and j.player then
-                    if full and full~="" or owner and owner~="" then
-                        own=owner==j.player or full==j.player or full==j.full or owner==j.full
-                    end
-                end
                 local link=AH.GetReplicateItemLink(j.index)
                 local suffix
                 if not issecretvalue(link) and type(link)=="string" then
@@ -177,7 +171,7 @@ local function Process(j)
                 if not suffix or book.suffix and book.suffix~=suffix then book.mixed=true end
                 book.suffix=suffix
                 E.IndexName(id,name)
-                E.AddLevel(book,price,count,buyout,own)
+                E.AddLevel(book,price,count)
                 local old=prices[id]
                 if not old then j.items=j.items+1 end
                 if not old or price<old then prices[id]=price end
@@ -228,11 +222,6 @@ function ns.scanEvent(name)
         if token.timeout then token.timeout:Cancel();token.timeout=nil end
         request=nil
         local j={market=token.market,at=time(),total=count,index=0,items=0,prices={},depth={}}
-        local first,last=UnitName("player")
-        if not hasanysecretvalues(first,last) and first then
-            j.player=last and last~="" and first.." "..last or first
-            j.full=last and first.."-"..last or first
-        end
         j.run=function() RunBatch(j) end
         job=j
         ns.scanStatusChanged()
@@ -304,9 +293,7 @@ function ns.searchEvent(event,key)
             end
         end
         if price and price>0 then
-            local own=row.containsOwnerItem
-            if issecretvalue(own) or type(own)~="boolean" then own=nil end
-            E.AddLevel(book,price,row.quantity,commodity and price*row.quantity or row.buyoutAmount,own)
+            E.AddLevel(book,price,row.quantity)
         end
     end
     E.IndexName(id,nil,book.key and E.Variant(book.key))

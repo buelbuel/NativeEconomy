@@ -56,7 +56,7 @@ local function HoverRow(row)
     GameTooltip:SetOwner(row,"ANCHOR_RIGHT")
     if item.id then GameTooltip:SetItemByID(item.id) else GameTooltip:SetText(item.name) end
     if item.availableAt then
-        GameTooltip:AddLine("Availability · "..date("%d.%m %H:%M",item.availableAt),0.7,0.7,0.7)
+        GameTooltip:AddLine("AH Favorites · "..date("%d.%m %H:%M",item.availableAt).." · "..math.max(0,math.floor((time()-item.availableAt)/60)).."m old",0.7,0.7,0.7)
     end
     if item.sold then
         GameTooltip:AddLine("Sold · excluded from owned quantity",0.3,1,0.3)
@@ -93,7 +93,7 @@ local function SetupRow(row, item)
         highlight:SetAllPoints()
         highlight:SetAtlas("auctionhouse-ui-row-highlight");highlight:SetBlendMode("ADD")
         row.icon = row:CreateTexture(nil,"OVERLAY")
-        row.icon:SetSize(15,15)
+        row.icon:SetSize(17,17)
         row.star = row:CreateTexture(nil,"OVERLAY")
         row.star:SetSize(15,15)
         row.star:SetPoint("RIGHT",-5,0)
@@ -131,9 +131,9 @@ local function SetupRow(row, item)
         local offset,pad = 6,6
         if key=="name" then
             row.icon:SetPoint("LEFT",x+6,0)
-            offset = 26
-            if rowTab==3 and item.quantity and item.quantity>1 then value = value.." ×"..item.quantity end
-            if item.sold then value = "|cff33ff33Sold:|r "..value
+            offset = 28
+            if rowTab==3 then value = (item.quantity and item.quantity.."× " or "— ")..value end
+            if item.sold then value = "|cff91c6a0Sold|r "..value
             elseif item.uncertain then value = "|cffffbb44? |r"..value end
         elseif key=="id" then
             value=tostring(value)
@@ -158,6 +158,14 @@ local function SetupRow(row, item)
         cell:SetJustifyH(key=="name" and "LEFT" or "RIGHT")
         cell:SetText(value)
         cell:SetTextColor(1,1,1)
+        if key=="name" and item.id and not item.uncached then
+            if not item.quality and C_Item.IsItemDataCachedByID(item.id) then
+                local quality=select(3,C_Item.GetItemInfo(item.id))
+                if E.Number(quality) then item.quality=quality end
+            end
+            local color=ITEM_QUALITY_COLORS[item.quality]
+            if color then cell:SetTextColor(color.r,color.g,color.b) end
+        end
         cell:SetAlpha(item.sold and 0.75 or 1)
         cell:Show()
         x = x+width
@@ -534,9 +542,9 @@ local function CreateWindow()
         end)
     end)
     box:SetScript("OnEscapePressed",function(self) self:ClearFocus() end)
-    search.action=E.Button(search,"Search",0,0,104,ApplyQuery,"RIGHT")
+    search.action=E.Button(search,"Search",0,0,104,ApplyQuery,"RIGHT",true)
     E.StyleControl(box,"input")
-    if box.clearButton then E.StyleControl(box.clearButton,"close") end
+    -- Keep Blizzard’s magnifier, placeholder and clear button.
     search.box=box
     f.search=search
     f.headers = {}
@@ -573,10 +581,9 @@ local function CreateWindow()
     bar:SetPoint("BOTTOMLEFT",f.scroll,"BOTTOMRIGHT",5,0)
     E.StyleControl(bar.Track,"track")
     E.StyleControl(bar.Track.Thumb,"thumb")
-    E.StyleControl(bar.Back,"step")
-    E.StyleControl(bar.Forward,"step")
+    f.scrollBar=bar
     local view = CreateScrollBoxListLinearView()
-    view:SetElementExtent(21)
+    view:SetElementExtent(23)
     view:SetElementInitializer("Button",SetupRow)
     ScrollUtil.InitScrollBoxListWithScrollBar(f.scroll,bar,view)
     f.note = E.Text(list,"GameFontDisableSmall",20,0,480)

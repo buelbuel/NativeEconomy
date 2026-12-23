@@ -23,7 +23,13 @@ function ns.initBagButtons()
         end
         if not button then
             button = CreateFrame("Button", nil, bag, "SquareIconButtonTemplate")
-            button:SetSize(22,22)
+            button:SetSize(28,26)
+            button.Icon:SetSize(16,16)
+            button.Icon:SetPoint("CENTER",-1,0)
+            local glow=button:GetHighlightTexture()
+            glow:ClearAllPoints()
+            glow:SetSize(24,23)
+            glow:SetPoint("CENTER")
             button:SetIcon(E.icon)
             button:SetTooltipInfo("NativeEconomy · Toggle last tab")
             button:SetOnClickHandler(E.Toggle)
@@ -31,7 +37,7 @@ function ns.initBagButtons()
         -- Forever anchors search at (62,-37). Mouse mode uses a fixed
         -- width and a sort button. Gamepad mode stretches to the right edge.
         local gamepad = InputUtil.IsGamepadUIEnabled()
-        local right = gamepad and 12 or 43
+        local right = gamepad and 12 or 41
         local inset = right + button:GetWidth() + 10
         local width = bag:GetWidth() - 62 - inset
         if width < 100 then button:Hide(); return end
@@ -40,7 +46,7 @@ function ns.initBagButtons()
         else
             search:SetWidth(math.min(330, width))
         end
-        button:SetPoint("TOPRIGHT", bag, "TOPRIGHT", -right, -35)
+        button:SetPoint("TOPRIGHT", bag, "TOPRIGHT", -right, -34)
         button:Show()
     end
     -- Blizzard reuses the same search box for separate bags and restores

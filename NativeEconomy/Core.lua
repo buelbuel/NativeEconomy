@@ -2,8 +2,8 @@ local _, ns = ...
 local E = {}
 ns.economy = E
 E.colors = {
-    net={0.35,0.78,1}, gold={1,0.74,0.14}, inventory={0.10,0.85,0.73},
-    bank={0.87,0.38,0.95}, auctions={0.50,0.90,0.25}, missing={0.62,0.62,0.62},
+    net={.58,.81,.77}, gold={.94,.76,.41}, inventory={.55,.8,.71},
+    bank={.76,.66,.82}, auctions={.64,.8,.55}, missing={0.62,0.62,0.62},
 }
 local function plain(v) return not (issecretvalue and issecretvalue(v)) end
 function E.Number(v) return plain(v) and type(v)=="number" and v>=0 and v<math.huge end
@@ -247,8 +247,9 @@ function E.Text(parent,template,x,y,width)
     f:SetWordWrap(true)
     return f
 end
-function E.Button(parent,label,x,y,width,click,point)
+function E.Button(parent,label,x,y,width,click,point,primary,segment)
     local b=CreateFrame("Button",nil,parent,"UIPanelButtonTemplate")
+    b.primary,b.segment=primary,segment
     b:SetSize(width,22)
     b:SetPoint(point or "TOPLEFT",x,y)
     b:SetText(label)
@@ -319,8 +320,8 @@ function E.Position(f)
         local east=E.Side()==2
         local space=east and UIParent:GetWidth()-right*factor or left*factor
         -- The native tabs extend below the panel. Include them in the fit.
-        local height=(top-bottom)*factor/scale-30
-        if space<E.Width()*scale+14 or height<360 or bottom*factor<3 or top*factor>UIParent:GetHeight()-3 then
+        local height=(top-bottom)*factor/scale-28
+        if space<E.Width()*scale+14 or height<360 or bottom*factor<4*scale or top*factor>UIParent:GetHeight()-4*scale then
             Float(true);return
         end
         f.docked=true
@@ -430,7 +431,7 @@ end
 function ns.itemPriceChanged(id,old,new,coverageChanged,freshChanged)
     local batch=ns.queueViews()
     -- A timestamp-only update still affects the inspector and tooltip.
-    batch.items[id]=batch.items[id] or old~=new
+    batch.items[id]=batch.items[id] or old~=new or freshChanged or false
     if old~=new then
         local refresh=ns.wealthPricesChanged(id,old,new,coverageChanged)
         batch.wealth=refresh or batch.wealth

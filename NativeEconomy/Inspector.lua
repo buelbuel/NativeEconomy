@@ -80,16 +80,7 @@ local function Depth(view)
             line:SetText(("%s / unit     × %d     ·     %d cumulative"):format(E.Money(price,true),n,total))
         end
     end
-    local a=book and E.Analysis(view.itemID)
-    if a and a.gain then
-        panel.summary:SetText(("Buy %d for %s   ·   Target %s / unit   ·   Net %s"):format(
-            a.quantity,E.Money(a.cost,true),E.Money(a.target,true),E.Money(a.net,true)))
-        panel.result:SetText(("Est. %s after cut   ·   %.1f%% ROI   ·   %s"):format(
-            E.Signed(a.gain,true),a.roi,book.uncertain and "Check own listings" or "Verify demand"))
-    else
-        panel.summary:SetText(book and (book.mixed and "Mixed variants · search one variant in the AH." or "No positive resale gap after commission.") or "")
-        panel.result:SetText(a and ("Prior asks: "..a.samples.."   ·   Previous "..E.Money(a.previous,true).."   ·   Median "..E.Money(a.median,true)) or "")
-    end
+    panel.summary:SetText(book and book.mixed and "Mixed variants · search one variant in the AH." or "")
 end
 
 local function UpdatePrice(view)
@@ -183,7 +174,6 @@ function E.Inspector(panel, days, onPeriod)
         depth.rows[i]=line
     end
     depth.summary=E.Text(depth,"GameFontHighlightSmall",0,-110,480)
-    depth.result=E.Text(depth,"GameFontHighlightSmall",0,-130,480)
     view.coverage=E.Text(view,"GameFontDisableSmall",20,-120,460)
     view.plot.top=148
     depth:Hide()
@@ -199,7 +189,6 @@ function E.Inspector(panel, days, onPeriod)
         self.status:SetWidth(width-205)
         self.link:SetWidth(width-220)
         depth.summary:SetWidth(width-40)
-        depth.result:SetWidth(width-40)
     end
     function view:SetDepth(show)
         depth:SetShown(show)
@@ -218,9 +207,8 @@ function E.Inspector(panel, days, onPeriod)
         view:SetDepth(show)
         PriceChart(view)
     end
-    view.history=E.Button(view,"History",20,-94,84,function() Mode(false) end)
-    view.ladder=E.Button(view,"Market depth",105,-94,122,function() Mode(true) end)
-    view.history.segment,view.ladder.segment=true,true
+    view.history=E.Button(view,"History",20,-94,84,function() Mode(false) end,nil,false,true)
+    view.ladder=E.Button(view,"Market depth",105,-94,122,function() Mode(true) end,nil,false,true)
     view:SetScript("OnHide", function() view.link:Hide() end)
     view:Hide()
     return view
