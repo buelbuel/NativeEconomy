@@ -32,6 +32,8 @@ Local quotes and depth expire after 60 minutes. Umbral snapshots older than 60 m
 
 ## Transactions and profit
 
+> Deferred research: [AHT-inspired Sales and Split ledger](docs/sales-and-split-ledger.md). Design notes only; no implementation approved.
+
 Enable wealth tracking and visit Blizzard’s Auctions tab and mailbox. Open `/ne history` for **All**, **Sales**, **Purchases** or **Profit**. Use `/ne profit` to open Profit directly. Choose Today, 7, 30 or 90 local calendar days. The totals cover all transaction types matching the search and period.
 
 - **Net sales** use the selling price minus commission. A returned deposit is separate. A pending invoice can show its expected amount before settlement.
