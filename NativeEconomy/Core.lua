@@ -1,6 +1,18 @@
 local _, ns = ...
 local E = {}
 ns.economy = E
+-- NativeSuite Modern tokens; keep in sync with docs/ui-style.md.
+E.modern = {
+    surface = {22/255, 23/255, 25/255, 1},
+    border = {8/255, 9/255, 11/255, 1},
+    header = {32/255, 34/255, 38/255, 1},
+    control = {38/255, 40/255, 45/255, 1},
+    input = {16/255, 17/255, 20/255, 1},
+    text = {230/255, 232/255, 235/255, 1},
+    muted = {169/255, 173/255, 179/255, 1},
+    accent = {212/255, 184/255, 120/255, 1},
+    focus = {166/255, 217/255, 217/255, 1},
+}
 E.colors = {
     net={.58,.81,.77}, gold={.94,.76,.41}, inventory={.55,.8,.71},
     bank={.76,.66,.82}, auctions={.64,.8,.55}, missing={0.62,0.62,0.62},

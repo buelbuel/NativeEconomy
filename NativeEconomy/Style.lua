@@ -1,5 +1,6 @@
 local _,ns=...
 local E=ns.economy
+local C=E.modern
 local controls={}
 local function Modern()
     return NativeEconomyDB and NativeEconomyDB.appearance=="modern"
@@ -10,7 +11,7 @@ local function Surface(frame)
     local edges={}
     for i,point in ipairs({"TOP","BOTTOM","LEFT","RIGHT"}) do
         local edge=frame:CreateTexture(nil,"BACKGROUND",nil,-6)
-        edge:SetColorTexture(.38,.39,.41,.56)
+        edge:SetColorTexture(unpack(C.border))
         if i<=2 then
             edge:SetPoint(point.."LEFT")
             edge:SetPoint(point.."RIGHT")
@@ -29,12 +30,12 @@ local function Surface(frame)
 end
 
 -- Skin only our own regions. Keep native hit boxes and all input scripts.
-local accent={.83,.72,.47}
+local accent=C.accent
 local function Rule(frame)
     local rule=frame:CreateTexture(nil,"ARTWORK")
     rule:SetPoint("BOTTOMLEFT",4,0)
     rule:SetPoint("BOTTOMRIGHT",-4,0)
-    rule:SetHeight(2)
+    rule:SetHeight(1)
     rule:SetColorTexture(unpack(accent))
     return rule
 end
@@ -72,26 +73,26 @@ function E.StyleControl(f,kind)
         local focus=kind=="input" and f:HasFocus()
         local disabled=button and not f:IsEnabled() and not selected
         rule:SetShown(selected or focus or false)
-        if kind=="track" then fill:SetColorTexture(.22,.23,.25,.7)
-        elseif kind=="thumb" then fill:SetColorTexture(.71,.72,.74,hover and 1 or .68)
-        elseif kind=="input" then fill:SetColorTexture(.05,.055,.062,1)
+        if kind=="track" then fill:SetColorTexture(unpack(C.control))
+        elseif kind=="thumb" then fill:SetColorTexture(C.muted[1],C.muted[2],C.muted[3],hover and 1 or .68)
+        elseif kind=="input" then fill:SetColorTexture(unpack(C.input))
         elseif disabled then fill:SetColorTexture(1,1,1,.018)
         elseif pressed then fill:SetColorTexture(0,0,0,.26)
-        elseif selected then fill:SetColorTexture(.83,.72,.47,.12)
+        elseif selected then fill:SetColorTexture(accent[1],accent[2],accent[3],.12)
         elseif hover then fill:SetColorTexture(1,1,1,.105)
-        elseif kind=="header" then fill:SetColorTexture(1,1,1,.043)
+        elseif kind=="header" then fill:SetColorTexture(unpack(C.header))
         elseif kind=="tab" or f.segment or mark then fill:SetColorTexture(0,0,0,0)
-        elseif f.primary then fill:SetColorTexture(.27,.235,.17,1)
-        else fill:SetColorTexture(.15,.16,.175,1) end
+        elseif f.primary then fill:SetColorTexture(accent[1]*.32,accent[2]*.32,accent[3]*.32,1)
+        else fill:SetColorTexture(unpack(C.control)) end
         if mark then
-            mark:SetTextColor(hover and 1 or .8,hover and .67 or .81,hover and .62 or .83)
+            mark:SetTextColor(unpack(hover and C.text or C.muted))
         end
         if kind=="tab" then
             f.Text:ClearAllPoints()
             f.Text:SetPoint("CENTER",0,0)
             if selected then f.Text:SetTextColor(unpack(accent))
             elseif hover then f.Text:SetTextColor(1,1,1)
-            else f.Text:SetTextColor(.73,.75,.77) end
+            else f.Text:SetTextColor(unpack(C.muted)) end
         end
     end
     if kind=="tab" then f.paintTab=Paint end
@@ -132,17 +133,17 @@ end
 local tip=CreateFrame("GameTooltip","NativeEconomyTooltip",UIParent,"GameTooltipTemplate")
 tip:SetClampedToScreen(true)
 local tipFill,tipSurface=Surface(tip)
-tipFill:SetColorTexture(.075,.078,.084,.99)
+tipFill:SetColorTexture(unpack(C.surface))
 function E.Tooltip() return tip end
 function E.HideTip() tip:Hide() end
 
 function E.StyleRow(row,item)
     local odd=item.index%2==1
     if Modern() then
-        row.star:SetVertexColor(.93,.78,.45)
+        row.star:SetVertexColor(unpack(accent))
         row.star:SetSize(13,13)
         row.stripe:SetColorTexture(1,1,1,odd and .033 or .008)
-        row.selected:SetColorTexture(.83,.72,.47,.18)
+        row.selected:SetColorTexture(accent[1],accent[2],accent[3],.18)
         row.highlight:SetColorTexture(1,1,1,.075)
     else
         row.star:SetVertexColor(1,1,1)
@@ -158,18 +159,18 @@ function E.Navigation(f)
 end
 function E.StylePanel(f)
     local fill,surface=Surface(f)
-    fill:SetColorTexture(.085,.089,.097,1)
+    fill:SetColorTexture(unpack(C.surface))
     f:SetBackgroundColor(PANEL_BACKGROUND_COLOR)
     local strip=f:CreateTexture(nil,"BACKGROUND")
     strip:SetPoint("TOPLEFT",f,"BOTTOMLEFT",0,1)
     strip:SetPoint("TOPRIGHT",f,"BOTTOMRIGHT",0,1)
     strip:SetHeight(29)
-    strip:SetColorTexture(.065,.069,.077,1)
+    strip:SetColorTexture(unpack(C.surface))
     local top=f:CreateTexture(nil,"BACKGROUND")
     top:SetPoint("TOPLEFT",1,-1)
     top:SetPoint("TOPRIGHT",-1,-1)
     top:SetHeight(25)
-    top:SetColorTexture(.115,.12,.13,1)
+    top:SetColorTexture(unpack(C.header))
     E.StyleControl(f.CloseButton,"close")
     local title=f:GetTitleText()
     local native={title:GetTextColor()}
@@ -195,12 +196,13 @@ function E.StylePanel(f)
         f.NineSlice:SetShown(not modern)
         f.PortraitContainer:SetShown(not modern)
         f:SetTitleOffsets(modern and 16 or 35,-195)
-        if modern then title:SetTextColor(.91,.92,.94) else title:SetTextColor(unpack(native)) end
+        if modern then title:SetTextColor(unpack(C.text)) else title:SetTextColor(unpack(native)) end
         tip.NineSlice:SetShown(not modern)
         tipSurface(modern)
         if f.listBg then f.listBg:SetShown(not modern) end
         if f.detail then
-            f.detail.depth.title:SetTextColor(modern and .86 or 1,modern and .88 or .82,modern and .9 or 0)
+            if modern then f.detail.depth.title:SetTextColor(unpack(C.text))
+            else f.detail.depth.title:SetTextColor(1,.82,0) end
         end
         if f.Tabs and f.selectedTab then PanelTemplates_SetTab(f,f.selectedTab) end
         for _,apply in ipairs(controls) do apply(modern) end
