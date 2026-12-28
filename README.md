@@ -1,5 +1,9 @@
 # NativeEconomy
 
+**Understand your economy.**
+
+Development build `1.4.1-alpha.1` for manual testing. This addon has its own Settings page and needs no other NativeSuite addon.
+
 Market prices, wealth and auction tracking for World of Warcraft: Forever. Part of [NativeSuite](https://github.com/buelbuel/NativeSuite). Works independently.
 
 ## Features
@@ -12,11 +16,11 @@ Market prices, wealth and auction tracking for World of Warcraft: Forever. Part 
 
 ## Installation and controls
 
-Download the addon ZIP from [GitHub Releases](https://github.com/buelbuel/NativeEconomy/releases) or CurseForge. Extract `NativeEconomy` into `Interface/AddOns`. Check for `Interface/AddOns/NativeEconomy/NativeEconomy.toc`.
+Use the supplied development ZIP for manual checks. [Published downloads](https://github.com/buelbuel/NativeEconomy/releases) are separate. Extract `NativeEconomy` into `Interface/AddOns`. Check for `Interface/AddOns/NativeEconomy/NativeEconomy.toc`.
 
 Use `/ne`, the addon compartment or the Combined Backpack coin to toggle the last tab. Use `/ne wealth` to open Dashboard directly. Alt + right-click a supported item outside combat to open its chart. Use `/ne 2447` or `/ne search` if Blizzard reserves the click. Name matches depend on the local item cache.
 
-Use `/ne options` to open **Settings → AddOns → NativeEconomy**. Choose Native or Modern appearance, the default chart period, docking and tracking options.
+Use `/ne options` to open **Settings → AddOns → NativeEconomy**. Choose Native (default) or Modern for the addon window, the default chart period, docking and tracking options.
 
 - **Native** uses Blizzard’s Combined Backpack background and controls. **Modern** uses an integrated tab strip, compact scrollbar and charcoal controls. Hover a Watchlist row for the time of its last AH Favorites count. Both use the same six tabs.
 - Set width and scale in `/ne options`. Floating remembers the character’s position. **Reset position** centers it. Docking follows the Auction House (right by default) or Combined Backpack (left by default). Choose a side for each. The window opens and closes with its target.
@@ -67,3 +71,7 @@ Download [NativeEconomy-Companion.exe](https://github.com/buelbuel/NativeEconomy
 [Changelog](CHANGELOG.md) · [CurseForge description](curseforge/description.md)
 
 Extracted from [NativeUI Economy at f3bc143](https://github.com/buelbuel/NativeUI/tree/f3bc1438c698383b6d1fcb66a77dd6b745d56e62/NativeUI_PriceHistory). The original project provided no separate license for this code. No new license is granted here.
+
+## Development references
+
+Market and Profit remain archived on `feature/market` and `feature/profit`. The [AHT-inspired Sales and Split Ledger notes](https://github.com/buelbuel/NativeEconomy/blob/7ea469e1545984ab8acb09c074c53bedf42d3fbe/docs/sales-and-split-ledger.md) are deferred design work. The current History view uses recorded transactions and opens the price chart directly.

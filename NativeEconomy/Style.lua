@@ -2,6 +2,7 @@ local _,ns=...
 local E=ns.economy
 local C=E.modern
 local controls={}
+local paintWindow
 local function Modern()
     return NativeEconomyDB and NativeEconomyDB.appearance=="modern"
 end
@@ -47,6 +48,7 @@ function E.StyleControl(f,kind)
     local button=f:IsObjectType("Button")
     local text=button and f:GetFontString()
     local nativeText=kind=="tab" and {f.Text:GetTextColor()}
+    local nativePoints=nativeText and RegionUtil.GetPointsArray(f.Text)
     local normal=button and f:GetNormalFontObject()
     local disabled=button and f:GetDisabledFontObject()
     local highlight=button and f:GetHighlightFontObject()
@@ -124,11 +126,15 @@ function E.StyleControl(f,kind)
             f:SetNormalFontObject(modern and GameFontHighlightSmall or normal)
             if disabled then f:SetDisabledFontObject(modern and ((kind=="tab" or f.segment) and GameFontHighlightSmall or GameFontDisableSmall) or disabled) end
         end
-        if nativeText and not modern then f.Text:SetTextColor(unpack(nativeText)) end
+        if nativeText and not modern then
+            RegionUtil.ApplyRegionPoints(f.Text,nativePoints)
+            f.Text:SetTextColor(unpack(nativeText))
+        end
         Paint()
     end
     controls[#controls+1]=Apply
-    Apply(Modern())
+    -- The initial controls are painted together once the panel is complete.
+    if paintWindow then Apply(Modern()) end
 end
 local tip=CreateFrame("GameTooltip","NativeEconomyTooltip",UIParent,"GameTooltipTemplate")
 tip:SetClampedToScreen(true)
@@ -157,6 +163,13 @@ function E.Navigation(f)
     if not Modern() then return end
     for _,b in ipairs(f.Tabs) do b.paintTab() end
 end
+function ns.applyAppearance()
+    local modern=Modern()
+    tip.NineSlice:SetShown(not modern)
+    tipSurface(modern)
+    if paintWindow then paintWindow(modern) end
+end
+
 function E.StylePanel(f)
     local fill,surface=Surface(f)
     fill:SetColorTexture(unpack(C.surface))
@@ -174,19 +187,16 @@ function E.StylePanel(f)
     E.StyleControl(f.CloseButton,"close")
     local title=f:GetTitleText()
     local native={title:GetTextColor()}
-    function ns.applyAppearance()
-        local modern=Modern()
+    paintWindow=function(modern)
         surface(modern)
         strip:SetShown(modern)
         top:SetShown(modern)
-        if f.scrollBar then
-            local bar=f.scrollBar
-            bar.Back:SetShown(not modern)
-            bar.Forward:SetShown(not modern)
-            bar.Track:SetPoint("TOP",0,modern and -2 or -19)
-            bar.Track:SetPoint("BOTTOM",0,modern and 2 or 19)
-        end
-        for i,b in ipairs(f.Tabs or {}) do
+        local bar=f.scrollBar
+        bar.Back:SetShown(not modern)
+        bar.Forward:SetShown(not modern)
+        bar.Track:SetPoint("TOP",0,modern and -2 or -19)
+        bar.Track:SetPoint("BOTTOM",0,modern and 2 or 19)
+        for i,b in ipairs(f.Tabs) do
             b:ClearAllPoints()
             b:SetHeight(modern and 27 or 32)
             if i==1 then b:SetPoint("BOTTOMLEFT",f,"BOTTOMLEFT",modern and 10 or 20,-28)
@@ -197,19 +207,15 @@ function E.StylePanel(f)
         f.PortraitContainer:SetShown(not modern)
         f:SetTitleOffsets(modern and 16 or 35,-195)
         if modern then title:SetTextColor(unpack(C.text)) else title:SetTextColor(unpack(native)) end
-        tip.NineSlice:SetShown(not modern)
-        tipSurface(modern)
-        if f.listBg then f.listBg:SetShown(not modern) end
-        if f.detail then
-            if modern then f.detail.depth.title:SetTextColor(unpack(C.text))
-            else f.detail.depth.title:SetTextColor(1,.82,0) end
-        end
-        if f.Tabs and f.selectedTab then PanelTemplates_SetTab(f,f.selectedTab) end
+        f.listBg:SetShown(not modern)
+        if modern then f.detail.depth.title:SetTextColor(unpack(C.text))
+        else f.detail.depth.title:SetTextColor(1,.82,0) end
         for _,apply in ipairs(controls) do apply(modern) end
-        if f.Tabs then E.Navigation(f) end
-        if f.list and f.list:IsVisible() then f.scroll:ForEachFrame(f.paintRow) end
-        if f.detail then f.detail.plot:Style(modern) end
+        if f.selectedTab then PanelTemplates_SetTab(f,f.selectedTab) end
+        E.Navigation(f)
+        if f.list:IsVisible() then f.scroll:ForEachFrame(f.paintRow) end
+        f.detail.plot:Style(modern)
         if ns.styleDashboard then ns.styleDashboard(modern) end
     end
-    ns.applyAppearance()
+    paintWindow(Modern())
 end

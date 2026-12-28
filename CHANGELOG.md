@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.1-alpha.1 (development)
+
+- Apply the local choice to the addon tooltip at login and paint the window once its controls exist.
+- Restore native tab text anchors when leaving Modern. Keep History charts, docking and tracking independent of appearance.
+
 ## 1.4.0
 
 - Restore Blizzard backpack artwork in Native. Modern integrates the tabs, close control, search fields, scroll thumb, lists and charts.

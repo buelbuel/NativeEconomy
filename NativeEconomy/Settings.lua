@@ -33,14 +33,14 @@ function ns.registerSettings()
         function() return store.appearance=="modern" and "modern" or "native" end,
         function(v)
             store.appearance=v
-            if ns.applyAppearance then ns.applyAppearance() end
+            ns.applyAppearance()
         end)
     Settings.CreateDropdown(category,style,function()
         local options=Settings.CreateControlTextContainer()
         options:Add("native","Native")
         options:Add("modern","Modern")
         return options:GetData()
-    end,"Native uses Blizzard’s backpack artwork. Modern uses charcoal surfaces and compact controls.")
+    end,"Native uses Blizzard artwork in NativeEconomy. Modern uses charcoal surfaces and compact controls.")
     local periods={}
     for i,days in ipairs(E.periods) do periods[i]=E.PeriodLabel(days) end
     Choice("period","Default period",function() return E.periods[store.period] and store.period or 2 end,

@@ -641,7 +641,7 @@ local function CreateWindow()
         if f:IsVisible() then ns.queueViews().geometry=true end
     end
     f.geometryChanged()
-    ns.applyAppearance()
+    E.StylePanel(f)
     selection[1] = NativeEconomyCharacterDB.watchSelection
     return f
 end

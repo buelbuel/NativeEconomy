@@ -11,7 +11,6 @@ E.modern = {
     text = {230/255, 232/255, 235/255, 1},
     muted = {169/255, 173/255, 179/255, 1},
     accent = {212/255, 184/255, 120/255, 1},
-    focus = {166/255, 217/255, 217/255, 1},
 }
 E.colors = {
     net={.58,.81,.77}, gold={.94,.76,.41}, inventory={.55,.8,.71},
@@ -240,7 +239,6 @@ function E.Panel()
     f:SetPortraitTextureSizeAndOffset(36,-4,1)
     f:SetTitleOffsets(35,-195)
     f:SetPortraitToAsset(E.icon)
-    E.StylePanel(f)
     f:SetTitle("NativeEconomy")
     f.CloseButton:SetScript("OnClick",function() f:Hide() end)
     f:SetFrameStrata("FULLSCREEN_DIALOG")
@@ -467,6 +465,7 @@ function ns.initEconomy()
     if days~=1 and days~=7 and days~=30 and days~=90 then db.watchPeriod=nil end
     E.icon=C_AddOns.GetAddOnMetadata("NativeEconomy","IconTexture")
     E.ResolvePrices(E.Market())
+    ns.applyAppearance()
     InstallTooltips()
     local state=UIState()
     if state.reopenDashboard then
