@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.5.0-alpha.1 (development)
+
+- Select the newest usable price per item. Keep local quotes and depth under one hour. Mark Umbral estimates delayed at 90 minutes and remove them from current values at 180 minutes.
+- Show recipe costs, post-commission proceeds, margin, oldest observation and missing prices on hover. Refresh open rows as quotes age. Mark delayed selling comparisons explicitly.
+- Explain current and expired prices in item diagnostics and clarify the dashboard's local reload action.
+- Check publication time before downloading bulk data. Report snapshot age, coverage, attempt times and whether data changed. Retain the previous export when validation or downloads fail.
+
 ## 1.4.1-alpha.1 (development)
 
 - Apply the local choice to the addon tooltip at login and paint the window once its controls exist.

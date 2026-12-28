@@ -20,7 +20,7 @@ local books,overrides={},{}
 function E.LoadDepth(db,now)
     books,overrides={},{}
     if not db then return end
-    if db.depthAt and now>=db.depthAt and now-db.depthAt<3600 then
+    if db.depthAt and now>=db.depthAt and now-db.depthAt<E.localLifetime then
         books=db.depth or {}
     else
         db.depth,db.depthAt=nil,nil
@@ -28,7 +28,7 @@ function E.LoadDepth(db,now)
     overrides=db.details or {}
     db.details=overrides
     for id,b in pairs(overrides) do
-        if b.at>now or now-b.at>=3600 or db.depthAt and b.at<db.depthAt then
+        if b.at>now or now-b.at>=E.localLifetime or db.depthAt and b.at<db.depthAt then
             overrides[id]=nil
         end
     end
@@ -56,7 +56,7 @@ end
 function E.ExpireDepth(now)
     local nextAt
     for id,b in pairs(overrides) do
-        if now-b.at>=3600 then
+        if now-b.at>=E.localLifetime then
             overrides[id]=nil
             local items=ns.queueViews().items
             items[id]=items[id] or false
@@ -68,5 +68,5 @@ function E.Depth(id)
     local b=overrides[id] or books[id]
     if not b or not b[1] then return end
     local at=b.at or E.LocalScans().depthAt
-    if at and time()-at<3600 then return b,at,b.at and "AH search" or "AH scan" end
+    if at and at<=time() and time()-at<E.localLifetime then return b,at,b.at and "AH search" or "AH scan" end
 end

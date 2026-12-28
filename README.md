@@ -2,7 +2,7 @@
 
 **Understand your economy.**
 
-Development build `1.4.1-alpha.1` for manual testing. This addon has its own Settings page and needs no other NativeSuite addon.
+Development build `1.5.0-alpha.1` for manual testing. This addon has its own Settings page and needs no other NativeSuite addon.
 
 Market prices, wealth and auction tracking for World of Warcraft: Forever. Part of [NativeSuite](https://github.com/buelbuel/NativeSuite). Works independently.
 
@@ -32,7 +32,20 @@ Outside the transaction tab, switch between **History** and **Market depth** in 
 
 Searches retain quarter-hour closing observations for 24 hours, the preceding change within a bucket and daily lows for 90 UTC days. Local scans, searches and optional companion data share a chart. Hover for source and time. Day-only observations are marked as such. History groups variants by base item ID. Local records are saved per character and isolated by region, ruleset and faction.
 
-Local quotes and depth expire after 60 minutes. Umbral snapshots older than 60 minutes are marked delayed and may be used for valuation estimates until three hours after observation. Selling recommendations and crafting profitability require quotes under 60 minutes old. Expiration leaves historical charts available.
+The newest usable unit buyout wins per item in the same faction market. Local observations win ties. A scan that omits an item leaves other valid quotes available.
+
+| Source | Fresh | Delayed estimate | History only |
+| --- | --- | --- | --- |
+| Umbral Market | Under 90 min | 90 to under 180 min | From 180 min |
+| Local scan or search | Under 60 min | Never | From 60 min |
+
+Market depth expires at 60 minutes and requires local listings. Age starts at observation. A download or UI reload cannot extend the window. Delayed prices can contribute to holdings, net worth, item references, crafting and indicative selling comparisons.
+
+## Recipe margins
+
+Hover the signed amount on a profession row for net proceeds, material cost, estimated margin per craft and the oldest observation used. Green indicates a gain, red a loss. A tilde (~) marks any delayed input or output. The ≥ sign uses minimum output for a variable yield. A dash means the recipe cannot be priced. For supported recipes the tooltip identifies the first missing or expired item.
+
+Required materials count at their full market cost even when owned. Forever exposes offers at the open merchant and an item's vendor resale value. Neither establishes a generally available purchase cost. Missing quotes therefore stay unknown. These margins do not track realized profit.
 
 ## Transaction history
 
@@ -60,11 +73,11 @@ Visit the character bank, Blizzard’s Auctions tab and the full inbox to refres
 
 ## Optional companion
 
-An addon update can replace generated `Data.lua` with the empty bundled file. Check the companion points to the active `_forever_/Interface/AddOns/NativeEconomy` directory and the correct market. Choose **Refresh now** to restore the validated cache, then **Reload companion data** in Dashboard. The button reloads the UI and reads the local file. Only the companion downloads data.
+An addon update can replace generated `Data.lua` with the empty bundled file. Check the companion points to the active `_forever_/Interface/AddOns/NativeEconomy` directory and the correct market. Choose **Refresh now** to restore the validated cache, then **Reload local Data.lua** in Dashboard. The button reloads the UI and reads the local file. Only the companion downloads data.
 
-Use `/ne status` for Peacebloom (2447), or `/ne status <itemID>`. Accepted timestamps describe the entire market. The item lines count positive observations in the last 90 UTC days and 24 hours. Coincident times share one chart point. Provider coverage varies by item. Intraday coverage accumulates from companion snapshots.
+Use `/ne status` for Peacebloom (2447), or `/ne status <itemID>`. Accepted timestamps describe the entire market. The item lines count positive observations in the last 90 UTC days and 24 hours. Coincident times share one chart point. Provider coverage varies by item. Intraday coverage accumulates from companion snapshots. The item status reports the selected source and age or explains why no estimate is available.
 
-The optional Windows x64 companion shows the selected installation, market and refresh times in a native window. It can minimize to the system tray. It imports prices and history from [Umbral Market](https://umbralmarket.com/forever). Downloads do not reset observation age. Umbral snapshots remain usable as delayed valuation references for up to three hours; local quotes and market depth retain their one-hour limit. Selling recommendations and crafting profitability require fresh prices. Older history remains chartable.
+The optional Windows x64 companion reports the market, installation, last attempt, last successful download, next permitted refresh, snapshot age and coverage. It checks [Umbral Market](https://umbralmarket.com/forever) hourly while open and skips unchanged snapshots. It can minimize to the system tray.
 
 Download [NativeEconomy-Companion.exe](https://github.com/buelbuel/NativeEconomy/releases/latest/download/NativeEconomy-Companion.exe) from [GitHub Releases](https://github.com/buelbuel/NativeEconomy/releases). See the [companion guide](tools/companion/README.md) for market selection and updates.
 

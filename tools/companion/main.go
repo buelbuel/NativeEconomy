@@ -23,6 +23,7 @@ const source = "https://umbralmarket.com/forever"
 const limit = 64 << 20
 
 type houseSet struct {
+	Updated int64
 	Set     string
 	Ruleset string
 	Houses  map[string]int
@@ -39,11 +40,12 @@ type historyResponse struct {
 	Items  map[string][][]json.RawMessage
 }
 type itemsResponse struct {
-	Region string
-	House  int
-	TS     int64
-	Fields []string
-	Rows   [][]json.RawMessage
+	Set, Faction string
+	Region       string
+	House        int
+	TS           int64
+	Fields       []string
+	Rows         [][]json.RawMessage
 }
 type snapshot struct {
 	TS     int64
@@ -67,7 +69,7 @@ func get(ctx context.Context, endpoint string, query url.Values, dst any) error 
 	if err != nil {
 		return err
 	}
-	req.Header.Set("User-Agent", "NativeEconomy-Companion/1.4.0")
+	req.Header.Set("User-Agent", "NativeEconomy-Companion/1.5.0-alpha.1")
 	req.Header.Set("Accept", "application/json")
 	res, err := client.Do(req)
 	if err != nil {
@@ -76,6 +78,9 @@ func get(ctx context.Context, endpoint string, query url.Values, dst any) error 
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
 		err := fmt.Errorf("%s: HTTP %d", endpoint, res.StatusCode)
+		if res.StatusCode == http.StatusTooManyRequests {
+			err = fmt.Errorf("rate limit active (%w)", err)
+		}
 		if value := res.Header.Get("Retry-After"); value != "" {
 			until, _ := http.ParseTime(value)
 			if seconds, e := strconv.ParseUint(value, 10, 32); e == nil {
@@ -135,6 +140,9 @@ func currentPrices(r itemsResponse) (map[int]int64, error) {
 		if err := json.Unmarshal(row[idCol], &id); err != nil {
 			return nil, err
 		}
+		if id <= 0 || string(row[variantCol]) == "null" {
+			return nil, errors.New("invalid current-price item or variant")
+		}
 		if err := json.Unmarshal(row[variantCol], &variant); err != nil {
 			return nil, err
 		}
@@ -144,10 +152,11 @@ func currentPrices(r itemsResponse) (map[int]int64, error) {
 		if err := json.Unmarshal(row[priceCol], &price); err != nil {
 			return nil, err
 		}
-		if id > 0 && price > 0 {
-			if p, ok := prices[id]; !ok || price < p {
-				prices[id] = price
-			}
+		if price <= 0 {
+			return nil, errors.New("invalid current buyout")
+		}
+		if p, ok := prices[id]; !ok || price < p {
+			prices[id] = price
 		}
 	}
 	return prices, nil
@@ -194,9 +203,10 @@ func dailyPrices(r historyResponse) (map[int][]int64, error) {
 			if err := json.Unmarshal(row[priceCol], &price); err != nil {
 				return nil, fmt.Errorf("item %d: invalid daily price: %w", id, err)
 			}
-			if price > 0 {
-				values[i] = price
+			if price <= 0 {
+				return nil, fmt.Errorf("item %d: invalid daily buyout", id)
 			}
+			values[i] = price
 		}
 		out[id] = values
 	}
@@ -354,6 +364,44 @@ func syncPrices(ctx context.Context, c config, latest int64, report *syncReport)
 	if selected.Set == "" || house <= 0 {
 		return errors.New("no auction house for selected region/ruleset/faction")
 	}
+	if selected.Updated <= 0 || selected.Updated > time.Now().Unix() {
+		return errors.New("invalid publication time")
+	}
+	// /houses is already required for discovery. Do not fetch the bulk
+	// endpoints when the provider still advertises our validated snapshot.
+	if selected.Updated == latest {
+		report.unchanged = true
+		return nil
+	}
+	if selected.Updated < latest {
+		return errors.New("publication time moved backwards")
+	}
+	var items itemsResponse
+	if err := get(ctx, "/items", url.Values{"region": {c.region}, "set": {selected.Set}, "faction": {c.faction}}, &items); err != nil {
+		return err
+	}
+	if items.Region != c.region || items.House != house || items.Set != selected.Set || items.Faction != c.faction || items.TS <= 0 || items.TS > time.Now().Unix() {
+		return errors.New("invalid current-price market or timestamp")
+	}
+	current, err := currentPrices(items)
+	if err != nil {
+		return err
+	}
+	if len(current) == 0 {
+		return errors.New("empty current prices")
+	}
+	cachePath := filepath.Join(c.cacheDir, fmt.Sprintf(".hourly-%s-%d.json", c.region, house))
+	cached, cacheErr := readCache(cachePath, c.region, house)
+	if cacheErr != nil {
+		cached = cache{Version: 1, Region: c.region, House: house}
+	}
+	if n := len(cached.Snapshots); items.TS < latest || n > 0 && cached.Snapshots[n-1].TS > items.TS {
+		return errors.New("provider snapshot moved backwards")
+	}
+	if items.TS == latest {
+		report.unchanged = true
+		return nil
+	}
 	var history historyResponse
 	if err := get(ctx, "/history", url.Values{"region": {c.region}, "house": {strconv.Itoa(house)}}, &history); err != nil {
 		return err
@@ -368,80 +416,23 @@ func syncPrices(ctx context.Context, c config, latest int64, report *syncReport)
 	if err != nil {
 		return err
 	}
-	var hours []int64
-	var hourly map[int][]int64
-	var prices map[int]int64
-	var stamp int64
-	// Daily history remains usable if the independent items request fails.
-	quoteErr := func() error {
-		var items itemsResponse
-		var err error
-		if err = get(ctx, "/items", url.Values{"region": {c.region}, "set": {selected.Set}, "faction": {c.faction}}, &items); err != nil {
-			return err
-		}
-		if items.Region != c.region || items.House != house || items.TS <= 0 || items.TS > time.Now().Unix() {
-			return errors.New("invalid current-price market or timestamp")
-		}
-		current, err := currentPrices(items)
-		if err != nil {
-			return err
-		}
-		if len(current) == 0 {
-			return errors.New("empty current prices; preserving previous data")
-		}
-		cachePath := filepath.Join(c.cacheDir, fmt.Sprintf(".hourly-%s-%d.json", c.region, house))
-		cached, cacheErr := readCache(cachePath, c.region, house)
-		if cacheErr != nil {
-			cached = cache{Version: 1, Region: c.region, House: house}
-		}
-		if n := len(cached.Snapshots); n > 0 && cached.Snapshots[n-1].TS > items.TS {
-			return errors.New("provider snapshot moved backwards; preserving previous data")
-		}
-		if latest > items.TS {
-			return errors.New("provider snapshot older than cached export")
-		}
-		addSnapshot(&cached, snapshot{TS: items.TS, Prices: current})
-		hours, hourly = hourlyPrices(cached)
-		stamp = items.TS
-		prices = current
-		blob, err := json.Marshal(cached)
-		if err != nil || len(blob) > limit {
-			return errors.New("hourly cache unavailable")
-		}
-		if err = atomicWrite(cachePath, blob); err != nil {
-			return err
-		}
-		if cacheErr != nil {
-			return errors.New("invalid hourly cache rebuilt from latest snapshot")
-		}
-		return nil
-	}()
-	_, backup := syncFiles(c)
-	market := expectedMarket(c)
-	data := luaData(market, stamp, history.Days, hours, daily, hourly, prices)
-	if quoteErr != nil && stamp == 0 && latest > 0 {
-		// Keep only a fully validated, same-market intraday section.
-		prior, e := readLocal(backup)
-		if e != nil {
-			return e
-		}
-		m, ts, clean, e := projection(prior)
-		if e != nil || m != market || ts != latest {
-			return invalidDownload
-		}
-		stamp = ts
-		header, body, _ := strings.Cut(string(clean[len(preamble):]), "\n")
-		_, tail, _ := strings.Cut(body, "\nhourly={")
-		var merged strings.Builder
-		merged.WriteString(preamble)
-		fmt.Fprintf(&merged, "ns.data={version=1,market=%q,updated=%d,days={%s},hours={%s},\n", market, stamp, numbers(history.Days), exportHeader.FindStringSubmatch(header)[4])
-		writeSeries(&merged, "daily", daily)
-		merged.WriteString("hourly={")
-		merged.WriteString(tail)
-		data = []byte(merged.String())
+	if history.Days[len(history.Days)-1] < report.lastDay {
+		return errors.New("daily history moved backwards")
 	}
-	if len(data) > limit {
-		return errors.New("generated data exceeds cache size limit")
+	addSnapshot(&cached, snapshot{TS: items.TS, Prices: current})
+	hours, hourly := hourlyPrices(cached)
+	market := expectedMarket(c)
+	data := luaData(market, items.TS, history.Days, hours, daily, hourly, current)
+	if m, ts, _, e := projection(data); e != nil || m != market || ts != items.TS {
+		return invalidDownload
+	}
+	blob, err := json.Marshal(cached)
+	if err != nil || len(blob) > limit {
+		return errors.New("invalid hourly cache size")
+	}
+	_, backup := syncFiles(c)
+	if err = atomicWrite(cachePath, blob); err != nil {
+		return err
 	}
 	if err = atomicWrite(backup, data); err != nil {
 		return err
@@ -449,12 +440,10 @@ func syncPrices(ctx context.Context, c config, latest int64, report *syncReport)
 	if err = atomicWrite(filepath.Join(c.addon, "Data.lua"), data); err != nil {
 		return err
 	}
-	report.last = time.Now()
-	report.snapshot = stamp
-	report.count = len(daily)
-	if quoteErr != nil {
-		return fmt.Errorf("Daily history saved. %w", quoteErr)
-	}
+	report.Last = time.Now()
+	report.snapshot = items.TS
+	report.count, report.days, report.hours = len(current), len(history.Days), len(hours)
+	report.downloaded = true
 	return nil
 }
 

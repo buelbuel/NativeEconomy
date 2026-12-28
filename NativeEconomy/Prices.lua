@@ -86,7 +86,10 @@ local prices,updated,source,online,scans,searches
 local importStatus="Not loaded"
 function E.ImportStatus() return importStatus end
 local searchCount=0
-local lifetime,providerLifetime=3600,10800
+-- Keep the provider boundaries aligned with tools/companion/sync_control.go.
+local lifetime,providerFresh,providerLifetime=60*60,90*60,180*60
+E.localLifetime=lifetime
+local scan,provider
 local expiryTimer,deadline,delayed
 local function Fresh(at,now,ttl)
     return E.Number(at) and at>0 and at<=now and now-at<(ttl or lifetime)
@@ -99,10 +102,9 @@ local function Schedule(at,now,ttl)
     deadline=due
     expiryTimer=C_Timer.NewTimer(due-now,Expire)
 end
--- Provider publication and the required UI reload can lag the hourly fetch.
--- Keep an explicitly delayed reference for valuations, not trade decisions.
 local function ScheduleQuote(now)
-    if updated then Schedule(updated,now,source=="Umbral Market" and delayed and providerLifetime or lifetime) end
+    if scan then Schedule(scan.at,now) end
+    if provider then Schedule(provider.updated,now,delayed and providerLifetime or providerFresh) end
 end
 function E.ScheduleDepth(at) Schedule(at,time()) end
 function E.LocalScans() return scans end
@@ -164,7 +166,7 @@ function E.ResolvePrices(market)
         local current="missing or invalid"
         if E.Number(data.updated) and data.updated>0 and data.updated<=now and E.Table(data.current) and next(data.current) then
             online.current,online.updated=data.current,data.updated
-            current=Fresh(data.updated,now) and "fresh" or Fresh(data.updated,now,providerLifetime) and "delayed reference" or "expired"
+            current=Fresh(data.updated,now,providerFresh) and "fresh" or Fresh(data.updated,now,providerLifetime) and "delayed estimate" or "expired"
         end
         importStatus=market.." · Daily "..daily.." · Intraday "..hourly.." · Quote "..current
     end
@@ -178,7 +180,7 @@ function E.ResolvePrices(market)
     if searches then
         for id,q in pairs(searches) do
             if not E.Number(id) or id==0 or not E.Table(q) or not E.Number(q.price) or q.price==0
-                or not Fresh(q.at,now) or latest and q.at<latest.at then
+                or not Fresh(q.at,now) then
                 searches[id]=nil
                 removed=true
             else
@@ -187,38 +189,43 @@ function E.ResolvePrices(market)
             end
         end
     end
-    local previous,wasDelayed=prices,delayed
-    local stamp=online and online.updated
-    if online and Fresh(stamp,now,providerLifetime)
-        and E.Table(online.current) and next(online.current) and (not latest or stamp>latest.at) then
-        prices,updated,source=online.current,stamp,"Umbral Market"
-    else
-        -- Keep validated historical observations even when no longer usable as quotes.
-        if latest then
-            prices,updated,source=latest.prices,latest.at,"AH scan"
-        else
-            prices,updated,source=nil,nil,nil
-        end
+    local previousScan,previousProvider,wasDelayed=scan,provider,delayed
+    scan=latest
+    provider=online and Fresh(online.updated,now,providerLifetime) and online or nil
+    delayed=provider and not Fresh(provider.updated,now,providerFresh) or false
+    prices,updated,source=nil,nil,nil
+    if scan then prices,updated,source=scan.prices,scan.at,"AH scan" end
+    if provider and (not updated or provider.updated>updated) then
+        prices,updated,source=provider.current,provider.updated,"Umbral Market"
     end
-    delayed=source=="Umbral Market" and not Fresh(updated,now)
     charts,chartCount={},0
     E.ClearQuotes()
     ScheduleQuote(now)
     if earliest then Schedule(earliest,now) end
-    return previous~=prices or wasDelayed~=delayed or removed==true
+    return previousScan~=scan or previousProvider~=provider or wasDelayed~=delayed or removed==true
 end
+
+-- Compare only sources that actually have this item. Local observations win ties.
 local function Lookup(id)
-    local q=id and searches and searches[id]
-    if q and (not updated or q.at>=updated) then return q.price,q.at,"AH search" end
-    local p=prices and prices[id]
-    if not E.Number(p) or p==0 or p%1~=0 then p=nil end
-    return p,updated,source
+    if not id then return nil,updated,source,source=="Umbral Market" and delayed end
+    local p,at,origin
+    if provider then
+        local v=provider.current[id]
+        if E.Number(v) and v>0 and v%1==0 then p,at,origin=v,provider.updated,"Umbral Market" end
+    end
+    if scan and (not at or scan.at>=at) then
+        local v=scan.prices[id]
+        if E.Number(v) and v>0 and v%1==0 then p,at,origin=v,scan.at,"AH scan" end
+    end
+    local q=searches and searches[id]
+    if q and (not at or q.at>=at) then return q.price,q.at,"AH search",false end
+    return p,at,origin,origin=="Umbral Market" and delayed
 end
 
 Expire=function()
     local now=time()
-    if updated and (not Fresh(updated,now,source=="Umbral Market" and providerLifetime or lifetime)
-        or source=="Umbral Market" and not delayed and not Fresh(updated,now))
+    if scan and not Fresh(scan.at,now)
+        or provider and not Fresh(provider.updated,now,delayed and providerLifetime or providerFresh)
         or scans and scans.depthAt and not Fresh(scans.depthAt,now) then
         E.ResolvePrices(E.Market())
         ns.pricesChanged(true)
@@ -236,7 +243,7 @@ Expire=function()
                 searches[id]=nil
                 searchCount=searchCount-1
                 local new=Lookup(id)
-                ns.itemPriceChanged(id,old,new,not prices and searchCount==0,delayed)
+                ns.itemPriceChanged(id,old,new,not prices and searchCount==0)
             elseif not earliest or q.at<earliest then earliest=q.at end
         end
     end
@@ -262,13 +269,25 @@ function E.Price(id)
     if (secret and secret(id)) or type(id)~="number" or id<=0 then return end
     return (E.PriceInfo(id))
 end
-function E.FreshPrice(id)
-    local price,at=E.PriceInfo(id)
-    if price and Fresh(at,time()) then return price end
-end
 function E.DelayedPrice(id)
-    local _,at,origin=E.PriceInfo(id)
-    return origin=="Umbral Market" and at and not Fresh(at,time()) or false
+    E.Latest()
+    if not id then return delayed end
+    local _,_,_,estimate=Lookup(id)
+    return estimate
+end
+
+function E.PriceIssue(id)
+    local last=scans and scans.hours[#scans.hours]
+    if online and online.current and (not id or online.current[id]) and not provider
+        or last and (not id or last.prices[id]) and not scan then
+        return "Expired price · history only"
+    end
+    if id and scans and scans.detail then
+        for _,items in pairs(scans.detail) do
+            if items[id] then return "Expired search · history only" end
+        end
+    end
+    return id and "No usable listing" or "No market prices loaded"
 end
 function E.DisplayPrice(id)
     local price=E.Price(id)
@@ -278,7 +297,7 @@ end
 function E.SearchPrice(id,price,at)
     local now=time()
     E.Latest()
-    if not Fresh(at,now) or (updated and at<updated) or not E.Number(price) or price==0 then return end
+    if not Fresh(at,now) or not E.Number(price) or price==0 then return end
     if not searches then
         local root=NativeEconomyCharacterDB
         if not E.Table(root.localScans) then root.localScans={} end
@@ -320,13 +339,13 @@ function E.SearchPrice(id,price,at)
         if charts[key] then charts[key]=nil;chartCount=chartCount-1 end
     end
     Schedule(at,now)
-    local old,oldAt=Lookup(id)
+    local old=Lookup(id)
     local first=not prices and searchCount==0
     if not q then searchCount=searchCount+1 end
     q=q or {}
     q.price,q.at=price,at
     searches[id]=q
-    ns.itemPriceChanged(id,old,price,first,oldAt and not Fresh(oldAt,now))
+    ns.itemPriceChanged(id,old,Lookup(id),first)
 end
 
 -- Resolve ties in order of precision. Daily aggregates without a time

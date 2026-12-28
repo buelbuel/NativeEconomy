@@ -408,7 +408,7 @@ function E.OwnedTooltip(owner)
     if returned>0 then GameTooltip:AddDoubleLine("Auction returns",tostring(returned),1,1,1,unpack(E.colors.auctions)) end
     if purchased>0 then GameTooltip:AddDoubleLine("Uncollected purchases",tostring(purchased),1,1,1,unpack(E.colors.auctions)) end
     GameTooltip:AddDoubleLine("Known total",tostring(total or "—"))
-    GameTooltip:AddDoubleLine(E.DelayedPrice(id) and "Last known price per unit" or "Price per unit",E.Money(price),1,1,1,unpack(E.colors.gold))
+    GameTooltip:AddDoubleLine(E.DelayedPrice(id) and "Delayed estimate per unit" or "Price per unit",E.Money(price),1,1,1,unpack(E.colors.gold))
     GameTooltip:AddDoubleLine("Owned value",E.Money(total and price and total*price),1,1,1,unpack(E.colors.inventory))
     if E.Enabled("selling") and E.Enabled("wealth") and not InCombatLockdown() then
         local n,_,_,bound=E.StockListing(id)
@@ -656,7 +656,7 @@ local function AssetTooltip(owner)
         GameTooltip:AddDoubleLine("Unpriced units",tostring(t[key.."Missing"]))
         GameTooltip:AddDoubleLine(key=="ah" and "Listings and mailed items" or "Market value",E.Money(AssetValue(t,key)))
         for _,item in ipairs(top) do
-            GameTooltip:AddDoubleLine(E.ItemInfo(item.id).." ×"..item.n,E.Money(item.amount),1,1,1,unpack(E.colors.gold))
+            GameTooltip:AddDoubleLine(E.ItemInfo(item.id).." ×"..item.n,(E.DelayedPrice(item.id) and "~" or "")..E.Money(item.amount),1,1,1,unpack(E.colors.gold))
         end
         GameTooltip:AddLine(key=="ah" and "Pending gold is separate from cash." or "Unbound items only",0.7,0.7,0.7)
     end
@@ -759,7 +759,7 @@ function ns.dashboard(parent)
         f.scanHint=E.Text(f,"GameFontDisableSmall",20,0,820)
         f.scanHint:ClearAllPoints();f.scanHint:SetPoint("BOTTOMLEFT",20,23)
         f.scan=E.Button(f,"Scan AH",-20,46,160,E.StartScan,"BOTTOMRIGHT",true)
-        local load=E.Button(f,"Reload companion data",-20,20,160,E.LoadDownloadedPrices,"BOTTOMRIGHT")
+        local load=E.Button(f,"Reload local Data.lua",-20,20,160,E.LoadDownloadedPrices,"BOTTOMRIGHT")
         f.import=load
         function ns.styleDashboard(modern) f.plot:Style(modern) end
         function ns.layoutDashboard()
@@ -779,7 +779,7 @@ function ns.dashboard(parent)
             if scanTimer then scanTimer:Cancel();scanTimer=nil end
         end)
         load:SetScript("OnEnter",function(self)
-            GameTooltip:SetOwner(self,"ANCHOR_TOP");GameTooltip:SetText("Reload companion data")
+            GameTooltip:SetOwner(self,"ANCHOR_TOP");GameTooltip:SetText("Reload local Data.lua")
             GameTooltip:AddLine("Reloads the UI to read Data.lua. Run the companion first. This button does not download prices.",1,1,1,true);GameTooltip:Show()
         end)
         load:SetScript("OnLeave",function() GameTooltip:Hide() end)

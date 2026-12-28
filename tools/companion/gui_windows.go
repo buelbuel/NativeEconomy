@@ -23,6 +23,7 @@ const (
 	wmTray    = 0x8001
 	wmUpdate  = 0x8002
 	wmRefresh = 0x8003
+	wmAge     = 0x8004
 )
 
 var (
@@ -71,6 +72,9 @@ type result struct {
 var app struct {
 	hwnd, instance, icon, font, refresh, folder, check uintptr
 	status, market, path, last, next, snapshot         uintptr
+	attempt, age, coverage                             uintptr
+	stamp                                              int64
+	ageTimer                                           *time.Timer
 	taskbarCreated                                     uintptr
 	dpi                                                int
 	picking, due, hidden, busy, closing                bool
@@ -142,8 +146,12 @@ func update() {
 		return
 	}
 	if r.addon != app.settings.addon || expectedMarket(r.config) != expectedMarket(app.settings) {
-		setText(app.last, "None this session")
+		setText(app.last, "—")
 		setText(app.snapshot, "—")
+		setText(app.attempt, "—")
+		setText(app.coverage, "—")
+		app.stamp = 0
+		updateAge()
 	}
 	app.settings = r.config
 	setText(app.market, expectedMarket(r.config))
@@ -168,31 +176,67 @@ func update() {
 		setText(app.next, r.next.Format(time.DateTime))
 		app.timer = time.AfterFunc(time.Until(r.next), func() { post.Call(app.hwnd, wmRefresh, 0, 0) })
 	}
+	app.stamp = r.snapshot
+	updateAge()
+	setText(app.last, formatTime(r.Last))
+	setText(app.attempt, formatTime(r.Attempt))
+	setText(app.coverage, fmt.Sprintf("%d priced items  ·  %d daily points  ·  %d intraday", r.count, r.days, r.hours))
+	setText(app.snapshot, "—")
 	if r.snapshot > 0 {
-		stamp := time.Unix(r.snapshot, 0)
-		setText(app.snapshot, stamp.Format(time.DateTime)+"   ·   Valuation until "+stamp.Add(valuationLifetime).Format("02 Jan 15:04"))
+		setText(app.snapshot, time.Unix(r.snapshot, 0).Format(time.DateTime))
 	}
-	if !r.last.IsZero() {
-		setText(app.last, fmt.Sprintf("%s   ·   %d history rows", r.last.Format(time.DateTime), r.count))
-	}
+	message := ""
 	switch {
 	case r.err != nil:
-		setText(app.status, r.err.Error())
-		if app.hidden {
-			tray(1, r.err.Error())
+		message = "Download failed"
+		if r.days > 0 {
+			message += " — previous data retained"
 		}
-	case r.snapshot == 0:
-		setText(app.snapshot, "Daily history only")
-		setText(app.status, "Daily history ready. Use /reload in WoW.")
-	case time.Since(time.Unix(r.snapshot, 0)) >= valuationLifetime:
-		setText(app.status, "Snapshot expired. Historical prices remain available. Use /reload in WoW.")
-	case time.Since(time.Unix(r.snapshot, 0)) >= syncInterval:
-		setText(app.status, "Delayed snapshot. Valuation only. Use /reload in WoW.")
-	case r.last.IsZero():
-		setText(app.status, "Cached data ready. Use /reload in WoW to import.")
+		if r.downloaded {
+			message = "Download saved — status update failed"
+		}
+		if r.limited {
+			message = "Rate limit active"
+		}
+		message += ". " + r.err.Error()
+		if app.hidden {
+			tray(1, message)
+		}
+	case r.limited:
+		message = "Rate limit active. Cached data ready. Use /reload in WoW."
+	case r.unchanged:
+		message = "No newer snapshot available. Previous data retained."
 	default:
-		setText(app.status, "Fresh snapshot. Use /reload in WoW to import.")
+		message = "New snapshot downloaded. Use /reload in WoW."
 	}
+	setText(app.status, message)
+}
+
+func formatTime(t time.Time) string {
+	if t.IsZero() {
+		return "—"
+	}
+	return t.Local().Format(time.DateTime)
+}
+
+// Repaint at age boundaries without contacting the provider.
+func updateAge() {
+	if app.ageTimer != nil {
+		app.ageTimer.Stop()
+	}
+	if app.stamp <= 0 {
+		setText(app.age, "No current snapshot")
+		return
+	}
+	age := time.Since(time.Unix(app.stamp, 0))
+	state := "Fresh snapshot"
+	if age >= valuationLifetime {
+		state = "Expired snapshot — historical data only"
+	} else if age >= freshLifetime {
+		state = "Delayed snapshot — estimates available"
+	}
+	setText(app.age, fmt.Sprintf("%dm  ·  %s", int(age/time.Minute), state))
+	app.ageTimer = time.AfterFunc(time.Minute-age%time.Minute, func() { post.Call(app.hwnd, wmAge, 0, 0) })
 }
 
 func selectFolder() {
@@ -285,6 +329,9 @@ func menu() {
 
 func exit() {
 	app.closing = true
+	if app.ageTimer != nil {
+		app.ageTimer.Stop()
+	}
 	if app.timer != nil {
 		app.timer.Stop()
 	}
@@ -337,6 +384,8 @@ func windowProc(hwnd, msg, w, l uintptr) uintptr {
 		case 0x205:
 			menu()
 		}
+	case wmAge:
+		updateAge()
 	case wmUpdate:
 		update()
 	case wmRefresh:
@@ -380,14 +429,16 @@ func controls() {
 	app.market = field("Market", 18)
 	app.path = field("WoW addon", 46)
 	app.last = field("Last download", 74)
-	setText(app.last, "None this session")
-	app.next = field("Next refresh", 102)
-	app.snapshot = field("Snapshot", 130)
-	app.status = control("STATIC", "", 0, 0x80, 18, 162, 450, 54)
-	app.check = control("BUTTON", "Use the system tray when minimizing or closing", trayID, 0x10003, 18, 221, 442, 22)
-	app.refresh = control("BUTTON", "Refresh now", refreshID, 0x10000, 18, 260, 116, 29)
-	app.folder = control("BUTTON", "Select WoW folder…", folderID, 0x10000, 144, 260, 156, 29)
-	control("BUTTON", "Exit", exitID, 0x10000, 377, 260, 88, 29)
+	app.attempt = field("Last attempt", 102)
+	app.next = field("Next allowed", 130)
+	app.snapshot = field("Snapshot", 158)
+	app.age = field("Snapshot age", 186)
+	app.coverage = field("Coverage", 214)
+	app.status = control("STATIC", "", 0, 0x80, 18, 246, 450, 54)
+	app.check = control("BUTTON", "Use the system tray when minimizing or closing", trayID, 0x10003, 18, 305, 442, 22)
+	app.refresh = control("BUTTON", "Refresh now", refreshID, 0x10000, 18, 344, 116, 29)
+	app.folder = control("BUTTON", "Select WoW folder…", folderID, 0x10000, 144, 344, 156, 29)
+	control("BUTTON", "Exit", exitID, 0x10000, 377, 344, 88, 29)
 }
 
 func run() error {
@@ -418,7 +469,7 @@ func run() error {
 		app.dpi = int(dpi)
 	}
 	const style = 0xca0000 // caption, system menu, minimize
-	rect := [4]int32{0, 0, int32(px(484)), int32(px(307))}
+	rect := [4]int32{0, 0, int32(px(484)), int32(px(391))}
 	user.NewProc("AdjustWindowRect").Call(uintptr(unsafe.Pointer(&rect)), style, 0)
 	app.hwnd, _, err = create.Call(0, uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(wide(title))), style, 0x80000000, 0x80000000, uintptr(rect[2]-rect[0]), uintptr(rect[3]-rect[1]), 0, 0, app.instance, 0)
 	if app.hwnd == 0 {

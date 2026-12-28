@@ -177,10 +177,10 @@ local function AddPrices(tooltip,data)
             end
             tooltip:AddDoubleLine(q.label,q.stack,0.85,0.75,0.42,unpack(color))
         end
-        if E.DelayedPrice(id) then tooltip:AddLine("Delayed snapshot · valuation reference only",0.9,0.65,0.3) end
+        if E.DelayedPrice(id) then tooltip:AddLine("Delayed snapshot · estimates only",0.9,0.65,0.3) end
         tooltip:AddLine(source.." · "..math.max(0,math.floor((now-at)/60)).."m old",0.55,0.55,0.55)
-    elseif not E.Enabled("selling") then
-        tooltip:AddLine("AH: no prices — scan from Economy",unpack(E.colors.missing))
+    else
+        tooltip:AddLine(E.PriceIssue(id),unpack(E.colors.missing))
     end
     E.AddSelling(tooltip,id,count,q.price,data,location,info,bound)
     state.pending=q.median==nil
@@ -375,10 +375,11 @@ function E.Position(f)
     f:HookScript("OnShow",ns.refreshDock)
 end
 function E.PriceStatus(id)
-    local _,at,source=E.PriceInfo(id)
-    if not at and E.HasPrices() then return "AH searches · partial coverage" end
-    if not at then return "|cff9e9e9eNo market prices loaded|r" end
-    return source..(E.DelayedPrice(id) and " (delayed)" or "").." · "..date("%H:%M",at).." · "..math.max(0,math.floor((time()-at)/60)).."m old"
+    local _,at,source,delayed=E.PriceInfo(id)
+    if not id and not at and E.HasPrices() then return "AH searches · partial coverage" end
+    if not at then return E.PriceIssue(id) end
+    local state=delayed and "delayed" or not id and E.DelayedPrice() and "fresh · delayed fallback" or "fresh"
+    return source.." ("..state..") · "..date("%H:%M",at).." · "..math.max(0,math.floor((time()-at)/60)).."m old"
 end
 function E.ClearQuotes()
     quotes={}
@@ -438,16 +439,14 @@ function ns.pricesChanged(changed)
         ns.invalidateRecipes()
     end
 end
-function ns.itemPriceChanged(id,old,new,coverageChanged,freshChanged)
+function ns.itemPriceChanged(id,old,new,coverageChanged)
     local batch=ns.queueViews()
     -- A timestamp-only update still affects the inspector and tooltip.
-    batch.items[id]=batch.items[id] or old~=new or freshChanged or false
+    batch.items[id]=true
+    ns.invalidateRecipes(id,batch)
     if old~=new then
         local refresh=ns.wealthPricesChanged(id,old,new,coverageChanged)
         batch.wealth=refresh or batch.wealth
-        ns.invalidateRecipes(id,batch)
-    elseif freshChanged then
-        ns.invalidateRecipes(id,batch)
     end
 end
 function E.LoadDownloadedPrices()

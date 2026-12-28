@@ -43,6 +43,7 @@ SlashCmdList.NATIVECONOMY = function(msg)
         print("NativeEconomy | "..E.PriceStatus())
         print("NativeEconomy | Import · "..E.ImportStatus())
         print("NativeEconomy | Owned auctions · "..E.OwnedStatus())
+        if statusID then print("NativeEconomy | #"..statusID.." · "..E.PriceStatus(statusID)) end
         E.HistoryStatus(statusID or 2447)
         E.LedgerStatus()
         local db = NativeEconomyCharacterDB

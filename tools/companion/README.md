@@ -2,7 +2,19 @@
 
 [Download the optional Windows x64 app](https://github.com/buelbuel/NativeEconomy/releases/latest/download/NativeEconomy-Companion.exe) to update prices and history from [Umbral Market](https://umbralmarket.com/forever). Open the executable and check the market and addon path. Use **Select WoW folder** to change installations. Run `/reload` in WoW after a refresh.
 
-The window separates the last download this session from the market snapshot. Provider prices are fresh for 60 minutes after observation and remain clearly marked valuation references for up to three hours. Downloading never resets observation age. **Refresh now** restores cached data during the hourly cooldown, including after an addon update. If current prices are unavailable, valid daily history can still be saved with the previous verified quotes or on its own. The addon loads each component independently. Longer provider waits also apply across restarts.
+**Last attempt** records a network check. **Last download** records a successfully exported new snapshot. Times are local. Earlier builds may have no recorded times. **Next allowed** includes the hourly cooldown and any longer provider wait. Coverage counts priced base items and timestamps on the daily and intraday axes. Individual items can have fewer points. The snapshot age updates locally each minute.
+
+**Refresh now** restores the validated local export even during cooldown, including after an addon update. After a successful refresh, run `/reload` or choose **Reload local Data.lua** on Dashboard. Only the companion contacts the provider.
+
+## Publication and freshness
+
+[Data by Umbral Market](https://umbralmarket.com/forever) · [API rules](https://umbralmarket.com/forever/developers.txt)
+
+While open the app checks `/houses` on the existing hourly schedule. The realm set's `updated` is Blizzard's publication time. The faction's `scanned` is Umbral's read time. For example, an EU normal Horde check at 20:09 UTC still returned 19:00, read at 19:15:07. The API describes approximate hourly publication without promising a fixed minute. A fixed offset could miss a later update.
+
+An unchanged publication skips both bulk endpoints. When newer, the companion checks the selected house's `/items` timestamp before fetching `/history`. Equal timestamps add no observation. A failed request, malformed export or regressing timestamp leaves prior validated data in place. Successful writes replace files atomically. The hourly gate survives restarts and manual refreshes. The provider recommends one bulk request per house per hour and enforces 200 requests per minute per IP per endpoint. HTTP 429 responses with longer Retry-After times extend the wait.
+
+Age uses the provider's `ts` throughout. Keep `freshLifetime` and `valuationLifetime` in `sync_control.go` aligned with `providerFresh` and `providerLifetime` in `NativeEconomy/Prices.lua`. Fresh ends at 90 minutes. Delayed estimates end at 180 minutes, when only history remains. Local prices and depth have a separate 60-minute limit in the addon.
 
 Closing exits by default. Enable the tray checkbox to hide the window on minimize or close. Double-click the icon to restore it or right-click for **Open**, **Refresh now** and **Exit**.
 
@@ -12,7 +24,7 @@ Keep the addon folder writable. The app writes `Data.lua` and stores its cache a
 
 ## Build
 
-From a clean checkout, run `python3 tools/package.py` at the repository root with Go and Git installed. The addon ZIP, Windows executable and checksums go into `dist/`. Go embeds `icon_windows_amd64.syso` automatically.
+For a numeric release version, from a clean checkout, run `python3 tools/package.py` at the repository root with Go and Git installed. The addon ZIP, Windows executable and checksums go into `dist/`. Go embeds `icon_windows_amd64.syso` automatically.
 
 Only when changing the logo or application manifest, regenerate the icon and resource from the repository root with ImageMagick and Go.
 

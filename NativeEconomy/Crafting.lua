@@ -49,28 +49,63 @@ local function Estimate(recipe)
     end
     local items=recipes[id]
     if not items then return end
-    local price=E.FreshPrice(items.output)
-    estimates[id]=false
-    if not price then return end
+    local result={variable=items.variable,count=items.count}
+    local function Unit(item)
+        local price,at,_,delayed=E.PriceInfo(item)
+        if not price then
+            result.issue=result.issue or ("#"..item.." · "..E.PriceIssue(item))
+            return
+        end
+        result.oldest=math.min(result.oldest or at,at)
+        result.delayed=result.delayed or delayed
+        return price
+    end
+    local output=Unit(items.output)
+    if output then result.net=E.SaleNet(output*items.count) end
     local cost=0
     for i=1,#items,2 do
-        local p=E.FreshPrice(items[i])
-        if not p then return end
-        cost=cost+p*items[i+1]
+        local unit=Unit(items[i])
+        if cost and unit then cost=cost+unit*items[i+1] else cost=nil end
     end
-    local profit=E.SaleNet(price*items.count)-cost
-    estimates[id]={profit=profit,text=(items.variable and "≥" or "")..E.Signed(profit)}
-    return estimates[id]
+    result.cost=cost
+    if cost and result.net then
+        result.profit=result.net-cost
+        result.text=(items.variable and "≥" or "")..(result.delayed and "~" or "")..E.Signed(result.profit,true)
+    end
+    -- An expiry during a lookup can invalidate the whole cache.
+    if estimates then estimates[id]=result end
+    return result
+end
+
+local function Explain(frame)
+    local value=frame.estimate
+    if not value or InCombatLockdown() then return end
+    GameTooltip:SetOwner(frame,"ANCHOR_RIGHT")
+    GameTooltip:SetText("Estimated margin per craft")
+    GameTooltip:AddDoubleLine((value.variable and "Minimum output ×" or "Output ×")..value.count.." after 5% cut",E.Money(value.net))
+    GameTooltip:AddDoubleLine("Required materials",E.Money(value.cost))
+    GameTooltip:AddDoubleLine("Estimated profit",value.text or "—")
+    if value.delayed then GameTooltip:AddLine("~ Delayed market data",1,.72,.3) end
+    if value.oldest then GameTooltip:AddLine("Oldest price · "..date("%d %b %H:%M",value.oldest),.8,.8,.8) end
+    if value.issue then GameTooltip:AddLine(value.issue,1,.65,.4) end
+    GameTooltip:Show()
+end
+local function Leave(frame)
+    if GameTooltip:IsOwned(frame) then GameTooltip:Hide() end
 end
 local function Clear(row)
     local state=rows[row]
     if not state then return end
     state.label:Hide()
+    Leave(state.hover)
+    state.hover:Hide()
+    state.hover.estimate=nil
     if InCombatLockdown() then return end
     if state.originalWidth and row.Label then row.Label:SetWidth(state.originalWidth) end
     state.originalWidth=nil
 end
 local function UpdateRow(row,node)
+    local hovering=rows[row] and GameTooltip:IsOwned(rows[row].hover)
     Clear(row)
     if not E.Enabled("crafting") or InCombatLockdown() or not row.Label or not row.SkillUps then return end
     node=node or (row.GetElementData and row:GetElementData())
@@ -85,7 +120,14 @@ local function UpdateRow(row,node)
     if not state then
         local label=row:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
         label:SetJustifyH("RIGHT");label:SetWordWrap(false)
-        state={label=label};rows[row]=state
+        local hover=CreateFrame("Frame",nil,row)
+        hover:SetAllPoints(label)
+        hover:SetScript("OnEnter",Explain)
+        hover:SetScript("OnLeave",Leave)
+        hover:SetScript("OnHide",Leave)
+        hover:SetMouseClickEnabled(false)
+        hover:SetMouseMotionEnabled(true)
+        state={label=label,hover=hover};rows[row]=state
     end
     state.recipeID=E.Number(recipe.recipeID) and recipe.recipeID or nil
     local label=state.label
@@ -96,7 +138,7 @@ local function UpdateRow(row,node)
         else label:SetPoint("RIGHT",row,"RIGHT",-5,0) end
         state.locked=locked
     end
-    if value then
+    if value and value.profit then
         label:SetText(value.text)
         if value.profit>0 then label:SetTextColor(0.35,0.85,0.45)
         elseif value.profit<0 then label:SetTextColor(1,0.35,0.35)
@@ -114,6 +156,9 @@ local function UpdateRow(row,node)
     available=available-width-count-10-(locked and row.LockedIcon:GetWidth()+3 or 0)
     row.Label:SetWidth(math.max(1,math.min(state.originalWidth,available)))
     label:Show()
+    state.hover.estimate=value
+    state.hover:SetShown(value~=nil)
+    if hovering and value and state.hover:IsMouseOver() then Explain(state.hover) end
 end
 local function RefreshRows()
     queued=false
