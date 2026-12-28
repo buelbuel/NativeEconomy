@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.0.0-alpha.1 (development)
+
+- Register under NativeSuite and support Native, Minimal and Modern with or without NativeSkin.
+- Apply the effective appearance to the economy window, charts and tooltip while keeping local choices, docking and tracking independent.
+
 ## 1.4.0
 
 - Restore Blizzard backpack artwork in Native. Modern integrates the tabs, close control, search fields, scroll thumb, lists and charts.

@@ -56,6 +56,7 @@ function ns.RegisterAppearance(page, db)
     end
     if C_AddOns.DoesAddOnExist("NativeSkin") then
         EventUtil.ContinueOnAddOnLoaded("NativeSkin", function()
+            if not NativeSkin then return end
             NativeSkin:RegisterConsumer(name, function(theme)
                 if not themes[theme] then return end
                 managed = theme
