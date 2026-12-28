@@ -2,8 +2,8 @@ local _,ns=...
 local E=ns.economy
 local C=E.modern
 local controls={}
-local function Modern()
-    return NativeEconomyDB and NativeEconomyDB.appearance=="modern"
+local function Flat()
+    return ns.theme=="minimal" or ns.theme=="modern"
 end
 local function Surface(frame)
     local fill=frame:CreateTexture(nil,"BACKGROUND",nil,-7)
@@ -23,9 +23,10 @@ local function Surface(frame)
         end
         edges[i]=edge
     end
-    return fill,function(show)
-        fill:SetShown(show)
-        for _,edge in ipairs(edges) do edge:SetShown(show) end
+    return fill,function(theme)
+        fill:SetShown(theme~="native")
+        fill:SetAlpha(theme=="minimal" and .86 or 1)
+        for _,edge in ipairs(edges) do edge:SetShown(theme=="modern") end
     end
 end
 
@@ -67,19 +68,21 @@ function E.StyleControl(f,kind)
     end
     local hover,pressed=false,false
     local function Paint()
-        if not Modern() then return end
+        if not Flat() then return end
         local selected=kind=="tab" and f:GetParent().selectedTab==f:GetID()
             or f.segment and not f:IsEnabled()
         local focus=kind=="input" and f:HasFocus()
         local disabled=button and not f:IsEnabled() and not selected
-        rule:SetShown(selected or focus or false)
+        rule:SetShown(focus or (selected and ns.theme=="modern") or false)
         if kind=="track" then fill:SetColorTexture(unpack(C.control))
         elseif kind=="thumb" then fill:SetColorTexture(C.muted[1],C.muted[2],C.muted[3],hover and 1 or .68)
         elseif kind=="input" then fill:SetColorTexture(unpack(C.input))
         elseif disabled then fill:SetColorTexture(1,1,1,.018)
         elseif pressed then fill:SetColorTexture(0,0,0,.26)
+        elseif selected and ns.theme=="minimal" then fill:SetColorTexture(1,1,1,.14)
         elseif selected then fill:SetColorTexture(accent[1],accent[2],accent[3],.12)
         elseif hover then fill:SetColorTexture(1,1,1,.105)
+        elseif ns.theme=="minimal" and not f.primary then fill:SetColorTexture(1,1,1,.04)
         elseif kind=="header" then fill:SetColorTexture(unpack(C.header))
         elseif kind=="tab" or f.segment or mark then fill:SetColorTexture(0,0,0,0)
         elseif f.primary then fill:SetColorTexture(accent[1]*.32,accent[2]*.32,accent[3]*.32,1)
@@ -90,7 +93,7 @@ function E.StyleControl(f,kind)
         if kind=="tab" then
             f.Text:ClearAllPoints()
             f.Text:SetPoint("CENTER",0,0)
-            if selected then f.Text:SetTextColor(unpack(accent))
+            if selected then f.Text:SetTextColor(unpack(ns.theme=="minimal" and C.text or accent))
             elseif hover then f.Text:SetTextColor(1,1,1)
             else f.Text:SetTextColor(unpack(C.muted)) end
         end
@@ -109,26 +112,26 @@ function E.StyleControl(f,kind)
             f:HookScript("OnDisable",Paint)
         end
     end
-    local function Apply(modern)
-        for texture,alpha in pairs(textures) do texture:SetAlpha(modern and 0 or alpha) end
-        fill:SetShown(modern)
+    local function Apply(flat)
+        for texture,alpha in pairs(textures) do texture:SetAlpha(flat and 0 or alpha) end
+        fill:SetShown(flat)
         rule:Hide()
         if mark then
-            mark:SetShown(modern)
+            mark:SetShown(flat)
             f:ClearAllPoints()
-            if modern then f:SetSize(20,20);f:SetPoint("TOPRIGHT",-5,-3)
+            if flat then f:SetSize(20,20);f:SetPoint("TOPRIGHT",-5,-3)
             else f:SetSize(w,h);f:SetPoint(unpack(point)) end
         end
         if text and normal then
-            if highlight then f:SetHighlightFontObject(modern and GameFontHighlightSmall or highlight) end
-            f:SetNormalFontObject(modern and GameFontHighlightSmall or normal)
-            if disabled then f:SetDisabledFontObject(modern and ((kind=="tab" or f.segment) and GameFontHighlightSmall or GameFontDisableSmall) or disabled) end
+            if highlight then f:SetHighlightFontObject(flat and GameFontHighlightSmall or highlight) end
+            f:SetNormalFontObject(flat and GameFontHighlightSmall or normal)
+            if disabled then f:SetDisabledFontObject(flat and ((kind=="tab" or f.segment) and GameFontHighlightSmall or GameFontDisableSmall) or disabled) end
         end
-        if nativeText and not modern then f.Text:SetTextColor(unpack(nativeText)) end
+        if nativeText and not flat then f.Text:SetTextColor(unpack(nativeText)) end
         Paint()
     end
     controls[#controls+1]=Apply
-    Apply(Modern())
+    Apply(Flat())
 end
 local tip=CreateFrame("GameTooltip","NativeEconomyTooltip",UIParent,"GameTooltipTemplate")
 tip:SetClampedToScreen(true)
@@ -139,11 +142,12 @@ function E.HideTip() tip:Hide() end
 
 function E.StyleRow(row,item)
     local odd=item.index%2==1
-    if Modern() then
+    if Flat() then
         row.star:SetVertexColor(unpack(accent))
         row.star:SetSize(13,13)
         row.stripe:SetColorTexture(1,1,1,odd and .033 or .008)
-        row.selected:SetColorTexture(accent[1],accent[2],accent[3],.18)
+        if ns.theme=="minimal" then row.selected:SetColorTexture(1,1,1,.14)
+        else row.selected:SetColorTexture(accent[1],accent[2],accent[3],.18) end
         row.highlight:SetColorTexture(1,1,1,.075)
     else
         row.star:SetVertexColor(1,1,1)
@@ -154,9 +158,16 @@ function E.StyleRow(row,item)
     end
 end
 function E.Navigation(f)
-    if not Modern() then return end
+    if not Flat() then return end
     for _,b in ipairs(f.Tabs) do b.paintTab() end
 end
+local paintWindow
+function ns.ApplyAppearance(theme)
+    tip.NineSlice:SetShown(theme=="native")
+    tipSurface(theme)
+    if paintWindow then paintWindow(theme) end
+end
+
 function E.StylePanel(f)
     local fill,surface=Surface(f)
     fill:SetColorTexture(unpack(C.surface))
@@ -174,42 +185,40 @@ function E.StylePanel(f)
     E.StyleControl(f.CloseButton,"close")
     local title=f:GetTitleText()
     local native={title:GetTextColor()}
-    function ns.applyAppearance()
-        local modern=Modern()
-        surface(modern)
-        strip:SetShown(modern)
-        top:SetShown(modern)
+    paintWindow=function(theme)
+        local flat=Flat()
+        surface(theme)
+        strip:SetShown(flat)
+        strip:SetAlpha(theme=="minimal" and .86 or 1)
+        top:SetShown(theme=="modern")
         if f.scrollBar then
             local bar=f.scrollBar
-            bar.Back:SetShown(not modern)
-            bar.Forward:SetShown(not modern)
-            bar.Track:SetPoint("TOP",0,modern and -2 or -19)
-            bar.Track:SetPoint("BOTTOM",0,modern and 2 or 19)
+            bar.Back:SetShown(not flat)
+            bar.Forward:SetShown(not flat)
+            bar.Track:SetPoint("TOP",0,flat and -2 or -19)
+            bar.Track:SetPoint("BOTTOM",0,flat and 2 or 19)
         end
         for i,b in ipairs(f.Tabs or {}) do
             b:ClearAllPoints()
-            b:SetHeight(modern and 27 or 32)
-            if i==1 then b:SetPoint("BOTTOMLEFT",f,"BOTTOMLEFT",modern and 10 or 20,-28)
-            else b:SetPoint("TOPLEFT",f.Tabs[i-1],"TOPRIGHT",modern and 0 or 3,0) end
+            b:SetHeight(flat and 27 or 32)
+            if i==1 then b:SetPoint("BOTTOMLEFT",f,"BOTTOMLEFT",flat and 10 or 20,-28)
+            else b:SetPoint("TOPLEFT",f.Tabs[i-1],"TOPRIGHT",flat and 0 or 3,0) end
         end
-        f.Bg:SetShown(not modern)
-        f.NineSlice:SetShown(not modern)
-        f.PortraitContainer:SetShown(not modern)
-        f:SetTitleOffsets(modern and 16 or 35,-195)
-        if modern then title:SetTextColor(unpack(C.text)) else title:SetTextColor(unpack(native)) end
-        tip.NineSlice:SetShown(not modern)
-        tipSurface(modern)
-        if f.listBg then f.listBg:SetShown(not modern) end
+        f.Bg:SetShown(not flat)
+        f.NineSlice:SetShown(not flat)
+        f.PortraitContainer:SetShown(not flat)
+        f:SetTitleOffsets(flat and 16 or 35,-195)
+        if flat then title:SetTextColor(unpack(C.text)) else title:SetTextColor(unpack(native)) end
+        if f.listBg then f.listBg:SetShown(not flat) end
         if f.detail then
-            if modern then f.detail.depth.title:SetTextColor(unpack(C.text))
+            if flat then f.detail.depth.title:SetTextColor(unpack(C.text))
             else f.detail.depth.title:SetTextColor(1,.82,0) end
         end
         if f.Tabs and f.selectedTab then PanelTemplates_SetTab(f,f.selectedTab) end
-        for _,apply in ipairs(controls) do apply(modern) end
+        for _,apply in ipairs(controls) do apply(flat) end
         if f.Tabs then E.Navigation(f) end
         if f.list and f.list:IsVisible() then f.scroll:ForEachFrame(f.paintRow) end
-        if f.detail then f.detail.plot:Style(modern) end
-        if ns.styleDashboard then ns.styleDashboard(modern) end
+        if f.detail then f.detail.plot:Style(theme) end
+        if ns.styleDashboard then ns.styleDashboard(theme) end
     end
-    ns.applyAppearance()
 end

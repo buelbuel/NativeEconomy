@@ -16,9 +16,9 @@ Download the addon ZIP from [GitHub Releases](https://github.com/buelbuel/Native
 
 Use `/ne`, the addon compartment or the Combined Backpack coin to toggle the last tab. Use `/ne wealth` to open Dashboard directly. Alt + right-click a supported item outside combat to open its chart. Use `/ne 2447` or `/ne search` if Blizzard reserves the click. Name matches depend on the local item cache.
 
-Use `/ne options` to open **Settings → AddOns → NativeEconomy**. Choose Native or Modern appearance, the default chart period, docking and tracking options.
+Use `/ne options` to open **Settings → AddOns → NativeSuite → NativeEconomy**. Choose appearance, chart period, docking and tracking options. When NativeSkin is enabled, use `/nskin` to change appearance. Disable it and reload to restore your local choice.
 
-- **Native** uses Blizzard’s Combined Backpack background and controls. **Modern** uses an integrated tab strip, compact scrollbar and charcoal controls. Hover a Watchlist row for the time of its last AH Favorites count. Both use the same six tabs.
+- **Native** uses Blizzard’s Combined Backpack background and controls. **Minimal** reduces decoration and uses translucent panels. **Modern** uses an integrated tab strip, compact scrollbar and charcoal controls. Hover a Watchlist row for the time of its last AH Favorites count. All three keep the same six tabs.
 - Set width and scale in `/ne options`. Floating remembers the character’s position. **Reset position** centers it. Docking follows the Auction House (right by default) or Combined Backpack (left by default). Choose a side for each. The window opens and closes with its target.
 - The list and inspector stay side by side. If the chosen side cannot fit the window and tabs, the window temporarily floats. Reduce width or scale, or choose the other side. Opening manually with the parent closed also floats. Dragging while floating saves that position.
 

@@ -761,7 +761,7 @@ function ns.dashboard(parent)
         f.scan=E.Button(f,"Scan AH",-20,46,160,E.StartScan,"BOTTOMRIGHT",true)
         local load=E.Button(f,"Reload companion data",-20,20,160,E.LoadDownloadedPrices,"BOTTOMRIGHT")
         f.import=load
-        function ns.styleDashboard(modern) f.plot:Style(modern) end
+        function ns.styleDashboard(theme) f.plot:Style(theme) end
         function ns.layoutDashboard()
             local width=math.floor((parent:GetWidth()-40)/5)
             f.net:SetWidth(width-18)

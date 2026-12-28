@@ -4,9 +4,8 @@ local E=ns.economy
 function E.DefaultDays()
     return E.periods[NativeEconomyDB.period] or 7
 end
-function ns.registerSettings()
+local function Build(category,layout)
     local store=NativeEconomyDB
-    local category,layout=Settings.RegisterVerticalLayoutCategory("NativeEconomy")
     ns.category=category
     local controls={}
     local function Header(title)
@@ -28,19 +27,8 @@ function ns.registerSettings()
             return values:GetData()
         end,description)
     end
-    Header("Appearance")
-    local style=Option("appearance",Settings.VarType.String,"Appearance","native",
-        function() return store.appearance=="modern" and "modern" or "native" end,
-        function(v)
-            store.appearance=v
-            if ns.applyAppearance then ns.applyAppearance() end
-        end)
-    Settings.CreateDropdown(category,style,function()
-        local options=Settings.CreateControlTextContainer()
-        options:Add("native","Native")
-        options:Add("modern","Modern")
-        return options:GetData()
-    end,"Native uses Blizzard’s backpack artwork. Modern uses charcoal surfaces and compact controls.")
+    controls[#controls+1]=ns.RegisterAppearance(category,store)
+    Header("Window")
     local periods={}
     for i,days in ipairs(E.periods) do periods[i]=E.PeriodLabel(days) end
     Choice("period","Default period",function() return E.periods[store.period] and store.period or 2 end,
@@ -109,5 +97,8 @@ function ns.registerSettings()
         if ns.refreshDock then ns.refreshDock(true) end
     end,"Center the floating window without changing the docking mode.")
     Header("Data by Umbral Market — https://umbralmarket.com/forever")
-    Settings.RegisterAddOnCategory(category)
+end
+
+function ns.registerSettings()
+    ns.RegisterSuitePage(Build)
 end
