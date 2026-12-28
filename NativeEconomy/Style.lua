@@ -2,8 +2,11 @@ local _,ns=...
 local E=ns.economy
 local C=E.modern
 local controls={}
+local function Theme()
+    return ns.renderingTheme or ns.theme or "native"
+end
 local function Flat()
-    return ns.theme=="minimal" or ns.theme=="modern"
+    return Theme()=="minimal" or Theme()=="modern"
 end
 local function Surface(frame)
     local fill=frame:CreateTexture(nil,"BACKGROUND",nil,-7)
@@ -48,6 +51,7 @@ function E.StyleControl(f,kind)
     local button=f:IsObjectType("Button")
     local text=button and f:GetFontString()
     local nativeText=kind=="tab" and {f.Text:GetTextColor()}
+    local nativePoints=nativeText and RegionUtil.GetPointsArray(f.Text)
     local normal=button and f:GetNormalFontObject()
     local disabled=button and f:GetDisabledFontObject()
     local highlight=button and f:GetHighlightFontObject()
@@ -73,16 +77,16 @@ function E.StyleControl(f,kind)
             or f.segment and not f:IsEnabled()
         local focus=kind=="input" and f:HasFocus()
         local disabled=button and not f:IsEnabled() and not selected
-        rule:SetShown(focus or (selected and ns.theme=="modern") or false)
+        rule:SetShown(focus or (selected and Theme()=="modern") or false)
         if kind=="track" then fill:SetColorTexture(unpack(C.control))
         elseif kind=="thumb" then fill:SetColorTexture(C.muted[1],C.muted[2],C.muted[3],hover and 1 or .68)
         elseif kind=="input" then fill:SetColorTexture(unpack(C.input))
         elseif disabled then fill:SetColorTexture(1,1,1,.018)
         elseif pressed then fill:SetColorTexture(0,0,0,.26)
-        elseif selected and ns.theme=="minimal" then fill:SetColorTexture(1,1,1,.14)
+        elseif selected and Theme()=="minimal" then fill:SetColorTexture(1,1,1,.14)
         elseif selected then fill:SetColorTexture(accent[1],accent[2],accent[3],.12)
         elseif hover then fill:SetColorTexture(1,1,1,.105)
-        elseif ns.theme=="minimal" and not f.primary then fill:SetColorTexture(1,1,1,.04)
+        elseif Theme()=="minimal" and not f.primary then fill:SetColorTexture(1,1,1,.04)
         elseif kind=="header" then fill:SetColorTexture(unpack(C.header))
         elseif kind=="tab" or f.segment or mark then fill:SetColorTexture(0,0,0,0)
         elseif f.primary then fill:SetColorTexture(accent[1]*.32,accent[2]*.32,accent[3]*.32,1)
@@ -93,7 +97,7 @@ function E.StyleControl(f,kind)
         if kind=="tab" then
             f.Text:ClearAllPoints()
             f.Text:SetPoint("CENTER",0,0)
-            if selected then f.Text:SetTextColor(unpack(ns.theme=="minimal" and C.text or accent))
+            if selected then f.Text:SetTextColor(unpack(Theme()=="minimal" and C.text or accent))
             elseif hover then f.Text:SetTextColor(1,1,1)
             else f.Text:SetTextColor(unpack(C.muted)) end
         end
@@ -127,7 +131,10 @@ function E.StyleControl(f,kind)
             f:SetNormalFontObject(flat and GameFontHighlightSmall or normal)
             if disabled then f:SetDisabledFontObject(flat and ((kind=="tab" or f.segment) and GameFontHighlightSmall or GameFontDisableSmall) or disabled) end
         end
-        if nativeText and not flat then f.Text:SetTextColor(unpack(nativeText)) end
+        if nativeText and not flat then
+            RegionUtil.ApplyRegionPoints(f.Text,nativePoints)
+            f.Text:SetTextColor(unpack(nativeText))
+        end
         Paint()
     end
     controls[#controls+1]=Apply
@@ -146,7 +153,7 @@ function E.StyleRow(row,item)
         row.star:SetVertexColor(unpack(accent))
         row.star:SetSize(13,13)
         row.stripe:SetColorTexture(1,1,1,odd and .033 or .008)
-        if ns.theme=="minimal" then row.selected:SetColorTexture(1,1,1,.14)
+        if Theme()=="minimal" then row.selected:SetColorTexture(1,1,1,.14)
         else row.selected:SetColorTexture(accent[1],accent[2],accent[3],.18) end
         row.highlight:SetColorTexture(1,1,1,.075)
     else
@@ -214,8 +221,9 @@ function E.StylePanel(f)
             if flat then f.detail.depth.title:SetTextColor(unpack(C.text))
             else f.detail.depth.title:SetTextColor(1,.82,0) end
         end
-        if f.Tabs and f.selectedTab then PanelTemplates_SetTab(f,f.selectedTab) end
         for _,apply in ipairs(controls) do apply(flat) end
+        -- Let the native template choose the final active/inactive text offsets.
+        if f.Tabs and f.selectedTab then PanelTemplates_SetTab(f,f.selectedTab) end
         if f.Tabs then E.Navigation(f) end
         if f.list and f.list:IsVisible() then f.scroll:ForEachFrame(f.paintRow) end
         if f.detail then f.detail.plot:Style(theme) end

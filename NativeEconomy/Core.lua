@@ -41,7 +41,7 @@ end
 function E.Signed(v,compact)
     if not plain(v) or type(v)~="number" then return "—" end
     local text=(v<0 and "-" or "+")..E.Money(math.abs(v),compact)
-    if ns.theme=="modern" and v~=0 then return (v<0 and "|cffdb9292" or "|cff91c6a0")..text.."|r" end
+    if (ns.renderingTheme or ns.theme)=="modern" and v~=0 then return (v<0 and "|cffdb9292" or "|cff91c6a0")..text.."|r" end
     return text
 end
 function E.Enabled(key)

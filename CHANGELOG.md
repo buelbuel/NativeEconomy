@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.0.0-alpha.2 (development)
+
+- Keep standalone appearance available on provider failure and allow failed managed renders to retry.
+- Restore native tab anchors and selection offsets when switching back. Keep the existing History, pricing and companion workflows.
+
 ## 2.0.0-alpha.1 (development)
 
 - Register under NativeSuite and support Native, Minimal and Modern with or without NativeSkin.
