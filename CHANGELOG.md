@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.0-alpha.3 (development)
+
+- Use a static appearance label and default during Settings registration while investigating blocked action bar clicks. Show NativeSkin status in the dropdown and skip managed appearance on reset.
+
 ## 2.0.0-alpha.2 (development)
 
 - Keep standalone appearance available on provider failure and allow failed managed renders to retry.

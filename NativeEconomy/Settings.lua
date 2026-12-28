@@ -27,7 +27,7 @@ local function Build(category,layout)
             return values:GetData()
         end,description)
     end
-    controls[#controls+1]=ns.RegisterAppearance(category,store)
+    local appearance=ns.RegisterAppearance(category,store)
     Header("Window")
     local periods={}
     for i,days in ipairs(E.periods) do periods[i]=E.PeriodLabel(days) end
@@ -87,6 +87,7 @@ local function Build(category,layout)
         end,description,false))
     end
     Reset("Reset settings",function()
+        if not ns.managedTheme then appearance:SetValueToDefault() end
         for _,proxy in ipairs(controls) do proxy:SetValueToDefault() end
         store.side1,store.side2,store.side3=nil,nil,nil
         ns.dockChanged()

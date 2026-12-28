@@ -85,24 +85,24 @@ function ns.RegisterAppearance(page, db)
         else Local() end
     end
 
-    local function Label()
-        local label = ns.managedTheme and "Managed by NativeSkin" or "Appearance"
-        return failed and (label.." (apply failed)") or label
-    end
     local function Set(theme)
         if ns.managedTheme or not themes[theme] then return end
         db.appearance = theme
         Local()
     end
+    -- Forever evaluates function-valued names and defaults while registering
+    -- the proxy. Keep that metadata static and format status in the menu only.
     setting = Settings.RegisterProxySetting(page, name.."_appearance", Settings.VarType.String,
-        Label, function() return ns.managedTheme or "native" end, function() return ns.managedTheme or db.appearance end, Set)
+        "Appearance", "native", function() return ns.managedTheme or db.appearance end, Set)
     local control = Settings.CreateDropdown(page, setting, function()
         local options = Settings.CreateControlTextContainer()
-        options:Add("native", "Native")
-        options:Add("minimal", "Minimal")
-        options:Add("modern", "Modern")
+        local suffix = ns.managedTheme and " (NativeSkin)" or ""
+        if failed then suffix = suffix.." - failed" end
+        options:Add("native", "Native"..suffix)
+        options:Add("minimal", "Minimal"..suffix)
+        options:Add("modern", "Modern"..suffix)
         return options:GetData()
-    end, "Use /nskin for managed appearance. Disable NativeSkin and reload to restore your local choice.")
+    end, "Managed by NativeSkin when active. Use /nskin to change or retry. Disable it and reload to restore your local choice.")
     control:AddModifyPredicate(function() return not ns.managedTheme end)
     return setting
 end
