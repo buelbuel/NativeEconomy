@@ -54,7 +54,9 @@ local function HoverRow(row)
     local item = row:GetElementData()
     if not item or item.tab~=tab or item.columns~=layouts[tab] then return end
     GameTooltip:SetOwner(row,"ANCHOR_RIGHT")
-    if item.id then GameTooltip:SetItemByID(item.id) else GameTooltip:SetText(item.name) end
+    if item.id and (not InCombatLockdown() or C_Item.IsItemDataCachedByID(item.id)) then
+        GameTooltip:SetItemByID(item.id)
+    else GameTooltip:SetText(item.name) end
     if item.availableAt then
         GameTooltip:AddLine("AH Favorites · "..date("%d.%m %H:%M",item.availableAt).." · "..math.max(0,math.floor((time()-item.availableAt)/60)).."m old",0.7,0.7,0.7)
     end
@@ -646,18 +648,26 @@ local function CreateWindow()
     return f
 end
 
+-- Construct templates, controls and docking hooks outside lockdown. Opening
+-- an existing panel only selects a view of local data.
+function ns.prepareWindow()
+    if window or InCombatLockdown() then return end
+    window=CreateWindow()
+    ns.dashboard(window,true)
+end
+
 function ns.openTab(target,toggle,query)
-    if InCombatLockdown() or not sections[target] then return end
+    if not sections[target] then return end
+    ns.prepareWindow()
+    if not window or (InCombatLockdown() and window:IsProtected()) then return end
     pendingDockOpen=nil
     if toggle and window and window:IsShown() and target==tab then window:Hide();return end
-    if not window then window=CreateWindow() end
     if query~=nil and target~=0 then queries[target]=tostring(query) end
     window:Show()
     window:Raise()
     SelectTab(target+1)
 end
 function ns.openHistory()
-    if InCombatLockdown() then return end
     layouts[4],sortKey[4]=E.AccountMode(1)
     descending[4]=true
     ns.openTab(4)

@@ -306,7 +306,11 @@ function E.Position(f)
     end
     local function Refresh()
         queued=nil
-        if InCombatLockdown() or dragging or not f:IsVisible() then return end
+        if InCombatLockdown() or dragging then return end
+        if not f:IsVisible() then
+            if f.docked then Float(false) end
+            return
+        end
         local target=E.DockTarget()
         if not target or not target:IsVisible() then Float(false);return end
         if not hooked[target] then
@@ -342,7 +346,7 @@ function E.Position(f)
         f:SetPoint(east and "TOPLEFT" or "TOPRIGHT",target,east and "TOPRIGHT" or "TOPLEFT",(east and 8 or -8)/scale,0)
     end
     function ns.refreshDock()
-        if queued or not f:IsVisible() then return end
+        if queued or (not f:IsVisible() and not f.docked) then return end
         queued=true
         C_Timer.After(0,Refresh)
     end
@@ -370,7 +374,7 @@ function E.Position(f)
     end)
     f:HookScript("OnHide",function(self)
         if dragging then self:StopMovingOrSizing();dragging=nil end
-        if self.docked then Float(false) end
+        if self.docked and not InCombatLockdown() then Float(false) end
     end)
     f:HookScript("OnShow",ns.refreshDock)
 end

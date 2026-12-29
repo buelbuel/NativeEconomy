@@ -216,11 +216,9 @@ end
 
 function ns.open(value)
     local GameTooltip=_G.GameTooltip
-    if InCombatLockdown() then
-        print("NativeEconomy | Open NativeEconomy after combat.")
-        return
-    end
     if issecretvalue(value) then return end
+    -- Explicit searches need no access to the live Blizzard tooltip.
+    if InCombatLockdown() then return ns.openTab(5,false,value or "") end
     if not value or value == "" then
         if GameTooltip:IsShown() then
             local _, link = GameTooltip:GetItem()

@@ -241,6 +241,7 @@ listener:SetScript("OnEvent", function(self, event, arg, second, auctionID)
         ns.initFavorites()
         ns.initPurchases()
         E.ObserveOrders()
+        ns.prepareWindow()
         ns.initBagButtons()
         if not ns.layoutBagButtons then self:RegisterEvent("ADDON_LOADED") end
         for _, name in ipairs({
@@ -284,13 +285,14 @@ listener:SetScript("OnEvent", function(self, event, arg, second, auctionID)
     elseif event == "DISPLAY_SIZE_CHANGED" or event == "UI_SCALE_CHANGED" then
         if ns.refreshDock then ns.refreshDock(true) end
     elseif event == "PLAYER_REGEN_ENABLED" then
+        ns.prepareWindow()
         ns.resumeDockOpen()
         if ns.layoutBagButtons then ns.layoutBagButtons() end
         if ns.refreshDock then ns.refreshDock(true) end
         ns.wealthEvent(event)
         ns.craftingEvent(event)
         ns.scanEvent(event)
-        if not E.Enabled("wealth") then ns.holdingsChanged() end
+        ns.holdingsChanged()
     elseif event == "REPLICATE_ITEM_LIST_UPDATE" or event == "PLAYER_REGEN_DISABLED" then
         ns.scanEvent(event)
     elseif event == "COMMODITY_SEARCH_RESULTS_UPDATED" or event == "COMMODITY_SEARCH_RESULTS_ADDED"

@@ -383,7 +383,12 @@ end
 -- Use the same reconciled listings and returns as net worth. The item
 -- inspector counts all owned copies, including bound ones at market price.
 function E.OwnedQuantity(id)
-    local count=C_Item.GetItemCount(id,false,false,false)
+    local count
+    if InCombatLockdown() then
+        if E.Enabled("wealth") and valuation.bag then count=bags[id] or 0 end
+    else
+        count=C_Item.GetItemCount(id,false,false,false)
+    end
     if not E.Number(count) then count=nil end
     local stored=not db.bankIncomplete and E.BankQuantity(db.bank,id) or nil
     local now=time()
@@ -402,7 +407,7 @@ function E.OwnedTooltip(owner)
     local bank,auctions=db.bank,db.auctions
     GameTooltip:SetOwner(owner,"ANCHOR_TOP")
     GameTooltip:SetText((E.ItemInfo(id)))
-    GameTooltip:AddDoubleLine("Inventory",tostring(count or "—"),1,1,1,unpack(E.colors.inventory))
+    GameTooltip:AddDoubleLine(InCombatLockdown() and "Cached unbound inventory" or "Inventory",tostring(count or "—"),1,1,1,unpack(E.colors.inventory))
     GameTooltip:AddDoubleLine("Bank · "..E.CacheTime(bank),tostring(stored or "—"),1,1,1,unpack(E.colors.bank))
     GameTooltip:AddDoubleLine("Auctions · "..E.CacheTime(auctions),tostring(listed or "—"),1,1,1,unpack(E.colors.auctions))
     if returned>0 then GameTooltip:AddDoubleLine("Auction returns",tostring(returned),1,1,1,unpack(E.colors.auctions)) end
@@ -414,7 +419,8 @@ function E.OwnedTooltip(owner)
         local n,_,_,bound=E.StockListing(id)
         if bags[id] or stored and stored>0 then E.AddSelling(GameTooltip,id,n,price,nil,nil,nil,bound) end
     end
-    GameTooltip:AddLine("Market estimate includes bound items. Sold items are excluded.",0.7,0.7,0.7,true)
+    GameTooltip:AddLine(InCombatLockdown() and "Cached holdings · bound bag items excluded" or
+        "Market estimate includes bound items. Sold items are excluded.",0.7,0.7,0.7,true)
     local now=time()
     if not E.Enabled("wealth") or not count or not bank or not auctions or db.bankIncomplete or db.ahIncomplete
         or MailIncomplete(now) or valuation.uncertainReturn or valuation.unverifiedSale
@@ -429,6 +435,7 @@ end
 
 local function Totals(now)
     local gold=GetMoney()
+    if not E.Number(gold) and InCombatLockdown() then gold=valuation.gold or initialGold end
     if not E.Number(gold) then return end
     local loaded=E.HasPrices()
     local t=valuation
@@ -672,7 +679,7 @@ function ns.openWealth()
     ns.openTab(0)
 end
 
-function ns.dashboard(parent)
+function ns.dashboard(parent,prepareOnly)
     if not parent then
         if window then window:Hide() end
         return
@@ -755,7 +762,7 @@ function ns.dashboard(parent)
             {key="net",label="Net Worth",color=E.colors.net},
             {key="gold",label="Gold",color=E.colors.gold},
         }
-        f.plot=E.Chart(f,7,function() if f.valuation then Render(f.valuation,time(),true) end end)
+        f.plot=E.Chart(f,7,function() ns.dashboardResized() end)
         f.plot.top=162
         for i,s in ipairs(f.series) do
             local label=f:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
@@ -805,17 +812,19 @@ function ns.dashboard(parent)
         end)
         load:SetScript("OnLeave",function() GameTooltip:Hide() end)
     end
-    if next(dirtyBags) and ScanBags() then ns.holdingsChanged(true) end
+    if prepareOnly then return end
+    if not InCombatLockdown() and next(dirtyBags) and ScanBags() then ns.holdingsChanged(true) end
     local now=time()
     local t=Totals(now)
     window:Show()
     ns.scanStatusChanged()
-    if t then Render(t,now,true) end
+    if t then Render(t,now,true) else ns.dashboardResized() end
 end
 function ns.dashboardResized()
-    if window and window:IsVisible() and window.valuation then
-        Render(window.valuation,time(),true)
-    end
+    if not window or not window:IsVisible() then return end
+    local now=time()
+    if window.valuation then Render(window.valuation,now,true)
+    else window.plot:DrawWealth(window.series,now-window.plot.days*86400,now,history,market) end
 end
 function ns.scanStatusChanged()
     if not window or not window:IsVisible() then return end
@@ -824,7 +833,7 @@ function ns.scanStatusChanged()
     scanTimer=countdown and C_Timer.NewTimer(1,ns.scanStatusChanged) or nil
     window.scan:SetText(label)
     window.scan:SetEnabled(enabled)
-    window.scanHint:SetText(hint or E.Market() or "Market unknown")
+    window.scanHint:SetText(InCombatLockdown() and "Combat · cached holdings · scanning and reload paused" or hint or E.Market() or "Market unknown")
     window.status:SetText(E.PriceStatus())
     window.import:SetEnabled(not InCombatLockdown())
 end
