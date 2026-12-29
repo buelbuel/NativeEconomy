@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.0-alpha.2 (development)
+
+- Choose Net Worth or Gold on the Dashboard. Compare recorded highs, lows and changes over 24h, 7d, 30d or 90d on a labeled, dynamically scaled step chart.
+- Hover for the exact observation, recorded components and estimate warnings. Leave breaks in tracking visible. Keep item and transaction price charts separate.
+- Keep successive balance changes within a quarter hour and record available component values and continuity for new observations. Existing history is not backfilled. Busy characters may have larger SavedVariables within the existing 90-day retention period.
+
 ## 1.5.0-alpha.1 (development)
 
 - Select the newest usable price per item. Keep local quotes and depth under one hour. Mark Umbral estimates delayed at 90 minutes and remove them from current values at 180 minutes.

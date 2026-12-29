@@ -467,20 +467,32 @@ local function Totals(now)
     return t
 end
 
--- Retain the first and most recent change per quarter hour. Expire old
--- buckets in one daily pass rather than moving the whole array every tick.
-local pruneDay
+-- A genuinely empty category is worth zero. If every held unit lacks
+-- a quote, show the unknown value even when other items have prices.
+local function AssetValue(t,key)
+    if key=="gold" then return t.gold end
+    if not E.HasPrices() then return end
+    local amount=t[key]
+    if not amount or (amount==0 and t[key.."Missing"]>0) then return end
+    if key=="bag" and t.bagIncomplete and amount==0 then return end
+    if key=="bank" and (not db.bank or db.bankIncomplete) then return end
+    if key=="ah" and not db.auctions and t.returned+t.purchased==0 then return end
+    return amount
+end
+-- Only link observations made while tracking stayed active. An unchanged
+-- quarter-hour can be quiet for much longer than a nominal chart interval.
+local pruneDay,tracking
 local function Save(t,now)
-    local key=math.floor(now/900)
     local net=(E.HasPrices() or t.pending>0) and t.net or nil
     local previous=history[#history]
-    local index=#history+1
-    if previous and previous.market==market and math.floor(previous.at/900)==key then
-        if previous.gold==t.gold and previous.net==net and previous.partial==(not t.complete) and previous.reason==t.reason then return end
-        local first=history[#history-1]
-        if first and first.market==market and math.floor(first.at/900)==key then index=#history end
-    end
-    history[index]={at=now,gold=t.gold,net=net,partial=not t.complete,market=market,reason=t.reason}
+    local linked=tracking and previous and previous.at<=now and previous.market==market
+    local bag,bank,ah=AssetValue(t,"bag"),AssetValue(t,"bank"),AssetValue(t,"ah")
+    if linked and math.floor(previous.at/900)==math.floor(now/900)
+        and previous.gold==t.gold and previous.net==net and previous.reason==t.reason
+        and previous.bag==bag and previous.bank==bank and previous.ah==ah and previous.pending==t.pending then return end
+    history[#history+1]={at=now,gold=t.gold,net=net,partial=not t.complete,market=market,reason=t.reason,
+        bag=bag,bank=bank,ah=ah,pending=t.pending,linked=linked or false}
+    tracking=true
     local day=math.floor(now/86400)
     if pruneDay~=day then
         if pruneDay then E.PruneTransactions(now) end
@@ -504,18 +516,6 @@ local function Save(t,now)
     end
     return true
 end
--- A genuinely empty category is worth zero. If every held unit lacks
--- a quote, show the unknown value even when other items have prices.
-local function AssetValue(t,key)
-    if key=="gold" then return t.gold end
-    if not E.HasPrices() then return end
-    local amount=t[key]
-    if not amount or (amount==0 and t[key.."Missing"]>0) then return end
-    if key=="bag" and t.bagIncomplete and amount==0 then return end
-    if key=="bank" and (not db.bank or db.bankIncomplete) then return end
-    if key=="ah" and not db.auctions and t.returned+t.purchased==0 then return end
-    return amount
-end
 local function Render(t,now,redraw)
     local f=window
     local loaded=E.HasPrices()
@@ -535,8 +535,7 @@ local function Render(t,now,redraw)
     if not redraw then return end
     local period=f.plot.days
     local start=now-period*86400
-    local step=period==1 and 900 or period==7 and 3600 or period==30 and 21600 or 86400
-    f.plot:Draw(f.series,start,now,step,history,market)
+    f.plot:DrawWealth(f.series,start,now,history,market)
 end
 local Queue
 -- Exact one-shot deadlines replace the old periodic wealth sampler.
@@ -556,6 +555,7 @@ local function ScheduleExpiry(t,now)
 end
 local function Flush()
     queued=false
+    if InCombatLockdown() then tracking=nil end
     if not db or not E.Enabled("wealth") or InCombatLockdown() then return end
     local carried=next(dirtyBags)
     local items=(carried and ScanBags()) or dirty.items
@@ -564,6 +564,7 @@ local function Flush()
     wipe(dirty)
     local now=time()
     local t=Totals(now)
+    if not t then tracking=nil end
     local changed=t and Save(t,now)
     E.Revisit()
     if carried or items or auctions or E.logDirty then ns.holdingsChanged(items,auctions,E.logDirty) end
@@ -574,6 +575,7 @@ local function Flush()
 end
 Queue=function(key)
     if not db or not E.Enabled("wealth") then return end
+    if InCombatLockdown() then tracking=nil end
     dirty[key or "sample"]=true
     if queued or InCombatLockdown() then return end
     queued=true
@@ -749,11 +751,36 @@ function ns.dashboard(parent)
             GameTooltip:Show()
         end)
         coverage:SetScript("OnLeave",function() GameTooltip:Hide() end)
-        f.series={
-            {key="net",label="Net Worth",color=E.colors.net,points={}},
-            {key="gold",label="Gold",color=E.colors.gold,points={}},
+        local metrics={
+            {key="gold",label="Gold",color=E.colors.gold},
+            {key="net",label="Net Worth",color=E.colors.net},
         }
-        f.plot=E.Chart(f,7,function() if f.valuation then Render(f.valuation,time(),true) end end)
+        local function Refresh()
+            if f.valuation then Render(f.valuation,time(),true) end
+        end
+        f.plot=E.Chart(f,7,Refresh)
+        f.plot.top=162
+        f.series={}
+        local function Select(metric)
+            NativeEconomyCharacterDB.wealthMetric=metric.key
+            f.series[1]=metric
+            for _,m in ipairs(metrics) do m.button:SetEnabled(m~=metric) end
+        end
+        for i,m in ipairs(metrics) do
+            m.button=E.Button(f,m.label,-292-(2-i)*96,-94,92,function()
+                Select(m)
+                Refresh()
+            end,"TOPRIGHT",false,true)
+        end
+        Select(metrics[NativeEconomyCharacterDB.wealthMetric=="gold" and 1 or 2])
+        local summary=E.Text(f,"GameFontHighlightSmall",20,-128,760)
+        summary:SetWordWrap(false)
+        f.plot.summary=summary
+        local scale=E.Text(f,"GameFontDisableSmall",0,0,216)
+        scale:ClearAllPoints()
+        scale:SetPoint("TOPRIGHT",-20,-128)
+        scale:SetJustifyH("RIGHT")
+        f.plot.scaleNote=scale
         f.status=E.Text(f,"GameFontHighlightSmall",20,0,820)
         f.status:ClearAllPoints();f.status:SetPoint("BOTTOMLEFT",20,49)
         f.scanHint=E.Text(f,"GameFontDisableSmall",20,0,820)
@@ -843,6 +870,7 @@ function ns.wealthPricesChanged(id,old,new,coverageChanged)
 end
 function ns.wealthRefresh()
     if not E.Enabled("wealth") then
+        tracking=nil
         ClearPosts()
         E.ClearPurchases()
         E.PostFailed()

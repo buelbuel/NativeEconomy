@@ -11,6 +11,7 @@ local function HideHover(plot)
     plot:SetScript("OnUpdate", nil)
     plot.lastSample, plot.mouseX = nil, nil
     plot.cross:Hide()
+    if plot.horizontal then plot.horizontal:Hide() end
     for _, marker in ipairs(plot.markers) do marker:Hide() end
     if GameTooltip:GetOwner() == plot then GameTooltip:Hide() end
 end
@@ -29,49 +30,21 @@ end
 local function Nearest(points, stamp, first, last)
     local i = LowerBound(points, stamp, first, last)
     if i > last or (i > first and stamp-points[i-1].at <= points[i].at-stamp) then i = i-1 end
-    return points[i]
+    return points[i],i
 end
 
--- Keep actual first, low, high and last observations in chronological
--- order per time column. No synthetic observations or per-column tables.
-local function Sample(points, first, last, s, market, start, step, values, deadline)
-    local key, out = s.key, s.points
-    local i = first
-    while i <= last do
-        local edge = start + (math.floor((points[i].at-start)/step)+1)*step
-        local a, low, high, b
-        repeat
-            local p = points[i]
-            local v = p[key]
-            if v and (key == "gold" or p.market == market) then
-                values[#values+1] = v
-                a, b = a or p, p
-                if not low or v < low[key] then low = p end
-                if not high or v > high[key] then high = p end
-            end
-            i = i+1
-        until i > last or points[i].at >= edge
-        if a then
-            if high.at < low.at then low, high = high, low end
-            out[#out+1] = a
-            if low ~= a and low ~= b then out[#out+1] = low end
-            if high ~= low and high ~= a and high ~= b then out[#out+1] = high end
-            if b ~= a then out[#out+1] = b end
-        end
-        -- Yield only between complete columns so extrema are never split.
-        if i <= last and debugprofilestop() >= deadline then return i end
-    end
+-- A step holds the last recorded balance until the next observation.
+-- Never carry it over a tracking break, missing value or reduced column.
+local function Connected(samples, i)
+    return i>1 and samples[i].linked and samples.rows[i]==samples.rows[i-1]+1
 end
 
--- Select the middle value without sorting a full 90 days of wealth.
--- Only this draw's scratch array is partitioned. History stays chronological.
-local function Statistics(s, values, deadline, lo, hi)
+local function Statistics(s, values)
     local n = #values
     if n == 0 then s.median = nil; return end
     local mid = math.floor(n/2)+1
-    lo, hi = lo or 1, hi or n
+    local lo, hi = 1, n
     while lo < hi do
-        if deadline and debugprofilestop()>=deadline then return lo,hi end
         local pivot = values[math.floor((lo+hi)/2)]
         local i,j = lo,hi
         repeat
@@ -98,11 +71,34 @@ local function Hover(plot, elapsed)
     plot.elapsed = 0
     local left, w, h = plot:GetLeft(), plot:GetWidth(), plot:GetHeight()
     if not left or w <= 0 or h <= 0 then return end
-    local x = GetCursorPosition() / plot:GetEffectiveScale() - left
-    if x == plot.mouseX and GameTooltip:GetOwner() == plot then return end
-    plot.mouseX = x
+    local mx,my=GetCursorPosition()
+    local x=mx/plot:GetEffectiveScale()-left
+    if x==plot.mouseX and (plot.market or my==plot.mouseY) and GameTooltip:GetOwner()==plot then return end
+    plot.mouseX,plot.mouseY=x,my
     local stamp = plot.start + x/w * plot.span
-    local best = Nearest(plot.samples, stamp, plot.first, plot.last)
+    local best,index = Nearest(plot.samples, stamp, plot.first, plot.last)
+    if not plot.market then
+        local right=best.at<stamp and index+1 or index
+        if math.abs(best.at-stamp)*w/plot.span>7 and (right>plot.last or not Connected(plot.samples,right)) then
+            plot.lastSample=nil
+            plot.cross:Hide()
+            plot.horizontal:Hide()
+            plot.markers[1]:Hide()
+            if GameTooltip:GetOwner()==plot then GameTooltip:Hide() end
+            return
+        end
+        -- Use cursor height only to resolve events recorded in the same second.
+        local samples=plot.samples
+        if (samples[index-1] and samples[index-1].at==best.at) or (samples[index+1] and samples[index+1].at==best.at) then
+            local key=plot.series[1].key
+            local value=plot.low+(my/plot:GetEffectiveScale()-plot:GetBottom())/h*plot.range
+            local i=LowerBound(samples,best.at,1,index)
+            while samples[i] and samples[i].at==best.at do
+                if math.abs(samples[i][key]-value)<math.abs(best[key]-value) then best=samples[i] end
+                i=i+1
+            end
+        end
+    end
     -- Never snap across an unobserved hour or UTC day.
     if plot.market and math.abs(best.at-stamp) > (plot.days == 1 and 1800 or 43200) then best = nil end
     local interval = math.floor(stamp / (plot.days == 1 and 60 or 86400))
@@ -126,6 +122,11 @@ local function Hover(plot, elapsed)
             marker:ClearAllPoints()
             marker:SetPoint("CENTER", plot, "BOTTOMLEFT", sx, sy)
             marker:Show()
+            if not plot.market then
+                plot.horizontal:SetPoint("LEFT",plot,"BOTTOMLEFT",0,sy)
+                plot.horizontal:SetWidth(w)
+                plot.horizontal:Show()
+            end
             local r,g,b = unpack(series.color)
             GameTooltip:AddDoubleLine(series.label, E.Money(value), r,g,b, 1,1,1)
         else
@@ -138,7 +139,17 @@ local function Hover(plot, elapsed)
             GameTooltip:AddDoubleLine(s.label.." median",E.Money(s.median,true),1,1,1,unpack(s.color))
         end
     end
-    if best and best.partial and best.net and best.market == plot.wealthMarket then
+    if best and not plot.market then
+        local function Detail(label,v)
+            if E.Number(v) then GameTooltip:AddDoubleLine(label,E.Money(v),.78,.8,.82,1,1,1) end
+        end
+        if plot.series[1].key~="gold" then Detail("Gold",best.gold) end
+        Detail("Inventory",best.bag)
+        Detail("Bank",best.bank)
+        Detail("Auctions and mailed items",best.ah)
+        if best.pending~=0 then Detail("Pending gold",best.pending) end
+    end
+    if best and best.partial and not plot.market then
         local reason = best.reason
         GameTooltip:AddLine(type(reason) == "string" and reason ~= "" and reason or "Historical estimate: reason not recorded.", 0.75,0.75,0.75,true)
     end
@@ -164,7 +175,120 @@ local function Axis(low, high)
     return base, tick, math.max(3, math.ceil((high-base)/tick))
 end
 
-local function Paint(plot, series, start, finish, wealthStep, request)
+local function Summary(plot,s,low,high)
+    local samples=plot.samples
+    local change,percent="—",""
+    if #samples>1 then
+        local first=samples[1][s.key]
+        local delta=samples[#samples][s.key]-first
+        local color=delta>0 and "|cff83c99a" or delta<0 and "|cffe18b84" or "|cffbec2c8"
+        local sign=delta>0 and "+" or delta<0 and "-" or ""
+        if first>0 then
+            local pct=100*math.abs(delta)/first
+            local amount=pct>0 and pct<0.01 and "<0.01" or sign..string.format("%.2f",pct)
+            percent="  ("..amount.."%)"
+        end
+        change=color..sign..E.Money(math.abs(delta),true)..percent.."|r"
+    end
+    plot.summary:SetText("High  "..E.Money(high,true).."      Low  "..E.Money(low,true).."      Change  "..change)
+end
+
+local function WealthAxis(low,high)
+    local pad=math.max(1,(high-low)*.06)
+    if low==high then pad=2 end
+    local bottom,top=math.max(0,low-pad),high+pad
+    local target=math.max(1,(top-bottom)/5)
+    local unit=10^math.floor(math.log(target)/math.log(10))
+    local tick=math.ceil(target/unit)*unit
+    local base=math.floor(bottom/tick)*tick
+    return base,tick,math.ceil((top-base)/tick)
+end
+
+local function PaintSteps(plot,series,w,h,request)
+    local s=series[1]
+    local samples,indices=plot.samples,plot.indices
+    local r,g,b=unpack(s.color)
+    if not plot.horizontal then
+        plot.horizontal=plot.canvas:CreateTexture(nil,"OVERLAY")
+        plot.horizontal:SetHeight(1)
+        plot.horizontal:SetColorTexture(1,1,1,.22)
+        plot.horizontal:Hide()
+    end
+    local marker=plot.markers[1]
+    if not marker then
+        marker=plot.canvas:CreateTexture(nil,"OVERLAY",nil,2)
+        marker:SetSize(7,7)
+        marker:Hide()
+        plot.markers[1]=marker
+    end
+    marker:SetColorTexture(r,g,b,1)
+    local bottom,top=CreateColor(r,g,b,.008),CreateColor(r,g,b,.18)
+    local function Stroke(x,y,x2,y2)
+        local n=plot.lineCount+1
+        local line=plot.lines[n]
+        if not line then
+            line=plot.canvas:CreateLine(nil,"ARTWORK")
+            line:SetThickness(2)
+            plot.lines[n]=line
+        end
+        line:SetColorTexture(r,g,b,1)
+        line:SetStartPoint("BOTTOMLEFT",plot,x,y)
+        line:SetEndPoint("BOTTOMLEFT",plot,x2,y2)
+        line:Show()
+        plot.lineCount=n
+    end
+    local function Fill(x,y,width)
+        if width<1 or y<=0 then return end
+        local n=plot.fillCount+1
+        local fill=plot.fills[n]
+        if not fill then
+            fill=plot.canvas:CreateTexture(nil,"BACKGROUND")
+            fill:SetColorTexture(1,1,1,1)
+            plot.fills[n]=fill
+        end
+        fill:SetGradient("VERTICAL",bottom,top)
+        fill:SetPoint("BOTTOMLEFT",plot,x,0)
+        fill:SetSize(width,y)
+        fill:Show()
+        plot.fillCount=n
+    end
+    local i,px,py=1
+    local function Batch()
+        if request~=plot.request or not plot:IsVisible() then return end
+        local deadline=debugprofilestop()+1.1
+        while i<=#indices do
+            local j=indices[i]
+            local p=samples[j]
+            local x=(p.at-plot.start)/plot.span*w
+            local y=(p[s.key]-plot.low)/plot.range*h
+            if plot.holds[j] or (indices[i-1]==j-1 and Connected(samples,j)) then
+                if x>px then
+                    Stroke(px,py,x,py)
+                    Fill(px,py,x-px)
+                end
+                if y~=py then Stroke(x,py,x,y) end
+            elseif not plot.holds[indices[i+1]] and (indices[i+1]~=j+1 or not Connected(samples,j+1)) then
+                -- A lone observation has no duration. Give it a short
+                -- unfilled stroke, including at the edges of the viewport.
+                Stroke(math.max(0,x-3),y,math.min(w,x+3),y)
+            end
+            px,py=x,y
+            i=i+1
+            if i%16==0 and debugprofilestop()>=deadline then C_Timer.After(0,Batch);return end
+        end
+        plot.series=series
+        if plot:IsMouseMotionFocus() then StartHover(plot) end
+    end
+    Batch()
+end
+
+local function Paint(plot, series, start, finish, market, request)
+    if not market then
+        for i=1,plot.fillCount do plot.fills[i]:Hide() end
+        plot.fillCount=0
+        plot.scaleNote:SetText("")
+        plot.summary:SetText("")
+    end
     for i=1,plot.dotCount do plot.dots[i]:Hide() end
     for i=1,plot.lineCount do plot.lines[i]:Hide() end
     plot.dotCount, plot.lineCount = 0, 0
@@ -173,9 +297,11 @@ local function Paint(plot, series, start, finish, wealthStep, request)
     for _, label in ipairs(plot.xlabels) do label:Hide() end
     for days, button in pairs(plot.buttons) do button:SetEnabled(days ~= plot.days) end
     local low, high
-    for _, s in ipairs(series) do
-        for _, p in ipairs(s.points) do
-            local value = p[s.key]
+    if not market then
+        low,high=series[1].low,series[1].high
+    else
+        for _,p in ipairs(series[1].points) do
+            local value = p.price
             if value then
                 low = low and math.min(low, value) or value
                 high = high and math.max(high, value) or value
@@ -184,7 +310,8 @@ local function Paint(plot, series, start, finish, wealthStep, request)
     end
     -- Clip in time before scaling. The intersection belongs only to the
     -- renderer, never to the observations, sampling or hover arrays.
-    for _,s in ipairs(series) do
+    if market then
+        local s=series[1]
         local edge,first=s.points.edge,s.points[1]
         s.boundary=nil
         if edge and first and edge.at<start and first.at>start then
@@ -193,14 +320,20 @@ local function Paint(plot, series, start, finish, wealthStep, request)
             low,high=math.min(low,s.boundary),math.max(high,s.boundary)
         end
     end
-    plot.market = not wealthStep
+    plot.market = market
     plot.empty:SetShown(not low)
     if not low then
-        plot.empty:SetText(plot.market and "No listings recorded in this period." or "No recorded history yet.")
+        plot.empty:SetText(plot.market and "No listings recorded in this period." or "No "..series[1].label.." observations in this period.")
         return
     end
 
-    local base, tick, steps = Axis(low, high)
+    local base, tick, steps = (market and Axis or WealthAxis)(low, high)
+    if not market then
+        Summary(plot,series[1],low,high)
+        local count=#plot.samples
+        local note=count==1 and "1 observation" or count.." observations"
+        plot.scaleNote:SetText(base>0 and note.."  ·  Truncated scale" or note)
+    end
     plot.start, plot.span, plot.low, plot.range = start, finish-start, base, steps*tick
     local margin = 58
     for i=1,steps+1 do
@@ -237,6 +370,7 @@ local function Paint(plot, series, start, finish, wealthStep, request)
         label:SetText(date(format, stamp))
         label:Show()
     end
+    if not market then return PaintSteps(plot,series,w,h,request) end
     -- Keep median guides one physical pixel high at any UI scale.
     local pixel = PixelUtil.GetPixelToUIUnitFactor()/plot:GetEffectiveScale()
     local used = 0
@@ -281,7 +415,7 @@ local function Paint(plot, series, start, finish, wealthStep, request)
             end
             if index==1 and s.boundary then
                 prev,px,py=s.points.edge.at,0,(s.boundary-base)/plot.range*h
-                missing=s.key=="net" and (s.points.edge.partial or s.points.skipped)
+                missing=false
             end
             while index <= #s.points do
                 local p = s.points[index]
@@ -289,7 +423,6 @@ local function Paint(plot, series, start, finish, wealthStep, request)
                 if value then
                     local x = (p.at - start) / plot.span * w
                     local y = (value - base) / plot.range * h
-                    local partial = s.key == "net" and p.partial
                     dots = dots+1
                     local dot = plot.dots[dots]
                     if not dot then
@@ -297,7 +430,7 @@ local function Paint(plot, series, start, finish, wealthStep, request)
                         plot.dots[dots] = dot
                         dot:SetSize(3,3)
                     end
-                    dot:SetColorTexture(r,g,b,partial and 0.65 or 1)
+                    dot:SetColorTexture(r,g,b,1)
                     dot:SetPoint("CENTER", plot, "BOTTOMLEFT", x, y)
                     dot:Show()
                     if prev then
@@ -308,13 +441,13 @@ local function Paint(plot, series, start, finish, wealthStep, request)
                             plot.lines[lines] = line
                             line:SetThickness(1)
                         end
-                        local gap = missing or p.at-prev > (wealthStep and wealthStep*2.5 or plot.days == 1 and 5400 or 86400)
-                        line:SetColorTexture(r,g,b,gap and 0.45 or partial and 0.75 or 0.95)
+                        local gap = missing or p.at-prev > (plot.days == 1 and 5400 or 86400)
+                        line:SetColorTexture(r,g,b,gap and 0.45 or 0.95)
                         line:SetStartPoint("BOTTOMLEFT", plot, px, py)
                         line:SetEndPoint("BOTTOMLEFT", plot, x, y)
                         line:Show()
                     end
-                    prev, px, py, missing = p.at, x, y, partial
+                    prev, px, py, missing = p.at, x, y, false
                 else
                     missing = true
                 end
@@ -334,59 +467,92 @@ local function Paint(plot, series, start, finish, wealthStep, request)
     DrawPoints()
 end
 
-local function Draw(plot, series, start, finish, wealthStep, history, market)
-    if not plot:IsVisible() then return end
+local function BeginDraw(plot)
     HideHover(plot)
-    plot.series = nil
-    plot.request = plot.request+1
-    local request = plot.request
-    plot.samples = history or series[1].points
-    plot.first, plot.last = 1, #plot.samples
-    local values = {}
-    if not history then
-        local s = series[1]
-        if s.points.median then s.median=s.points.median;return Paint(plot,series,start,finish,nil,request) end
+    plot.series=nil
+    plot.request=plot.request+1
+    return plot.request
+end
+
+local function Draw(plot,series,start,finish)
+    if not plot:IsVisible() then return end
+    local request=BeginDraw(plot)
+    local s=series[1]
+    plot.samples=s.points
+    plot.first,plot.last=1,#s.points
+    if not s.points.median then
+        local values={}
         for _,p in ipairs(s.points) do
-            if p.price then
-                values[#values+1] = p.price
-            end
+            if p.price then values[#values+1]=p.price end
         end
         Statistics(s,values)
         s.points.median=s.median
-        return Paint(plot, series, start, finish, nil, request)
     end
+    s.median=s.points.median
+    Paint(plot,series,start,finish,true,request)
+end
 
-    plot.wealthMarket = market
-    plot.first = LowerBound(history, start, 1, #history)
-    plot.last = LowerBound(history, finish+1, plot.first, #history)-1
-    local columns = math.max(1, math.floor(plot:GetWidth()/4))
-    local step = math.max(1, math.ceil((finish-start)/columns))
-    local i, first = 1, plot.first
-    local lo, hi
-    for _,s in ipairs(series) do
-        wipe(s.points)
-        for j=plot.first-1,1,-1 do
-            local p=history[j]
-            if p[s.key] and (s.key=="gold" or p.market==market) then s.points.edge=p;break end
-            s.points.skipped=true
+-- Keep original references for binary-search hover. Only reduce the line
+-- geometry, retaining first, minimum, maximum and last in each time column.
+local function DrawWealth(plot,series,start,finish,history,market)
+    if not plot:IsVisible() then return end
+    local request=BeginDraw(plot)
+    local s=series[1]
+    local samples=plot.samples or {}
+    local rows=wipe(samples.rows or {})
+    wipe(samples)
+    samples.rows=rows
+    plot.samples,plot.wealthMarket=samples,market
+    plot.indices=wipe(plot.indices or {})
+    local indices=plot.indices
+    local columns=math.max(1,math.floor(plot:GetWidth()/4))
+    local i=LowerBound(history,start,1,#history)
+    local last=LowerBound(history,finish+1,i,#history)-1
+    local low,high
+    local column,a,lo,hi,flat
+    local holds=wipe(plot.holds or {})
+    plot.holds=holds
+    local function Emit(b)
+        if not a then return end
+        if hi<lo then lo,hi=hi,lo end
+        indices[#indices+1]=a
+        if lo>a and lo<b then indices[#indices+1]=lo end
+        if hi~=lo and hi>a and hi<b then indices[#indices+1]=hi end
+        if b>a then
+            -- A whole column of identical linked balances has no hidden
+            -- transitions. Keep its fill continuous even at 90 days.
+            if flat then holds[b]=true end
+            indices[#indices+1]=b
         end
     end
     local function Prepare()
-        if request ~= plot.request or not plot:IsVisible() then return end
-        local deadline = debugprofilestop()+1.1
-        while i <= #series do
-            local s = series[i]
-            if first then
-                first = Sample(history, first, plot.last, s, market, start, step, values, deadline)
-                if first then C_Timer.After(0, Prepare); return end
+        if request~=plot.request or not plot:IsVisible() then return end
+        local deadline=debugprofilestop()+1.1
+        while i<=last do
+            local p=history[i]
+            local v=p[s.key]
+            if E.Number(v) and (s.key=="gold" or p.market==market) then
+                low,high=math.min(low or v,v),math.max(high or v,v)
+                local n=#samples+1
+                local col=math.floor((p.at-start)*columns/(finish-start))
+                if col~=column then
+                    Emit(n-1)
+                    column,a,lo,hi=col,n,n,n
+                    flat=true
+                elseif not p.linked or rows[n-1]~=i-1 or v~=samples[a][s.key] then
+                    flat=false
+                end
+                samples[n],rows[n]=p,i
+                if v<samples[lo][s.key] then lo=n end
+                if v>samples[hi][s.key] then hi=n end
             end
-            lo,hi = Statistics(s,values,deadline,lo,hi)
-            if lo then C_Timer.After(0, Prepare); return end
-            wipe(values)
-            i, first = i+1, plot.first
-            if debugprofilestop() >= deadline then C_Timer.After(0, Prepare); return end
+            i=i+1
+            if i%64==0 and debugprofilestop()>=deadline then C_Timer.After(0,Prepare);return end
         end
-        Paint(plot, series, start, finish, wealthStep, request)
+        Emit(#samples)
+        plot.first,plot.last=1,#samples
+        s.points,s.low,s.high=samples,low,high
+        Paint(plot,series,start,finish,false,request)
     end
     Prepare()
 end
@@ -407,6 +573,8 @@ function E.Chart(parent, days, onPeriod)
     plot.dotCount, plot.lineCount = 0, 0
     plot.buttons, plot.lines, plot.dots, plot.markers = {}, {}, {}, {}
     plot.guides = {}
+    plot.DrawWealth=DrawWealth
+    plot.fills,plot.fillCount={},0
     plot.grid, plot.ylabels, plot.xlabels = {}, {}, {}
     for i, period in ipairs(E.periods) do
         local button = E.Button(parent, E.PeriodLabel(period), -20-(#E.periods-i)*64, -94, 60, function()
@@ -434,7 +602,7 @@ function E.Chart(parent, days, onPeriod)
     plot:SetScript("OnLeave", HideHover)
     plot:SetScript("OnHide", function(self)
         self.request = self.request+1
-        if not self.series then self.samples = nil end
+        if not self.series and not self.summary then self.samples = nil end
         HideHover(self)
     end)
     return plot

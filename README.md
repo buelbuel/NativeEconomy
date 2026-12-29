@@ -2,7 +2,7 @@
 
 **Understand your economy.**
 
-Development build `1.5.0-alpha.1` for manual testing. This addon has its own Settings page and needs no other NativeSuite addon.
+Development build `1.5.0-alpha.2` for manual testing. This addon has its own Settings page and needs no other NativeSuite addon.
 
 Market prices, wealth and auction tracking for World of Warcraft: Forever. Part of [NativeSuite](https://github.com/buelbuel/NativeSuite). Works independently.
 
@@ -25,6 +25,14 @@ Use `/ne options` to open **Settings → AddOns → NativeEconomy**. Choose Nati
 - **Native** uses Blizzard’s Combined Backpack background and controls. **Modern** uses an integrated tab strip, compact scrollbar and charcoal controls. Hover a Watchlist row for the time of its last AH Favorites count. Both use the same six tabs.
 - Set width and scale in `/ne options`. Floating remembers the character’s position. **Reset position** centers it. Docking follows the Auction House (right by default) or Combined Backpack (left by default). Choose a side for each. The window opens and closes with its target.
 - The list and inspector stay side by side. If the chosen side cannot fit the window and tabs, the window temporarily floats. Reduce width or scale, or choose the other side. Opening manually with the parent closed also floats. Dragging while floating saves that position.
+
+## Reading the wealth chart
+
+Open `/ne wealth` and choose **Net Worth** (default) or **Gold**. Each character keeps its selection. High and low use the recorded values in the selected window. Change compares the first and last available observations, which can cover less time than the window. One observation has no change and a zero opening balance has no percentage. Net worth includes estimates and pending proceeds. Its change is not realized profit.
+
+Steps show the last observed balance up to the next reading while tracking was continuous. A step marks when a change was observed. It does not establish a transaction time. Gaps remain blank and isolated readings appear as short strokes. Older records lack continuity information. Shading fades to the labeled lower bound, which can be above zero.
+
+Hover for the timestamp, exact amount and any recorded breakdown and warnings. Older observations cannot supply missing component values. Unpriced units, an incomplete bank read or expired listings can reduce the estimate until coverage returns. A delayed quote can still contribute. Compare components and warnings on either side of a spike before attributing it to a transaction.
 
 ## History and depth
 
@@ -87,4 +95,4 @@ Extracted from [NativeUI Economy at f3bc143](https://github.com/buelbuel/NativeU
 
 ## Development references
 
-Market and Profit remain archived on `feature/market` and `feature/profit`. The [AHT-inspired Sales and Split Ledger notes](https://github.com/buelbuel/NativeEconomy/blob/7ea469e1545984ab8acb09c074c53bedf42d3fbe/docs/sales-and-split-ledger.md) are deferred design work. The current History view uses recorded transactions and opens the price chart directly.
+Market and Profit remain archived on `feature/market` and `feature/profit`. The [Sales and Split Ledger research, including AHT and Forever Profiteer ideas](https://github.com/buelbuel/NativeEconomy/blob/7d7462ddcd26a734974f6a0905a9414ee4d687d7/docs/sales-and-split-ledger.md) are deferred design work. The current History view uses recorded transactions and opens the price chart directly.
