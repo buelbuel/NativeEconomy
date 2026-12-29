@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.0-alpha.4 (development)
+
+- Restore incoming Gold and Net Worth lines independently. Include visible boundaries in the scale, keep last-known balances separate from new observations and move scale details to hover. Align neighboring gradient edges and keep lines readable at smaller UI scales.
+- Prepare the Economy window outside combat for read-only inspection. Keep bag scans, auction actions, reloads and docking changes guarded.
+- Place one coin beside the Combined Backpack close button. Leave Blizzard’s search field and sort control untouched.
+
 ## 1.5.0-alpha.3 (development)
 
 - Restore Net Worth and Gold together with one scale, a shared hover timestamp and a Net Worth summary. Remove the metric selector and its preference.

@@ -2,7 +2,7 @@
 
 **Understand your economy.**
 
-Development build `1.5.0-alpha.3` for manual testing. This addon has its own Settings page and needs no other NativeSuite addon.
+Development build `1.5.0-alpha.4` for manual testing. This addon has its own Settings page and needs no other NativeSuite addon.
 
 Market prices, wealth and auction tracking for World of Warcraft: Forever. Part of [NativeSuite](https://github.com/buelbuel/NativeSuite). Works independently.
 
@@ -19,6 +19,8 @@ Market prices, wealth and auction tracking for World of Warcraft: Forever. Part 
 Use the supplied development ZIP for manual checks. [Published downloads](https://github.com/buelbuel/NativeEconomy/releases) are separate. Extract `NativeEconomy` into `Interface/AddOns`. Check for `Interface/AddOns/NativeEconomy/NativeEconomy.toc`.
 
 Use `/ne`, the addon compartment or the Combined Backpack coin to toggle the last tab. Use `/ne wealth` to open Dashboard directly. Alt + right-click a supported item outside combat to open its chart. Use `/ne 2447` or `/ne search` if Blizzard reserves the click. Name matches depend on the local item cache.
+
+During combat you can open the prepared panel to inspect history and cached prices. Bag quantities use the last unbound inventory scan. Scans, reloads, dragging and docking changes wait until combat ends. A login during combat defers panel and coin creation until combat ends. The coin sits beside the Combined Backpack close button and disappears with that frame in separate-bag mode.
 
 Use `/ne options` to open **Settings → AddOns → NativeEconomy**. Choose Native (default) or Modern for the addon window, the default chart period, docking and tracking options.
 
