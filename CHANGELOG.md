@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.0-alpha.3 (development)
+
+- Restore Net Worth and Gold together with one scale, a shared hover timestamp and a Net Worth summary. Remove the metric selector and its preference.
+- Reconnect legacy observations and preserve each series’ peaks and lows when reducing dense history. Use faint connectors across known interruptions and missing values. Leave saved observations intact.
+
 ## 1.5.0-alpha.2 (development)
 
 - Choose Net Worth or Gold on the Dashboard. Compare recorded highs, lows and changes over 24h, 7d, 30d or 90d on a labeled, dynamically scaled step chart.

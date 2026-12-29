@@ -751,28 +751,22 @@ function ns.dashboard(parent)
             GameTooltip:Show()
         end)
         coverage:SetScript("OnLeave",function() GameTooltip:Hide() end)
-        local metrics={
-            {key="gold",label="Gold",color=E.colors.gold},
+        f.series={
             {key="net",label="Net Worth",color=E.colors.net},
+            {key="gold",label="Gold",color=E.colors.gold},
         }
-        local function Refresh()
-            if f.valuation then Render(f.valuation,time(),true) end
-        end
-        f.plot=E.Chart(f,7,Refresh)
+        f.plot=E.Chart(f,7,function() if f.valuation then Render(f.valuation,time(),true) end end)
         f.plot.top=162
-        f.series={}
-        local function Select(metric)
-            NativeEconomyCharacterDB.wealthMetric=metric.key
-            f.series[1]=metric
-            for _,m in ipairs(metrics) do m.button:SetEnabled(m~=metric) end
+        for i,s in ipairs(f.series) do
+            local label=f:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
+            label:SetPoint("TOPRIGHT",-302-(2-i)*78,-99)
+            label:SetText(s.label)
+            label:SetTextColor(unpack(s.color))
+            local swatch=f:CreateTexture(nil,"ARTWORK")
+            swatch:SetSize(16,2)
+            swatch:SetPoint("RIGHT",label,"LEFT",-6,0)
+            swatch:SetColorTexture(unpack(s.color))
         end
-        for i,m in ipairs(metrics) do
-            m.button=E.Button(f,m.label,-292-(2-i)*96,-94,92,function()
-                Select(m)
-                Refresh()
-            end,"TOPRIGHT",false,true)
-        end
-        Select(metrics[NativeEconomyCharacterDB.wealthMetric=="gold" and 1 or 2])
         local summary=E.Text(f,"GameFontHighlightSmall",20,-128,760)
         summary:SetWordWrap(false)
         f.plot.summary=summary
@@ -929,6 +923,7 @@ function ns.wealthEvent(name,bag,auctionID,second)
         initialGold=GetMoney()
         if not E.Number(initialGold) then initialGold=nil end
         local root=NativeEconomyCharacterDB
+        root.wealthMetric=nil -- Retire the alpha.2 selector preference.
         if type(root.markets)~="table" then root.markets={} end
         market=E.Market() or "unknown"
         local data=E.Table(root.markets[market]) and root.markets[market] or {}

@@ -2,7 +2,7 @@
 
 **Understand your economy.**
 
-Development build `1.5.0-alpha.2` for manual testing. This addon has its own Settings page and needs no other NativeSuite addon.
+Development build `1.5.0-alpha.3` for manual testing. This addon has its own Settings page and needs no other NativeSuite addon.
 
 Market prices, wealth and auction tracking for World of Warcraft: Forever. Part of [NativeSuite](https://github.com/buelbuel/NativeSuite). Works independently.
 
@@ -28,9 +28,9 @@ Use `/ne options` to open **Settings → AddOns → NativeEconomy**. Choose Nati
 
 ## Reading the wealth chart
 
-Open `/ne wealth` and choose **Net Worth** (default) or **Gold**. Each character keeps its selection. High and low use the recorded values in the selected window. Change compares the first and last available observations, which can cover less time than the window. One observation has no change and a zero opening balance has no percentage. Net worth includes estimates and pending proceeds. Its change is not realized profit.
+Open `/ne wealth` to compare **Net Worth** (mint) and **Gold** (gold) on a shared scale. High, low and change describe Net Worth only. Change compares the first and last available valuations in the selected window. One valuation has no change and a zero opening balance has no percentage. Net worth includes estimates and pending proceeds. Its change is not realized profit.
 
-Steps show the last observed balance up to the next reading while tracking was continuous. A step marks when a change was observed. It does not establish a transaction time. Gaps remain blank and isolated readings appear as short strokes. Older records lack continuity information. Shading fades to the labeled lower bound, which can be above zero.
+The mint line connects recorded estimates. Gold steps at observation times, which may differ from transaction times. Older readings remain connected when tracking metadata is absent. Faint connectors span known tracking interruptions or missing values for that series. Shading follows Net Worth down to the labeled lower bound, which can be above zero.
 
 Hover for the timestamp, exact amount and any recorded breakdown and warnings. Older observations cannot supply missing component values. Unpriced units, an incomplete bank read or expired listings can reduce the estimate until coverage returns. A delayed quote can still contribute. Compare components and warnings on either side of a spike before attributing it to a transaction.
 
