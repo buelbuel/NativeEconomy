@@ -95,3 +95,23 @@ Future development should start from the then-current main and selectively reuse
 UI placement is undecided. Prefer a compact view integrated with existing History rather than multiple new main tabs or a separate large accounting application. Keep the existing History list and direct chart workflow intact. Use NativeSuite's current Native/Modern visual specification when implementing later.
 
 Out of scope: AHT's UI redesign, direct buy/post actions, market-wide sales/day estimates, Market tab, general cash ledger, cross-character accounting project, manual costs, and new dependencies. No implementation, release, workflows or automated tests requested now.
+
+## 6. Deferred Forever Profiteer ideas
+
+Forever Profiteer is visual and conceptual inspiration only. No code or artwork is reused. These are research questions for the existing views. The AHT scenarios and evidence requirements above still apply.
+
+### Items · inventory selling overview
+
+Could a player decide what to do with one sellable stack without opening each tooltip? Start with item, owned quantity and the quantity actually being compared. Separate unbound bag stock from bank, mailed, listed or ineligible units. Show the AH unit quote with its age, expected net AH proceeds after commission for that quantity, and the comparable vendor total. Reuse the live branch’s Selling.lua auction-versus-vendor decision, eligibility checks, E.SaleNet rounding and minimum advantage. Share that calculation with the tooltip before adding a row. Do not fork the rules.
+
+Show the deposit for the proposed duration and quantity using the native deposit calculation when available. It ties up cash and is normally refunded on sale. Show potential forfeiture on expiry separately. Neither subtract it from a successful sale nor treat a possible loss as a confirmed expense.
+
+Keep confirmed values, current quotes, delayed estimates and unavailable data distinct. Missing does not mean zero. Only estimate disenchant value with reliable item eligibility, outcome probabilities, yields and material prices. Label the probability-weighted result as an estimate and flag stale inputs. For best economic use, explain which alternatives have evidence and leave the comparison undecided when necessary. Check a bound item, partial stack, delayed quote and missing deposit. No new tab or automated selling, posting, purchasing or disenchanting.
+
+### History · financial breakdown
+
+- **Sales** could show largest confirmed sale and purchase with quantity, basis and a link to the underlying transaction. Count a partial sale once across notifications and invoices. Keep active auctions as a current snapshot and expired auctions as confirmed outcomes in the period. Disappearance alone cannot establish expiry.
+- **Cash movement** could group verified receipts by income source and payments by expenditure category. Compute tracked net cash movement as confirmed inflows less confirmed outflows at settlement. Pending mail is not cash collected. Separate deposit refunds, internal character transfers and unknown movements from income. Mark incomplete coverage and avoid inferring sources from balance deltas.
+- **Split Ledger** could explain realized results only where proceeds and attributable costs are known. Market repricing changes inventory value without moving cash. Collecting a sale can move cash without creating another sale. A transfer between characters can change both balances without generating income or profit.
+
+Before considering UI, reconcile a partial sale through collection, a verified expiry, a transfer and a repricing-only day against the scenarios above. Keep this research separate from the archived Profit implementation.
