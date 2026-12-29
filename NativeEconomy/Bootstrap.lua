@@ -242,8 +242,7 @@ listener:SetScript("OnEvent", function(self, event, arg, second, auctionID)
         ns.initPurchases()
         E.ObserveOrders()
         ns.prepareWindow()
-        ns.initBagButtons()
-        if not ns.layoutBagButtons then self:RegisterEvent("ADDON_LOADED") end
+        if not ns.initBagButtons() then self:RegisterEvent("ADDON_LOADED") end
         for _, name in ipairs({
             "MODIFIER_STATE_CHANGED", "GLOBAL_MOUSE_DOWN", "TRADE_SKILL_SHOW", "TRADE_SKILL_CLOSE",
             "PLAYER_MONEY", "BAG_UPDATE", "BAG_UPDATE_DELAYED", "BANKFRAME_OPENED", "BANKFRAME_CLOSED",
@@ -263,8 +262,7 @@ listener:SetScript("OnEvent", function(self, event, arg, second, auctionID)
         }) do self:RegisterEvent(name) end
         ns.registerSettings()
     elseif event == "ADDON_LOADED" then
-        ns.initBagButtons()
-        if ns.layoutBagButtons then self:UnregisterEvent(event) end
+        if ns.initBagButtons() then self:UnregisterEvent(event) end
     elseif event=="ITEM_DATA_LOAD_RESULT" then E.NameLoaded(arg)
     elseif event=="AUCTION_HOUSE_POST_ERROR" then E.PostFailed()
     elseif event == "MODIFIER_STATE_CHANGED" then
@@ -287,7 +285,7 @@ listener:SetScript("OnEvent", function(self, event, arg, second, auctionID)
     elseif event == "PLAYER_REGEN_ENABLED" then
         ns.prepareWindow()
         ns.resumeDockOpen()
-        if ns.layoutBagButtons then ns.layoutBagButtons() end
+        if ns.initBagButtons() then self:UnregisterEvent("ADDON_LOADED") end
         if ns.refreshDock then ns.refreshDock(true) end
         ns.wealthEvent(event)
         ns.craftingEvent(event)
