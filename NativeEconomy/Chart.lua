@@ -63,6 +63,12 @@ local function Statistics(s, values)
     end
 end
 
+local function ScaleTip(plot)
+    if plot.low>0 then
+        GameTooltip:AddLine("Scale starts at "..E.Money(plot.low,true),.68,.7,.72)
+    end
+end
+
 local function Hover(plot, elapsed)
     plot.elapsed = plot.elapsed + elapsed
     if plot.elapsed < 1/30 then return end
@@ -74,14 +80,36 @@ local function Hover(plot, elapsed)
     if x==plot.mouseX and (plot.market or my==plot.mouseY) and GameTooltip:GetOwner()==plot then return end
     plot.mouseX,plot.mouseY=x,my
     local stamp = plot.start + x/w * plot.span
-    local best,index = Nearest(plot.samples, stamp, plot.first, plot.last)
+    local best,index
+    if plot.last>0 then best,index=Nearest(plot.samples,stamp,plot.first,plot.last) end
     if not plot.market then
         local samples=plot.samples
-        if (stamp<samples[1].at or stamp>samples[plot.last].at) and math.abs(best.at-stamp)*w/plot.span>7 then
+        if not best or ((stamp<samples[1].at or stamp>samples[plot.last].at) and math.abs(best.at-stamp)*w/plot.span>7) then
+            local side=not best or stamp<samples[1].at
+            if plot.lastSample==false and plot.beforeSamples==side and GameTooltip:GetOwner()==plot then return end
+            plot.beforeSamples=side
             plot.lastSample=nil
             plot.cross:Hide()
             for _,marker in ipairs(plot.markers) do marker:Hide() end
-            if GameTooltip:GetOwner()==plot then GameTooltip:Hide() end
+            for _,s in ipairs(plot.series) do
+                if s.boundary and (#s.indices==0 or stamp<samples[s.indices[1]].at) then
+                    if plot.lastSample==nil then
+                        plot.lastSample=false
+                        GameTooltip:SetOwner(plot,"ANCHOR_CURSOR")
+                        GameTooltip:SetText("Last known before this period")
+                    end
+                    local r,g,b=unpack(s.color)
+                    GameTooltip:AddDoubleLine(s.label,E.Money(s.edge[s.key]),r,g,b,1,1,1)
+                    GameTooltip:AddLine(date("%d.%m.%Y %H:%M:%S",s.edge.at))
+                    if s.key=="net" and s.edge.partial then
+                        GameTooltip:AddLine(s.edge.reason or "Incomplete valuation",.75,.75,.75,true)
+                    end
+                end
+            end
+            if plot.lastSample==false then
+                ScaleTip(plot)
+                GameTooltip:Show()
+            elseif GameTooltip:GetOwner()==plot then GameTooltip:Hide() end
             return
         end
         -- Use cursor height only to resolve events recorded in the same second.
@@ -147,6 +175,12 @@ local function Hover(plot, elapsed)
         Detail("Bank",best.bank)
         Detail("Auctions and mailed items",best.ah)
         if best.pending~=0 then Detail("Pending gold",best.pending) end
+        for _,s in ipairs(plot.series) do
+            if s.boundary and #s.indices==0 then
+                GameTooltip:AddDoubleLine("Last known "..s.label.." · "..date("%d.%m %H:%M",s.edge.at),E.Money(s.edge[s.key]))
+            end
+        end
+        ScaleTip(plot)
     end
     if best and best.partial and not plot.market then
         local reason = best.reason
@@ -207,25 +241,33 @@ end
 local function PaintWealth(plot,series,w,h,request)
     local samples=plot.samples
     local r,g,b=unpack(series[1].color)
-    local bottom,top=CreateColor(r,g,b,.008),CreateColor(r,g,b,.16)
-    local function Fill(x,y,width,y2)
+    local bottom,top=CreateColor(r,g,b,.005),CreateColor(r,g,b,.14)
+    -- Adjacent trapezoids must share exactly the same subpixel edge.
+    local function Unsnapped(region)
+        if region.SetSnapToPixelGrid then region:SetSnapToPixelGrid(false) end
+        if region.SetTexelSnappingBias then region:SetTexelSnappingBias(0) end
+    end
+    local function Fill(x,y,x2,y2)
         local height=math.max(y,y2)
-        if width<=0 or height<=0 then return end
+        if x2<=x or height<=0 then return end
         local n=plot.fillCount+1
         local fill=plot.fills[n]
         if not fill then
             fill=plot.canvas:CreateTexture(nil,"BACKGROUND")
             fill:SetColorTexture(1,1,1,1)
             fill:SetGradient("VERTICAL",bottom,top)
+            Unsnapped(fill)
             plot.fills[n]=fill
         end
         fill:SetPoint("BOTTOMLEFT",plot,x,0)
-        fill:SetSize(width,height)
+        fill:SetPoint("BOTTOMRIGHT",plot,"BOTTOMLEFT",x2,0)
+        fill:SetHeight(height)
         fill:SetVertexOffset(UPPER_LEFT_VERTEX,0,y-height)
         fill:SetVertexOffset(UPPER_RIGHT_VERTEX,0,y2-height)
         fill:Show()
         plot.fillCount=n
     end
+    local pixel=PixelUtil.GetPixelToUIUnitFactor()/plot:GetEffectiveScale()
     local thickness
     local function Stroke(x,y,x2,y2,faint)
         if x==x2 and y==y2 then return end
@@ -233,6 +275,7 @@ local function PaintWealth(plot,series,w,h,request)
         local line=plot.lines[n]
         if not line then
             line=plot.canvas:CreateLine(nil,"ARTWORK")
+            Unsnapped(line)
             plot.lines[n]=line
         end
         line:SetThickness(faint and 1.5 or thickness)
@@ -249,7 +292,7 @@ local function PaintWealth(plot,series,w,h,request)
         while k<=#series do
             local s=series[k]
             r,g,b=unpack(s.color)
-            thickness=s.key=="gold" and 1.6 or 2
+            thickness=s.key=="gold" and math.max(1.7,1.35*pixel) or math.max(2,1.65*pixel)
             if not plot.markers[k] then
                 local marker=plot.canvas:CreateTexture(nil,"OVERLAY",nil,2)
                 local size=s.key=="gold" and 5 or 8
@@ -258,22 +301,26 @@ local function PaintWealth(plot,series,w,h,request)
                 marker:Hide()
                 plot.markers[k]=marker
             end
+            if i==1 and s.boundary then
+                px,py=0,(s.boundary-plot.low)/plot.range*h
+                if #s.indices==0 then Stroke(0,py,w,py,true) end
+            end
             while i<=#s.indices do
                 local j=s.indices[i]
                 local p=samples[j]
                 local x=(p.at-plot.start)/plot.span*w
                 local y=(p[s.key]-plot.low)/plot.range*h
-                if #s.indices==1 then
+                if #s.indices==1 and not s.boundary then
                     Stroke(math.max(0,x-3),y,math.min(w,x+3),y)
-                elseif i>1 then
-                    if s.indices[i-1]<s.breaks[j] then
+                elseif i>1 or s.boundary then
+                    if (s.indices[i-1] or 0)<s.breaks[j] then
                         Stroke(px,py,x,y,true)
                     elseif s.key=="gold" then
                         Stroke(px,py,x,py)
                         Stroke(x,py,x,y)
                     else
                         Stroke(px,py,x,y)
-                        Fill(px,py,x-px,y)
+                        Fill(px,py,x,y)
                     end
                 end
                 px,py=x,y
@@ -305,6 +352,18 @@ local function Paint(plot, series, start, finish, market, request)
     local low, high
     if not market then
         for _,s in ipairs(series) do
+            -- Clip the incoming segment only for drawing and axis bounds.
+            -- A previous balance alone is a faint reference, never a sample.
+            local first=plot.samples[s.indices[1]]
+            if s.edge and (not first or first.at>start) then
+                local value=s.edge[s.key]
+                if first and s.key=="net" then
+                    value=value+(first.net-value)*(start-s.edge.at)/(first.at-s.edge.at)
+                end
+                s.boundary=value
+                low,high=math.min(low or value,value),math.max(high or value,value)
+                if not first then plot.scaleNote:SetText("Last known "..s.label) end
+            end
             if s.low then
                 low,high=math.min(low or s.low,s.low),math.max(high or s.high,s.high)
             end
@@ -340,9 +399,7 @@ local function Paint(plot, series, start, finish, market, request)
     local base, tick, steps = (market and Axis or WealthAxis)(low, high)
     if not market then
         Summary(plot,series[1])
-        local count=#plot.samples
-        local note=count==1 and "1 observation" or count.." observations"
-        plot.scaleNote:SetText(base>0 and note.."  ·  Truncated scale" or note)
+        if #plot.samples==0 and series[1].edge and series[2].edge then plot.scaleNote:SetText("Last known balances") end
     end
     plot.start, plot.span, plot.low, plot.range = start, finish-start, base, steps*tick
     local margin = 58
@@ -524,14 +581,29 @@ local function DrawWealth(plot,series,start,finish,history,market)
     for _,s in ipairs(series) do
         s.indices,s.breaks=wipe(s.indices or {}),wipe(s.breaks or {})
         s.low,s.high,s.a,s.cut=nil,nil,nil,0
+        s.edge,s.boundary=nil,nil
     end
     local columns=math.max(1,math.floor(plot:GetWidth()/4))
     local i=LowerBound(history,start,1,#history)
     local last=LowerBound(history,finish+1,i,#history)-1
+    local before=i-1
     local column
     local function Prepare()
         if request~=plot.request or not plot:IsVisible() then return end
         local deadline=debugprofilestop()+1.1
+        -- Search each metric independently. A false link belongs to the
+        -- interval immediately preceding its row, not the following one.
+        while before>0 do
+            local p=history[before]
+            for _,s in ipairs(series) do
+                if not s.edge then
+                    if Balance(p,s.key,market) then s.edge=p else s.cut=1 end
+                end
+            end
+            if p.linked==false or (series[1].edge and series[2].edge) then before=0;break end
+            before=before-1
+            if before%64==0 and debugprofilestop()>=deadline then C_Timer.After(0,Prepare);return end
+        end
         while i<=last do
             local p=history[i]
             local col=math.floor((p.at-start)*columns/(finish-start))
@@ -544,6 +616,7 @@ local function DrawWealth(plot,series,start,finish,history,market)
                 local v=Balance(p,s.key,market)
                 -- nil linkage is legacy history. Carry the last real break
                 -- through reduction even if the interrupted row is skipped.
+                if p.linked==false and not s.low then s.edge=nil end
                 if p.linked==false or not v then s.cut=n end
                 if v then
                     samples[n]=p
