@@ -65,8 +65,8 @@ local function Depth(view)
     local book,at,source=E.Depth(view.itemID)
     local panel=view.depth
     local total=0
-    panel.title:SetText(book and ("%s · %s · %dm old · %d units · %d rows"):format(
-        source,date("%H:%M:%S",at),math.floor((time()-at)/60),book.total,book.rows)
+    panel.title:SetText(book and ("%s · %dm old · %d units"):format(
+        source,math.floor((time()-at)/60),book.total)
         or "Scan the faction AH or complete an item search for depth.")
     for i,line in ipairs(panel.rows) do
         local k=4*i-3
@@ -96,9 +96,9 @@ local function PriceChart(view)
     if view.depth:IsShown() then Depth(view);return end
     local plot = view.plot
     local points, start, finish = E.History(view.itemID, plot.days == 1, plot.days)
-    local first,last=points[1],points[#points]
-    local format=plot.days==1 and "%H:%M" or "!%d %b"
-    view.coverage:SetText(first and (#points.." observations · Local "..(points.coverage.localData.n or 0).." · Umbral "..(points.coverage.provider.n or 0).." · "..date(format,first.at).." – "..date(format,last.at)) or "")
+    local localData,provider=points.coverage.localData.n,points.coverage.provider.n
+    local sources=localData and provider and "Local AH + Umbral Market" or localData and "Local AH" or "Umbral Market"
+    view.coverage:SetText(points[1] and sources or "")
     if plot.samples ~= points or plot.start ~= start then
         plot:Draw({{key="price", label="Market Price", color=E.colors.gold, points=points}}, start, finish)
     end
@@ -168,9 +168,9 @@ function E.Inspector(panel, days, onPeriod)
         local line=E.Text(depth,"GameFontHighlightSmall",0,-i*18,350)
         line:SetWordWrap(false)
         line.fill=depth:CreateTexture(nil,"ARTWORK")
-        line.fill:SetHeight(5)
+        line.fill:SetHeight(4)
         line.fill:SetPoint("TOPLEFT",355,-i*18-4)
-        line.fill:SetColorTexture(.55,.65,.64,.8)
+        line.fill:SetColorTexture(.58,.81,.77,.56)
         depth.rows[i]=line
     end
     depth.summary=E.Text(depth,"GameFontHighlightSmall",0,-110,480)

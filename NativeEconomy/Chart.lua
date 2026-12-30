@@ -112,6 +112,14 @@ local function Hover(plot, elapsed)
             elseif GameTooltip:GetOwner()==plot then GameTooltip:Hide() end
             return
         end
+        local right=best.at<stamp and index+1 or index
+        if right>1 and plot.stops[right]==right and math.abs(best.at-stamp)*w/plot.span>7 then
+            plot.lastSample=nil
+            plot.cross:Hide()
+            for _,marker in ipairs(plot.markers) do marker:Hide() end
+            if GameTooltip:GetOwner()==plot then GameTooltip:Hide() end
+            return
+        end
         -- Use cursor height only to resolve events recorded in the same second.
         if (samples[index-1] and samples[index-1].at==best.at) or (samples[index+1] and samples[index+1].at==best.at) then
             local distance=math.huge
@@ -240,16 +248,43 @@ local function WealthAxis(low,high)
     return base,tick,math.ceil((top-base)/tick)
 end
 
+local function Unsnapped(region)
+    if region.SetSnapToPixelGrid then region:SetSnapToPixelGrid(false) end
+    if region.SetTexelSnappingBias then region:SetTexelSnappingBias(0) end
+end
+
+-- Keep line endpoints on the recorded coordinates, including subpixel
+-- changes. Both charts share the same pool and physical minimum weight.
+local function Stroke(plot,color,x,y,x2,y2,alpha,width)
+    if x==x2 and y==y2 then return end
+    local n=plot.lineCount+1
+    local line=plot.lines[n]
+    if not line then
+        line=plot.canvas:CreateLine(nil,"ARTWORK")
+        Unsnapped(line)
+        plot.lines[n]=line
+    end
+    line:SetThickness(math.max(width,1.65*plot.pixel))
+    line:SetColorTexture(color[1],color[2],color[3],alpha)
+    line:SetStartPoint("BOTTOMLEFT",plot,x,y)
+    line:SetEndPoint("BOTTOMLEFT",plot,x2,y2)
+    line:Show()
+    plot.lineCount=n
+end
+
 local function PaintWealth(plot,series,w,h,request)
     local samples=plot.samples
     local r,g,b=unpack(series[1].color)
-    local bottom,top=CreateColor(r,g,b,.005),CreateColor(r,g,b,.14)
-    -- Adjacent trapezoids must share exactly the same subpixel edge.
-    local function Unsnapped(region)
-        if region.SetSnapToPixelGrid then region:SetSnapToPixelGrid(false) end
-        if region.SetTexelSnappingBias then region:SetTexelSnappingBias(0) end
+    local bottom,top=CreateColor(r,g,b,.018),CreateColor(r,g,b,.115)
+    local pixel=plot.pixel
+    local origin=plot:GetLeft() or 0
+    local function Edge(x)
+        return math.floor((origin+x)/pixel+.5)*pixel-origin
     end
     local function Fill(x,y,x2,y2)
+        -- Align adjacent fill edges to the same physical pixel. A dense
+        -- column may have no fill width, but its line still keeps the peak.
+        x,x2=Edge(x),Edge(x2)
         local height=math.max(y,y2)
         if x2<=x or height<=0 then return end
         local n=plot.fillCount+1
@@ -269,24 +304,6 @@ local function PaintWealth(plot,series,w,h,request)
         fill:Show()
         plot.fillCount=n
     end
-    local pixel=PixelUtil.GetPixelToUIUnitFactor()/plot:GetEffectiveScale()
-    local thickness
-    local function Stroke(x,y,x2,y2,faint)
-        if x==x2 and y==y2 then return end
-        local n=plot.lineCount+1
-        local line=plot.lines[n]
-        if not line then
-            line=plot.canvas:CreateLine(nil,"ARTWORK")
-            Unsnapped(line)
-            plot.lines[n]=line
-        end
-        line:SetThickness(faint and 1.5 or thickness)
-        line:SetColorTexture(r,g,b,faint and .32 or 1)
-        line:SetStartPoint("BOTTOMLEFT",plot,x,y)
-        line:SetEndPoint("BOTTOMLEFT",plot,x2,y2)
-        line:Show()
-        plot.lineCount=n
-    end
     local k,i,px,py=1,1
     local function Batch()
         if request~=plot.request or not plot:IsVisible() then return end
@@ -294,7 +311,7 @@ local function PaintWealth(plot,series,w,h,request)
         while k<=#series do
             local s=series[k]
             r,g,b=unpack(s.color)
-            thickness=s.key=="gold" and math.max(1.7,1.35*pixel) or math.max(2,1.65*pixel)
+            local width=s.key=="gold" and 1.8 or 2.1
             if not plot.markers[k] then
                 local marker=plot.canvas:CreateTexture(nil,"OVERLAY",nil,2)
                 local size=s.key=="gold" and 5 or 8
@@ -305,25 +322,30 @@ local function PaintWealth(plot,series,w,h,request)
             end
             if i==1 and s.boundary then
                 px,py=0,(s.boundary-plot.low)/plot.range*h
-                if #s.indices==0 then Stroke(0,py,w,py,true) end
+                if #s.indices==0 then Stroke(plot,s.color,0,py,w,py,.34,1.5) end
             end
             while i<=#s.indices do
                 local j=s.indices[i]
                 local p=samples[j]
                 local x=(p.at-plot.start)/plot.span*w
                 local y=(p[s.key]-plot.low)/plot.range*h
-                if #s.indices==1 and not s.boundary then
-                    Stroke(math.max(0,x-3),y,math.min(w,x+3),y)
-                elseif i>1 or s.boundary then
-                    if (s.indices[i-1] or 0)<s.breaks[j] then
-                        Stroke(px,py,x,y,true)
+                local prev,nextIndex=s.indices[i-1],s.indices[i+1]
+                local connected=(prev or s.boundary) and (prev or 0)>=plot.stops[j]
+                if connected then
+                    if (prev or 0)<s.breaks[j] then
+                        Stroke(plot,s.color,px,py,x,y,.28,1.5)
                     elseif s.key=="gold" then
-                        Stroke(px,py,x,py)
-                        Stroke(x,py,x,y)
+                        Stroke(plot,s.color,px,py,x,py,1,width)
+                        Stroke(plot,s.color,x,py,x,y,1,width)
                     else
-                        Stroke(px,py,x,y)
+                        -- Avoid giving long spans between sparse legacy
+                        -- readings the same emphasis as nearby observations.
+                        local sparse=p.linked==nil and x-px>w*.2
+                        Stroke(plot,s.color,px,py,x,y,sparse and .72 or 1,width)
                         Fill(px,py,x,y)
                     end
+                elseif not nextIndex or plot.stops[nextIndex]>j then
+                    Stroke(plot,s.color,math.max(0,x-3),y,math.min(w,x+3),y,1,width)
                 end
                 px,py=x,y
                 i=i+1
@@ -344,9 +366,8 @@ local function Paint(plot, series, start, finish, market, request)
         plot.scaleNote:SetText("")
         plot.summary:SetText("")
     end
-    for i=1,plot.dotCount do plot.dots[i]:Hide() end
     for i=1,plot.lineCount do plot.lines[i]:Hide() end
-    plot.dotCount, plot.lineCount = 0, 0
+    plot.lineCount=0
     for _, line in ipairs(plot.guides) do line:Hide() end
     for i, label in ipairs(plot.ylabels) do label:Hide(); plot.grid[i]:Hide() end
     for _, label in ipairs(plot.xlabels) do label:Hide() end
@@ -404,6 +425,7 @@ local function Paint(plot, series, start, finish, market, request)
         if #plot.samples==0 and series[1].edge and series[2].edge then plot.scaleNote:SetText("Last known balances") end
     end
     plot.start, plot.span, plot.low, plot.range = start, finish-start, base, steps*tick
+    plot.pixel=PixelUtil.GetPixelToUIUnitFactor()/plot:GetEffectiveScale()
     local margin = 58
     for i=1,steps+1 do
         local label = plot.ylabels[i]
@@ -411,8 +433,8 @@ local function Paint(plot, series, start, finish, market, request)
             label = plot:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
             plot.ylabels[i] = label
             local line = plot:CreateTexture(nil, "BACKGROUND")
-            line:SetColorTexture(0.68,0.69,0.7,0.13)
-            line:SetHeight(1)
+            line:SetColorTexture(0.68,0.69,0.7,0.10)
+            label:SetTextColor(.75,.77,.79)
             plot.grid[i] = line
         end
         label:SetText(E.Money(base + (i-1)*tick, true))
@@ -425,7 +447,7 @@ local function Paint(plot, series, start, finish, market, request)
         local y = h*(i-1)/steps
         local line, label = plot.grid[i], plot.ylabels[i]
         line:SetPoint("BOTTOMLEFT", plot, "BOTTOMLEFT", 0, y)
-        line:SetWidth(w)
+        line:SetSize(w,plot.pixel)
         line:Show()
         label:SetPoint("RIGHT", plot, "BOTTOMLEFT", -8, y)
         label:Show()
@@ -436,12 +458,13 @@ local function Paint(plot, series, start, finish, market, request)
         label:SetPoint(i == 1 and "TOPLEFT" or i == 3 and "TOPRIGHT" or "TOP", plot, "BOTTOMLEFT", w*fraction, -8)
         local stamp = math.floor(start + plot.span*fraction)
         if i == 3 and plot.market and plot.days ~= 1 then stamp = stamp-1 end
+        label:SetTextColor(.75,.77,.79)
         label:SetText(date(format, stamp))
         label:Show()
     end
     if not market then return PaintWealth(plot,series,w,h,request) end
     -- Keep median guides one physical pixel high at any UI scale.
-    local pixel = PixelUtil.GetPixelToUIUnitFactor()/plot:GetEffectiveScale()
+    local pixel = plot.pixel
     local used = 0
     local function Guide(value, color)
         local parts=20
@@ -456,7 +479,7 @@ local function Paint(plot, series, start, finish, market, request)
                 line = plot:CreateTexture(nil, "BACKGROUND", nil, 2)
                 plot.guides[used] = line
             end
-            line:SetColorTexture(r,g,b,0.62)
+            line:SetColorTexture(r,g,b,0.3)
             line:SetSize(w/parts*0.55, pixel)
             line:SetPoint("LEFT", plot, "BOTTOMLEFT", (n-1)*w/parts, y)
             line:Show()
@@ -467,7 +490,7 @@ local function Paint(plot, series, start, finish, market, request)
             Guide(s.median,s.color)
         end
     end
-    local i, index, dots, lines = 1, 1, 0, 0
+    local i, index = 1, 1
     local prev, px, py, missing
     local function DrawPoints()
         if request ~= plot.request or not plot:IsVisible() then return end
@@ -492,29 +515,11 @@ local function Paint(plot, series, start, finish, market, request)
                 if value then
                     local x = (p.at - start) / plot.span * w
                     local y = (value - base) / plot.range * h
-                    dots = dots+1
-                    local dot = plot.dots[dots]
-                    if not dot then
-                        dot = plot.canvas:CreateTexture(nil, "OVERLAY")
-                        plot.dots[dots] = dot
-                        dot:SetSize(3,3)
-                    end
-                    dot:SetColorTexture(r,g,b,1)
-                    dot:SetPoint("CENTER", plot, "BOTTOMLEFT", x, y)
-                    dot:Show()
                     if prev then
-                        lines = lines+1
-                        local line = plot.lines[lines]
-                        if not line then
-                            line = plot.canvas:CreateLine(nil, "ARTWORK")
-                            plot.lines[lines] = line
-                            line:SetThickness(1)
-                        end
-                        local gap = missing or p.at-prev > (plot.days == 1 and 5400 or 86400)
-                        line:SetColorTexture(r,g,b,gap and 0.45 or 0.95)
-                        line:SetStartPoint("BOTTOMLEFT", plot, px, py)
-                        line:SetEndPoint("BOTTOMLEFT", plot, x, y)
-                        line:Show()
+                        local gap=missing or p.at-prev>(plot.days==1 and 5400 or 86400)
+                        Stroke(plot,s.color,px,py,x,y,gap and .32 or .97,gap and 1.5 or 1.9)
+                    elseif #s.points==1 then
+                        Stroke(plot,s.color,math.max(0,x-3),y,math.min(w,x+3),y,1,2)
                     end
                     prev, px, py, missing = p.at, x, y, false
                 else
@@ -522,14 +527,12 @@ local function Paint(plot, series, start, finish, market, request)
                 end
                 index = index+1
                 if index%16 == 0 and debugprofilestop() >= deadline then
-                    plot.dotCount, plot.lineCount = dots, lines
                     C_Timer.After(0, DrawPoints)
                     return
                 end
             end
             i, index, prev, missing = i+1, 1, nil, nil
         end
-        plot.dotCount, plot.lineCount = dots, lines
         plot.series = series
         if plot:IsMouseMotionFocus() then StartHover(plot) end
     end
@@ -580,6 +583,8 @@ local function DrawWealth(plot,series,start,finish,history,market)
     local request=BeginDraw(plot)
     local samples=wipe(plot.samples or {})
     plot.samples,plot.wealthMarket=samples,market
+    plot.stops=wipe(plot.stops or {})
+    local lastStop=0
     for _,s in ipairs(series) do
         s.indices,s.breaks=wipe(s.indices or {}),wipe(s.breaks or {})
         s.low,s.high,s.a,s.cut=nil,nil,nil,0
@@ -614,14 +619,16 @@ local function DrawWealth(plot,series,start,finish,history,market)
                 column=col
             end
             local n=#samples+1
+            if p.linked==false then lastStop=n end
             for _,s in ipairs(series) do
                 local v=Balance(p,s.key,market)
                 -- nil linkage is legacy history. Carry the last real break
                 -- through reduction even if the interrupted row is skipped.
                 if p.linked==false and not s.low then s.edge=nil end
-                if p.linked==false or not v then s.cut=n end
+                if not v then s.cut=n end
                 if v then
                     samples[n]=p
+                    plot.stops[n]=lastStop
                     s.breaks[n]=s.cut
                     s.low,s.high=math.min(s.low or v,v),math.max(s.high or v,v)
                     if not s.a then s.a,s.lo,s.hi=n,n,n end
@@ -653,8 +660,8 @@ function E.Chart(parent, days, onPeriod)
     canvas:SetClipsChildren(true)
     plot.canvas=canvas
     plot.Draw, plot.days, plot.request = Draw, days, 0
-    plot.dotCount, plot.lineCount = 0, 0
-    plot.buttons, plot.lines, plot.dots, plot.markers = {}, {}, {}, {}
+    plot.lineCount=0
+    plot.buttons, plot.lines, plot.markers = {}, {}, {}
     plot.guides = {}
     plot.DrawWealth=DrawWealth
     plot.fills,plot.fillCount={},0
