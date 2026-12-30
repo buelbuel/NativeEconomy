@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.0-alpha.5 (development)
+
+- Move Net Worth high, low and change under the asset totals. Show snapshot age and coverage in the footer and shorten the button to “Reload local data”.
+- Align the Net Worth fill, keep tracking gaps visible and refine line weights, grid lines, item price guides and depth bars. Keep recorded timestamps and incoming balances.
+- Show a single delay note with the snapshot age in tooltips. Keep usable quotes, estimated proceeds and selling advice available until expiry.
+
 ## 1.5.0-alpha.4 (development)
 
 - Restore incoming Gold and Net Worth lines independently. Include visible boundaries in the scale, keep last-known balances separate from new observations and move scale details to hover. Align neighboring gradient edges and keep lines readable at smaller UI scales.

@@ -403,7 +403,7 @@ end
 function E.OwnedTooltip(owner)
     local id=owner:GetParent().itemID
     local total,count,stored,listed,returned,purchased=E.OwnedQuantity(id)
-    local price=E.Price(id)
+    local price,at,_,delayed=E.PriceInfo(id)
     local bank,auctions=db.bank,db.auctions
     GameTooltip:SetOwner(owner,"ANCHOR_TOP")
     GameTooltip:SetText((E.ItemInfo(id)))
@@ -413,7 +413,8 @@ function E.OwnedTooltip(owner)
     if returned>0 then GameTooltip:AddDoubleLine("Auction returns",tostring(returned),1,1,1,unpack(E.colors.auctions)) end
     if purchased>0 then GameTooltip:AddDoubleLine("Uncollected purchases",tostring(purchased),1,1,1,unpack(E.colors.auctions)) end
     GameTooltip:AddDoubleLine("Known total",tostring(total or "—"))
-    GameTooltip:AddDoubleLine(E.DelayedPrice(id) and "Delayed estimate per unit" or "Price per unit",E.Money(price),1,1,1,unpack(E.colors.gold))
+    GameTooltip:AddDoubleLine(delayed and "AH last known / unit" or "Price per unit",E.Money(price),1,1,1,unpack(E.colors.gold))
+    if delayed then GameTooltip:AddLine(E.SnapshotNote(at),.9,.65,.3) end
     GameTooltip:AddDoubleLine("Owned value",E.Money(total and price and total*price),1,1,1,unpack(E.colors.inventory))
     if E.Enabled("selling") and E.Enabled("wealth") and not InCombatLockdown() then
         local n,_,_,bound=E.StockListing(id)

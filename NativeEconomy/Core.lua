@@ -50,13 +50,17 @@ end
 
 -- Two native item tooltips share a bounded cache with the inspector.
 local quotes={}
+function E.SnapshotNote(at)
+    return "Market snapshot delayed · "..math.max(0,math.floor((time()-at)/60)).."m old"
+end
+
 local function Quote(id,now)
     local slot=id%128
     local q=quotes[slot]
     local day=math.floor(now/86400)
-    local price,priceAt,priceSource=E.PriceInfo(id)
-    if not q or q.id~=id or q.day~=day or q.priceAt~=priceAt or q.priceSource~=priceSource or q.price~=price then
-        q={id=id,day=day,priceAt=priceAt,priceSource=priceSource,
+    local price,priceAt,priceSource,delayed=E.PriceInfo(id)
+    if not q or q.id~=id or q.day~=day or q.priceAt~=priceAt or q.priceSource~=priceSource or q.price~=price or q.delayed~=delayed then
+        q={id=id,day=day,priceAt=priceAt,priceSource=priceSource,delayed=delayed,
             price=price,unit=price and E.Money(price) or "Not listed"}
         quotes[slot]=q
     end
@@ -168,17 +172,20 @@ local function AddPrices(tooltip,data)
     if not E.Number(count) or count<1 then count=1 end
     if at then
         local color=q.price and E.colors.gold or E.colors.missing
-        tooltip:AddDoubleLine(E.DelayedPrice(id) and "AH last known / unit" or "AH latest / unit",q.unit,0.85,0.75,0.42,unpack(color))
+        tooltip:AddDoubleLine(q.delayed and "AH last known / unit" or "AH latest / unit",q.unit,0.85,0.75,0.42,unpack(color))
         if count>1 and q.price then
             if count~=q.count then
                 q.count=count
-                q.label=(E.DelayedPrice(id) and "AH last known / ×" or "AH latest / ×")..count
+                q.label=(q.delayed and "AH last known / ×" or "AH latest / ×")..count
                 q.stack=E.Money(q.price*count)
             end
             tooltip:AddDoubleLine(q.label,q.stack,0.85,0.75,0.42,unpack(color))
         end
-        if E.DelayedPrice(id) then tooltip:AddLine("Delayed snapshot · estimates only",0.9,0.65,0.3) end
-        tooltip:AddLine(source.." · "..math.max(0,math.floor((now-at)/60)).."m old",0.55,0.55,0.55)
+        if q.delayed then
+            tooltip:AddLine(E.SnapshotNote(at),0.9,0.65,0.3)
+        else
+            tooltip:AddLine(source.." · "..math.max(0,math.floor((now-at)/60)).."m old",0.55,0.55,0.55)
+        end
     else
         tooltip:AddLine(E.PriceIssue(id),unpack(E.colors.missing))
     end

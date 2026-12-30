@@ -120,14 +120,13 @@ function E.AddSelling(tip,id,count,price,data,location,info,boundOnly)
         tip:AddLine("Faction prices only · sale estimate unavailable",unpack(gray))
         return
     end
-    local delayed=E.DelayedPrice(id)
     if not price or price~=floor(price) then
         tip:AddLine("Insufficient market data",unpack(gray))
         return
     end
     local gross=price*count
     local net=E.SaleNet(gross)
-    tip:AddDoubleLine((delayed and "Estimated net · delayed" or "If sold · net")..suffix,E.Money(net),1,1,1,1,1,1)
+    tip:AddDoubleLine("Estimated net"..(count>1 and " /"..suffix or ""),E.Money(net),1,1,1,1,1,1)
     if not total or not E.Number(bind) then
         tip:AddLine("Selling comparison unavailable",unpack(gray))
         return
@@ -158,10 +157,10 @@ function E.AddSelling(tip,id,count,price,data,location,info,boundOnly)
     end
     if total==0 then return end
     if diff<=0 or diff<E.MinimumProfit()*100 then
-        tip:AddLine((delayed and "Vendor favored · delayed estimate" or "Vendor recommended")..suffix,unpack(vendor))
+        tip:AddLine(diff<0 and "Vendor better" or "Vendor preferred",unpack(vendor))
     elseif loss and diff<=loss then
-        tip:AddLine((delayed and "Marginal AH advantage · delayed" or "Marginal auction profit")..suffix,unpack(gray))
+        tip:AddLine("Marginal AH advantage",unpack(gray))
     else
-        tip:AddLine((delayed and "AH estimated better · delayed data" or "Auction recommended")..suffix,unpack(auction))
+        tip:AddLine("AH better",unpack(auction))
     end
 end
