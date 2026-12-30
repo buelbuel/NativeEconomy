@@ -269,6 +269,11 @@ function E.Price(id)
     if (secret and secret(id)) or type(id)~="number" or id<=0 then return end
     return (E.PriceInfo(id))
 end
+function E.DelayedSnapshot()
+    E.Latest()
+    return delayed and provider.updated
+end
+
 function E.DelayedPrice(id)
     E.Latest()
     if not id then return delayed end

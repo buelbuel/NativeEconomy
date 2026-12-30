@@ -224,7 +224,9 @@ local function Summary(plot,s)
         end
         change=color..sign..E.Money(math.abs(delta),true)..percent.."|r"
     end
-    plot.summary:SetText("Net Worth     High  "..E.Money(s.high,true).."      Low  "..E.Money(s.low,true).."      Change  "..change)
+    local totals="High  "..E.Money(s.high,true).."    Low  "..E.Money(s.low,true).."    Change  "
+    plot.summary:SetText("Net Worth    "..totals..change)
+    if plot.summary:IsTruncated() then plot.summary:SetText(totals..change) end
 end
 
 local function WealthAxis(low,high)

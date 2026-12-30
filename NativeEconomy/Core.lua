@@ -382,8 +382,12 @@ function E.PriceStatus(id)
     local _,at,source,delayed=E.PriceInfo(id)
     if not id and not at and E.HasPrices() then return "AH searches · partial coverage" end
     if not at then return E.PriceIssue(id) end
-    local state=delayed and "delayed" or not id and E.DelayedPrice() and "fresh · delayed fallback" or "fresh"
-    return source.." ("..state..") · "..date("%H:%M",at).." · "..math.max(0,math.floor((time()-at)/60)).."m old"
+    local snapshot=not id and E.DelayedSnapshot()
+    if snapshot then
+        local prefix=delayed and "" or source.." "..date("%H:%M",at).." · "
+        return prefix.."Umbral Market delayed · snapshot "..date("%H:%M",snapshot).." · "..math.floor((time()-snapshot)/60).."m old"
+    end
+    return source..(delayed and " delayed" or "").." · "..date("%H:%M",at).." · "..math.max(0,math.floor((time()-at)/60)).."m old"
 end
 function E.ClearQuotes()
     quotes={}

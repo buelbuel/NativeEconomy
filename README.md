@@ -83,7 +83,7 @@ Visit the character bank, Blizzard’s Auctions tab and the full inbox to refres
 
 ## Optional companion
 
-An addon update can replace generated `Data.lua` with the empty bundled file. Check the companion points to the active `_forever_/Interface/AddOns/NativeEconomy` directory and the correct market. Choose **Refresh now** to restore the validated cache, then **Reload local Data.lua** in Dashboard. The button reloads the UI and reads the local file. Only the companion downloads data.
+An addon update can replace generated `Data.lua` with the empty bundled file. Check the companion points to the active `_forever_/Interface/AddOns/NativeEconomy` directory and the correct market. Choose **Refresh now** to restore the validated cache, then **Reload local data** in Dashboard. The button reloads the UI and reads the local file. Only the companion downloads data.
 
 Use `/ne status` for Peacebloom (2447), or `/ne status <itemID>`. Accepted timestamps describe the entire market. The item lines count positive observations in the last 90 UTC days and 24 hours. Coincident times share one chart point. Provider coverage varies by item. Intraday coverage accumulates from companion snapshots. The item status reports the selected source and age or explains why no estimate is available.
 

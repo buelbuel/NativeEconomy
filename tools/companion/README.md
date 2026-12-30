@@ -4,7 +4,7 @@
 
 **Last attempt** records a network check. **Last download** records a successfully exported new snapshot. Times are local. Earlier builds may have no recorded times. **Next allowed** includes the hourly cooldown and any longer provider wait. Coverage counts priced base items and timestamps on the daily and intraday axes. Individual items can have fewer points. The snapshot age updates locally each minute.
 
-**Refresh now** restores the validated local export even during cooldown, including after an addon update. After a successful refresh, run `/reload` or choose **Reload local Data.lua** on Dashboard. Only the companion contacts the provider.
+**Refresh now** restores the validated local export even during cooldown, including after an addon update. After a successful refresh, run `/reload` or choose **Reload local data** on Dashboard. Only the companion contacts the provider.
 
 ## Publication and freshness
 

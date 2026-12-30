@@ -454,6 +454,8 @@ local function Totals(now)
     local notes={}
     if not loaded then notes[#notes+1]="No market prices"
     elseif E.DelayedPrice() then notes[#notes+1]="Delayed market estimates" end
+    -- Keep the warning in recorded history. Live pricing has its own footer.
+    t.firstDetail=#notes+1
     if t.bagIncomplete then notes[#notes+1]="Incomplete inventory scan" end
     if unknown>0 then notes[#notes+1]=unknown.." unpriced units" end
     if not db.bank then notes[#notes+1]="Bank not visited"
@@ -534,10 +536,11 @@ local function Render(t,now,redraw)
     end
     f.valuation=t
     local notes=t.notes
-    local status=t.complete and "All tracked assets priced" or (notes[1] or "Valuation details")
-    if not t.complete and #notes>1 then status=status.." +"..(#notes-1) end
+    local count=#notes-t.firstDetail+1
+    local status=notes[t.firstDetail] or (t.complete and "All tracked assets priced" or "Valuation details")
+    if count>1 then status=status.." +"..(count-1) end
     f.coverage:SetText(status.."  (?)")
-    f.coverage:SetTextColor(unpack(t.complete and E.colors.auctions or E.colors.missing))
+    f.coverage:SetTextColor(unpack(E.colors.missing))
     f.status:SetText(E.PriceStatus())
     if not redraw then return end
     local period=f.plot.days
@@ -715,10 +718,10 @@ function ns.dashboard(parent,prepareOnly)
             f.assets[i]={hover=hover,label=label,value=value,color=valueColor,key=keys[i]}
         end
         local coverage=CreateFrame("Frame",nil,f)
-        coverage:SetSize(400,28);coverage:SetPoint("TOPLEFT",20,-91)
+        coverage:SetSize(324,24);coverage:SetPoint("BOTTOMRIGHT",-200,42)
         coverage:EnableMouse(true)
-        f.coverage=E.Text(coverage,"GameFontHighlightSmall",0,-8,396)
-        f.coverage:SetJustifyH("LEFT")
+        f.coverage=E.Text(coverage,"GameFontHighlightSmall",0,-6,324)
+        f.coverage:SetJustifyH("RIGHT")
         f.coverage:SetWordWrap(false)
         f.coverage:SetMaxLines(1)
         coverage:SetScript("OnEnter",function(self)
@@ -726,7 +729,7 @@ function ns.dashboard(parent,prepareOnly)
             if not t then return end
             GameTooltip:SetOwner(self,"ANCHOR_TOP")
             GameTooltip:SetText("Valuation details")
-            for _,note in ipairs(t.notes) do GameTooltip:AddLine(note,unpack(E.colors.missing)) end
+            for i=t.firstDetail,#t.notes do GameTooltip:AddLine(t.notes[i],unpack(E.colors.missing)) end
             local list={}
             if t.unknown and t.unknown>0 then
                 Value(bags,"Inventory",list)
@@ -763,7 +766,7 @@ function ns.dashboard(parent,prepareOnly)
             {key="gold",label="Gold",color=E.colors.gold},
         }
         f.plot=E.Chart(f,7,function() ns.dashboardResized() end)
-        f.plot.top=162
+        f.plot.top=134
         for i,s in ipairs(f.series) do
             local label=f:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
             label:SetPoint("TOPRIGHT",-302-(2-i)*78,-99)
@@ -774,12 +777,12 @@ function ns.dashboard(parent,prepareOnly)
             swatch:SetPoint("RIGHT",label,"LEFT",-6,0)
             swatch:SetColorTexture(unpack(s.color))
         end
-        local summary=E.Text(f,"GameFontHighlightSmall",20,-128,760)
+        local summary=E.Text(f,"GameFontHighlightSmall",20,-99,530)
         summary:SetWordWrap(false)
         f.plot.summary=summary
         local scale=E.Text(f,"GameFontDisableSmall",0,0,216)
         scale:ClearAllPoints()
-        scale:SetPoint("TOPRIGHT",-20,-128)
+        scale:SetPoint("BOTTOMRIGHT",-200,23)
         scale:SetJustifyH("RIGHT")
         f.plot.scaleNote=scale
         f.status=E.Text(f,"GameFontHighlightSmall",20,0,820)
@@ -787,7 +790,7 @@ function ns.dashboard(parent,prepareOnly)
         f.scanHint=E.Text(f,"GameFontDisableSmall",20,0,820)
         f.scanHint:ClearAllPoints();f.scanHint:SetPoint("BOTTOMLEFT",20,23)
         f.scan=E.Button(f,"Scan AH",-20,46,160,E.StartScan,"BOTTOMRIGHT",true)
-        local load=E.Button(f,"Reload local Data.lua",-20,20,160,E.LoadDownloadedPrices,"BOTTOMRIGHT")
+        local load=E.Button(f,"Reload local data",-20,20,160,E.LoadDownloadedPrices,"BOTTOMRIGHT")
         f.import=load
         function ns.styleDashboard(modern) f.plot:Style(modern) end
         function ns.layoutDashboard()
@@ -799,16 +802,17 @@ function ns.dashboard(parent,prepareOnly)
                 asset.label:SetWidth(width-18)
                 asset.value:SetWidth(width-18)
             end
-            f.status:SetWidth(parent:GetWidth()-220)
-            f.scanHint:SetWidth(parent:GetWidth()-220)
+            summary:SetWidth(parent:GetWidth()-510)
+            f.status:SetWidth(parent:GetWidth()-560)
+            f.scanHint:SetWidth(parent:GetWidth()-450)
         end
         ns.layoutDashboard()
         f:HookScript("OnHide",function()
             if scanTimer then scanTimer:Cancel();scanTimer=nil end
         end)
         load:SetScript("OnEnter",function(self)
-            GameTooltip:SetOwner(self,"ANCHOR_TOP");GameTooltip:SetText("Reload local Data.lua")
-            GameTooltip:AddLine("Reloads the UI to read Data.lua. Run the companion first. This button does not download prices.",1,1,1,true);GameTooltip:Show()
+            GameTooltip:SetOwner(self,"ANCHOR_TOP");GameTooltip:SetText("Reload local data")
+            GameTooltip:AddLine("Reloads the UI to read local prices. Run the companion first to download updates.",1,1,1,true);GameTooltip:Show()
         end)
         load:SetScript("OnLeave",function() GameTooltip:Hide() end)
     end
