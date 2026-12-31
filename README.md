@@ -18,7 +18,11 @@ Market prices, wealth and auction tracking for World of Warcraft: Forever. Part 
 
 Use the supplied development ZIP for manual checks. [Published downloads](https://github.com/buelbuel/NativeEconomy/releases) are separate. Extract `NativeEconomy` into `Interface/AddOns`. Check for `Interface/AddOns/NativeEconomy/NativeEconomy.toc`.
 
-Use `/ne`, the addon compartment or the Combined Backpack coin to toggle the last tab. Use `/ne wealth` to open Dashboard directly. Alt + right-click a supported item outside combat to open its chart. Use `/ne 2447` or `/ne search` if Blizzard reserves the click. Name matches depend on the local item cache.
+Use `/ne`, the addon compartment or the Combined Backpack coin to toggle the last tab. Use `/ne wealth` to open Dashboard directly. Use `/ne search` to search by name in the local item cache.
+
+In **Settings → Keybindings → NativeEconomy**, assign a free keyboard key to **Inspect hovered item**. Outside combat, hover a bag item, profession output or reagent, or Auction House item and press that key. No mouse click is needed. The binding starts unassigned.
+
+**Alt + right-click** is a secondary shortcut. Blizzard owns the click. [Forever’s bag button](https://github.com/Gethe/wow-ui-source/blob/2b3f09328bec9bc7ccc08aa3a15090d0307d86ac/Interface/AddOns/Blizzard_UIPanels_Game/Mainline/ContainerFrame.lua#L1683) checks `IsModifiedClick()` on release. Alt alone does not guarantee a modified click. If unmodified, Blizzard can use, equip, sell or move the item. Lootable items can also take the normal path. Use the keyboard binding in bags whenever unsure, especially at a merchant, bank, mailbox, trade or auction window. NativeEconomy cannot cancel native actions. It skips inspection on an unmodified release, a changed bag target, loot, a busy cursor, an open merchant or a conflicting item modifier. It leaves [Blizzard’s modifier assignments](https://github.com/Gethe/wow-ui-source/blob/2b3f09328bec9bc7ccc08aa3a15090d0307d86ac/Interface/AddOns/Blizzard_FrameXML/Bindings_Camelot.xml#L1533) untouched. Check `/ne status` for the latest inspection result and press-time modifier state.
 
 During combat you can open the prepared panel to inspect history and cached prices. Bag quantities use the last unbound inventory scan. Scans, reloads, dragging and docking changes wait until combat ends. A login during combat defers panel and coin creation until combat ends. The coin sits beside the Combined Backpack close button and disappears with that frame in separate-bag mode.
 

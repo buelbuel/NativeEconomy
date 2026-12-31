@@ -2,6 +2,8 @@ local _, ns = ...
 local E = ns.economy
 local revision = C_AddOns.GetAddOnMetadata("NativeEconomy", "Version")
 local lastClick = "none"
+BINDING_HEADER_NATIVECONOMY = "NativeEconomy"
+BINDING_NAME_NATIVECONOMY_INSPECT = "Inspect hovered item"
 
 local function Open(value)
     if type(ns.open) ~= "function" then
@@ -75,27 +77,35 @@ local function RowItemID(row)
     if Plain(id) and type(id) == "number" and id > 0 then return id end
 end
 
-local function HoveredBagItem(foci)
+-- Forever's ContainerFrameItemButtonMixin:OnClick selects the normal
+-- use/sell/transfer path when RightButtonUp isn't a modified click.
+local function BagRestriction(info)
+    if not IsModifiedClick() then return "IsModifiedClick() false on release" end
+    if not Plain(info.hasLoot) or info.hasLoot then return "lootable or restricted item" end
+    if MerchantFrame and MerchantFrame:IsShown() then return "merchant open" end
+    if CursorHasItem() or GetCursorInfo() or SpellIsTargeting() then return "busy cursor" end
+    for _,action in ipairs({"EXPANDITEM","SPLITSTACK","CHATLINK","DRESSUP"}) do
+        if IsModifiedClick(action) or GetModifiedClick(action)=="ALT-BUTTON2" then return action end
+    end
+end
+
+local function HoveredBagItem(foci,click)
     for _, focus in ipairs(foci) do
         local node = focus
         for i = 1, 24 do
-            if not node then break end
+            if not node or node:IsForbidden() then break end
             if node.GetBagID and node.GetSlotAndBagID and node.GetID then
                 local bag, slot = node:GetBagID(), node:GetID()
-                if not Plain(bag) or not Plain(slot) or type(bag) ~= "number"
-                    or type(slot) ~= "number" or slot < 1 then return end
-                local info = C_Container.GetContainerItemInfo(bag, slot)
-                if not E.Table(info) then return end
-                if not Plain(info.itemID) or not info.itemID then return end
-                -- Observe safe modified clicks only. Never change a bag button's
-                -- protected scripts or accidentally advertise loot/use as a chart-only action.
-                if not IsModifiedClick() or not Plain(info.hasLoot) or info.hasLoot
-                    or (MerchantFrame and MerchantFrame:IsShown())
-                    or (CursorHasItem and CursorHasItem())
-                    or IsModifiedClick("EXPANDITEM") or IsModifiedClick("SPLITSTACK") then
-                    return nil, "bag click reserved by Blizzard; use /ne with an item ID or link instead"
+                if not Plain(bag) or type(bag)~="number" or not E.Number(slot) or slot<1 then
+                    return nil,"invalid bag slot"
                 end
-                return info.itemID
+                local info = C_Container.GetContainerItemInfo(bag, slot)
+                if not E.Table(info) or not E.ItemID(info.itemID) then return nil,"no readable bag item" end
+                if click then
+                    local reason=BagRestriction(info)
+                    if reason then return nil,reason end
+                end
+                return info.itemID,nil,node
             end
             node = node.GetParent and node:GetParent()
         end
@@ -110,7 +120,7 @@ local function HoveredProfessionItem(foci)
     for _,focus in ipairs(foci) do
         local node=focus
         for i=1,24 do
-            if not node then break end
+            if not node or node:IsForbidden() then break end
             if node==form.OutputIcon then
                 if GameTooltip and GameTooltip:IsShown() and GameTooltip.GetOwner and GameTooltip:GetOwner()==node then
                     local _,link=GameTooltip:GetItem()
@@ -170,7 +180,7 @@ local function HoveredAuctionItem(foci)
         local node = focus
         local candidate
         for i = 1, 24 do
-            if not node then break end
+            if not node or node:IsForbidden() then break end
             candidate = candidate or RowItemID(node)
             if node == ah then
                 inside = true
@@ -185,7 +195,7 @@ local function HoveredAuctionItem(foci)
     local browse = ah.BrowseResultsFrame
     local list = browse and browse:IsShown() and browse.ItemList
     local scroll = list and list.ScrollBox
-    if scroll and scroll.ForEachFrame then
+    if inside and scroll and scroll.ForEachFrame then
         local id
         scroll:ForEachFrame(function(row)
             if not id and row:IsVisible() and row:IsMouseOver() then
@@ -205,28 +215,52 @@ local function HoveredAuctionItem(foci)
     end
 end
 
+local function HoveredItem(click)
+    local foci=GetMouseFoci()
+    local item,reason,button=HoveredBagItem(foci,click)
+    if item or reason then return item,reason,button end
+    return HoveredProfessionItem(foci) or HoveredAuctionItem(foci)
+end
+
+local function ResolveHovered(click)
+    if InCombatLockdown() then lastClick="combat";return end
+    local ok,item,reason,button=pcall(HoveredItem,click)
+    if not ok then lastClick="unreadable mouse focus";return end
+    lastClick=reason or (item and tostring(item)) or "no supported item under mouse"
+    return item,button
+end
+
+function NativeEconomy_InspectHoveredItem()
+    local item=ResolveHovered(false)
+    if item then Open(item) end
+end
+
+-- Observe only. A keybinding reads the same controls without dispatching
+-- a mouse event. A bag gesture must still match on button release.
+local pressed,bagButton,modifiedOnPress
+local function AltOnly()
+    return IsAltKeyDown() and not IsControlKeyDown() and not IsShiftKeyDown()
+end
 local function OnMouseDown(button)
-    if button ~= "RightButton" or not IsAltKeyDown() or IsControlKeyDown() or IsShiftKeyDown() or InCombatLockdown() then return end
-    local success, item, reason = pcall(function()
-        local foci = GetMouseFoci()
-        local bagItem, bagReason = HoveredBagItem(foci)
-        if bagItem or bagReason then return bagItem, bagReason end
-        return HoveredProfessionItem(foci) or HoveredAuctionItem(foci)
-    end)
-    if not success then
-        lastClick = "error: "..tostring(item)
-        print("NativeEconomy | "..lastClick)
-        return
+    if button~="RightButton" then return end
+    pressed,bagButton=nil,nil
+    if AltOnly() then
+        pressed,bagButton=ResolveHovered(false)
+        modifiedOnPress=bagButton and IsModifiedClick()
     end
-    if not item then
-        lastClick = reason or "no supported item under mouse"
-        if reason then print("NativeEconomy | "..lastClick) end
-        return
+end
+local function OnMouseUp(button)
+    if button~="RightButton" or not pressed then return end
+    local item,bag=pressed,bagButton
+    pressed,bagButton=nil,nil
+    if not AltOnly() or InCombatLockdown() then lastClick="gesture cancelled";return end
+    if bag then
+        local current,control=ResolveHovered(true)
+        lastClick=lastClick.." (IsModifiedClick on press: "..tostring(modifiedOnPress)..")"
+        if not current then return end
+        if current~=item or control~=bag then lastClick="bag item changed";return end
     end
-    lastClick = tostring(item)
-    -- Snapshot the item before Blizzard's click changes the tooltip.
-    -- Open after the native mouse handler, without replacing protected scripts.
-    C_Timer.After(0, function() Open(item) end)
+    C_Timer.After(0,function() if not InCombatLockdown() then Open(item) end end)
 end
 
 local listener = CreateFrame("Frame")
@@ -244,7 +278,7 @@ listener:SetScript("OnEvent", function(self, event, arg, second, auctionID)
         ns.prepareWindow()
         if not ns.initBagButtons() then self:RegisterEvent("ADDON_LOADED") end
         for _, name in ipairs({
-            "MODIFIER_STATE_CHANGED", "GLOBAL_MOUSE_DOWN", "TRADE_SKILL_SHOW", "TRADE_SKILL_CLOSE",
+            "MODIFIER_STATE_CHANGED", "GLOBAL_MOUSE_DOWN", "GLOBAL_MOUSE_UP", "TRADE_SKILL_SHOW", "TRADE_SKILL_CLOSE",
             "PLAYER_MONEY", "BAG_UPDATE", "BAG_UPDATE_DELAYED", "BANKFRAME_OPENED", "BANKFRAME_CLOSED",
             "PLAYERBANKSLOTS_CHANGED", "BANK_TABS_CHANGED", "OWNED_AUCTIONS_UPDATED", "AUCTION_HOUSE_THROTTLED_SYSTEM_READY",
             "ITEM_PURCHASED", "AUCTION_HOUSE_PURCHASE_COMPLETED", "AUCTION_HOUSE_SHOW_ERROR",
@@ -271,6 +305,8 @@ listener:SetScript("OnEvent", function(self, event, arg, second, auctionID)
         end
     elseif event == "GLOBAL_MOUSE_DOWN" then
         if Plain(arg) then OnMouseDown(arg) end
+    elseif event == "GLOBAL_MOUSE_UP" then
+        if Plain(arg) then OnMouseUp(arg) end
     elseif event == "TRADE_SKILL_SHOW" or event == "TRADE_SKILL_CLOSE" then
         ns.craftingEvent(event)
     elseif event == "AUCTION_HOUSE_SHOW" or event == "AUCTION_HOUSE_CLOSED" then

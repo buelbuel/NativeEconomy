@@ -1,0 +1,5 @@
+<Bindings>
+    <Binding name="NATIVECONOMY_INSPECT" category="BINDING_HEADER_NATIVECONOMY">
+        NativeEconomy_InspectHoveredItem()
+    </Binding>
+</Bindings>

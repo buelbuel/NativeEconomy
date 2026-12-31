@@ -20,8 +20,8 @@ if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
     raise SystemExit("Expected a numeric release version.")
 if not (addon / "Data.lua").read_bytes().rstrip().endswith(b"ns.data = nil"):
     raise SystemExit("Refusing to package a local market download.")
-files = [toc.name] + [s for s in lines if s and not s.startswith("#")]
-if len(files) != len(set(files)) or set(files) != {toc.name, *(p.name for p in addon.glob("*.lua"))}:
+files = [toc.name, "Bindings.xml"] + [s for s in lines if s and not s.startswith("#")]
+if len(files) != len(set(files)) or set(files) != {toc.name, "Bindings.xml", *(p.name for p in addon.glob("*.lua"))}:
     raise SystemExit("Check the Lua file list in NativeEconomy.toc.")
 out.mkdir(exist_ok=True)
 archive = out / f"NativeEconomy-{version}.zip"
