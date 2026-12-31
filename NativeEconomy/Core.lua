@@ -50,18 +50,38 @@ end
 
 -- Two native item tooltips share a bounded cache with the inspector.
 local quotes={}
-function E.SnapshotNote(at)
-    return "Market snapshot delayed · "..math.max(0,math.floor((time()-at)/60)).."m old"
+local function Age(at,daily)
+    if daily then
+        local days=math.floor(time()/86400)-math.floor(at/86400)
+        if days==0 then return "today (UTC day)" end
+        return date("!%d %b UTC",at).." · "..days.."d old"
+    end
+    local minutes=math.max(0,math.floor((time()-at)/60))
+    if minutes<60 then return minutes.."m old" end
+    if minutes<1440 then return math.floor(minutes/60).."h "..(minutes%60).."m old" end
+    return math.floor(minutes/1440).."d "..(math.floor(minutes/60)%24).."h old"
+end
+
+-- Mixed estimates report their oldest input once, at its recorded precision.
+function E.IncludePrice(info,at,lastKnown,daily)
+    if at and (not info.oldest or at<info.oldest) then
+        info.oldest,info.daily=at,daily
+    end
+    if lastKnown then info.lastKnown=true end
+end
+function E.EstimateNote(info)
+    if not info or not info.oldest then return E.PriceStatus() end
+    return (info.lastKnown and "Last-known estimates · oldest " or "Oldest price · ")..Age(info.oldest,info.daily)
 end
 
 local function Quote(id,now)
     local slot=id%128
     local q=quotes[slot]
     local day=math.floor(now/86400)
-    local price,priceAt,priceSource,delayed=E.PriceInfo(id)
-    if not q or q.id~=id or q.day~=day or q.priceAt~=priceAt or q.priceSource~=priceSource or q.price~=price or q.delayed~=delayed then
-        q={id=id,day=day,priceAt=priceAt,priceSource=priceSource,delayed=delayed,
-            price=price,unit=price and E.Money(price) or "Not listed"}
+    local price,priceAt,priceSource=E.PriceInfo(id)
+    if not q or q.id~=id or q.day~=day or q.priceAt~=priceAt or q.priceSource~=priceSource or q.price~=price then
+        q={id=id,day=day,priceAt=priceAt,priceSource=priceSource,
+            price=price,unit=E.Money(price)}
         quotes[slot]=q
     end
     return q
@@ -172,26 +192,22 @@ local function AddPrices(tooltip,data)
     if not id then return end
     local now=time()
     local q=Quote(id,now)
-    local at,source=q.priceAt,q.priceSource
+    local at=q.priceAt
     state.id=id
     local count,location,info,bound=TooltipStack(tooltip,id)
     if not E.Number(count) or count<1 then count=1 end
     if at then
         local color=q.price and E.colors.gold or E.colors.missing
-        tooltip:AddDoubleLine(q.delayed and "AH last known / unit" or "AH latest / unit",q.unit,0.85,0.75,0.42,unpack(color))
+        tooltip:AddDoubleLine("AH / unit",q.unit,0.85,0.75,0.42,unpack(color))
         if count>1 and q.price then
             if count~=q.count then
                 q.count=count
-                q.label=(q.delayed and "AH last known / ×" or "AH latest / ×")..count
+                q.label="AH / ×"..count
                 q.stack=E.Money(q.price*count)
             end
             tooltip:AddDoubleLine(q.label,q.stack,0.85,0.75,0.42,unpack(color))
         end
-        if q.delayed then
-            tooltip:AddLine(E.SnapshotNote(at),0.9,0.65,0.3)
-        else
-            tooltip:AddLine(source.." · "..math.max(0,math.floor((now-at)/60)).."m old",0.55,0.55,0.55)
-        end
+        tooltip:AddLine(E.PriceStatus(id),.78,.72,.56)
     else
         tooltip:AddLine(E.PriceIssue(id),unpack(E.colors.missing))
     end
@@ -392,15 +408,9 @@ function E.Position(f)
     f:HookScript("OnShow",ns.refreshDock)
 end
 function E.PriceStatus(id)
-    local _,at,source,delayed=E.PriceInfo(id)
-    if not id and not at and E.HasPrices() then return "AH searches · partial coverage" end
+    local _,at,source,lastKnown,daily=E.PriceInfo(id)
     if not at then return E.PriceIssue(id) end
-    local snapshot=not id and E.DelayedSnapshot()
-    if snapshot then
-        local prefix=delayed and "" or source.." "..date("%H:%M",at).." · "
-        return prefix.."Umbral Market delayed · snapshot "..date("%H:%M",snapshot).." · "..math.floor((time()-snapshot)/60).."m old"
-    end
-    return source..(delayed and " delayed" or "").." · "..date("%H:%M",at).." · "..math.max(0,math.floor((time()-at)/60)).."m old"
+    return (lastKnown and "Last known · " or "")..source.." · "..Age(at,daily)
 end
 function E.ClearQuotes()
     quotes={}
@@ -460,15 +470,13 @@ function ns.pricesChanged(changed)
         ns.invalidateRecipes()
     end
 end
-function ns.itemPriceChanged(id,old,new,coverageChanged)
+function ns.itemPriceChanged(id,coverageChanged)
     local batch=ns.queueViews()
-    -- A timestamp-only update still affects the inspector and tooltip.
     batch.items[id]=true
+    quotes[id%128]=nil
     ns.invalidateRecipes(id,batch)
-    if old~=new then
-        local refresh=ns.wealthPricesChanged(id,old,new,coverageChanged)
-        batch.wealth=refresh or batch.wealth
-    end
+    -- An unchanged amount can still change the oldest contributing price.
+    batch.wealth=ns.wealthPricesChanged(id,coverageChanged) or batch.wealth
 end
 function E.LoadDownloadedPrices()
     if InCombatLockdown() then return end

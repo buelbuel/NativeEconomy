@@ -65,9 +65,13 @@ local function Depth(view)
     local book,at,source=E.Depth(view.itemID)
     local panel=view.depth
     local total=0
-    panel.title:SetText(book and ("%s · %dm old · %d units"):format(
-        source,math.floor((time()-at)/60),book.total)
-        or "Scan the faction AH or complete an item search for depth.")
+    if book then
+        local _,priceAt,priceSource=E.PriceInfo(view.itemID)
+        local age=at==priceAt and source==priceSource and "" or (" · %dm old"):format(math.floor((time()-at)/60))
+        panel.title:SetText(source..age.." · "..book.total.." units")
+    else
+        panel.title:SetText("Scan the faction AH or complete an item search for depth.")
+    end
     for i,line in ipairs(panel.rows) do
         local k=4*i-3
         local price=book and book[k]
@@ -84,7 +88,6 @@ local function Depth(view)
 end
 
 local function UpdatePrice(view)
-    view.latestLabel:SetText(E.DelayedPrice(view.itemID) and "Last known" or "Latest Price")
     E.Value(view.latest,E.Price(view.itemID),E.colors.gold)
     view.status:SetText(E.PriceStatus(view.itemID))
     UpdateOwned(view)
@@ -92,14 +95,17 @@ local function UpdatePrice(view)
 end
 
 local function PriceChart(view)
-    view.status:SetText(E.PriceStatus(view.itemID))
-    if view.depth:IsShown() then Depth(view);return end
+    UpdatePrice(view)
+    if view.depth:IsShown() then return end
     local plot = view.plot
     local points, start, finish = E.History(view.itemID, plot.days == 1, plot.days)
     local localData,provider=points.coverage.localData.n,points.coverage.provider.n
     local sources=localData and provider and "Local AH + Umbral Market" or localData and "Local AH" or "Umbral Market"
     if not points[1] then
         sources=points.edge and "Last known price before this period" or ""
+        if points.dayOnly then
+            sources=points.edge and "Earlier reference · latest daily price has no time" or "Daily price available · no timed observations"
+        end
     elseif #points==1 then
         local p=points[1]
         sources=sources.." · One observation · "..E.Money(p.price,true).." · "..date(p.daily and "!%d %b UTC" or "%d %b %H:%M",p.at)
@@ -119,10 +125,7 @@ local function ShowItem(view, id, entry)
     panel:SetPortraitToAsset(icon)
     panel:SetPortraitTexCoord(0,1,0,1)
     view:Show()
-    view.latestLabel:SetText(E.DelayedPrice(id) and "Last known" or "Latest Price")
-    E.Value(view.latest, E.Price(id), E.colors.gold)
     E.Value(view.median, E.Median7(id), E.colors.gold)
-    UpdateOwned(view)
     PriceChart(view)
 end
 
@@ -139,7 +142,6 @@ function E.Inspector(panel, days, onPeriod)
         local x = 20 + (i-1)*132
         local label = E.Text(view, "GameFontHighlightSmall", x, -45, 124)
         label:SetText(name)
-        if i==1 then view.latestLabel=label end
         label:SetTextColor(unpack(i <= 2 and E.colors.gold or E.colors.inventory))
         local value = E.Text(view, "GameFontHighlight", x, -62, 124)
         value:SetWordWrap(false)

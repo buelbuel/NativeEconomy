@@ -11,7 +11,7 @@ Market prices, wealth and auction tracking for World of Warcraft: Forever. Part 
 - **Dashboard** tracks gold, unbound inventory, character bank, auctions and wealth history. Hover a balance or the estimate status for details.
 - **Watchlist** mirrors Blizzard’s Favorites. **Items** shows unbound bags and the last verified bank snapshot, including bound bank items. Only unbound items contribute to net worth.
 - **Auctions** shows active listings and incoming sales. **History** records up to 90 days of confirmed sales, purchases, cancellations and expirations. Pending proceeds and uncollected auction items count once when verified.
-- **Search** accepts names, IDs and item links. Select an item to see current pricing, owned quantity and value, daily lows and medians. Dashed chart lines mark medians. Faint connections bridge gaps. A line entering the period uses the preceding price or balance for drawing only.
+- **Search** accepts names, IDs and item links. Select an item to see recorded pricing, owned quantity and value, daily lows and medians. Dashed chart lines mark medians. Faint connections bridge gaps. A line entering the period uses the preceding price or balance for drawing only.
 - Item tooltips show unit and stack prices. Recipe estimates use required materials, minimum output and a 5% auction commission. Deposits and optional materials are excluded.
 
 ## Installation and controls
@@ -38,7 +38,7 @@ Open `/ne wealth` to compare **Net Worth** (mint) and **Gold** (gold) on a share
 
 Both lines connect recorded balances. Faint unshaded segments cross interruptions or missing readings, including reloads. Shading follows Net Worth down to the labeled lower bound, which can be above zero. Each line starts with its own last known value at the left edge if available. A faint horizontal reference means there were no new observations for that series. A single reading with no predecessor appears as a short vertical tick at its timestamp. The same conventions apply to item prices. References are excluded from summaries and medians.
 
-Hover for the timestamp, exact amount and any recorded breakdown and warnings. Older observations cannot supply missing component values. Unpriced units, an incomplete bank read or expired listings can reduce the estimate until coverage returns. A delayed quote can still contribute. Compare components and warnings on either side of a spike before attributing it to a transaction.
+Hover for the timestamp, exact amount and any recorded breakdown and warnings. Older observations cannot supply missing component values. Unpriced units, an incomplete bank read or expired listings can reduce the estimate until coverage returns. The footer shows the oldest contributing price and flags last-known estimates. Compare components and warnings on either side of a spike before attributing it to a transaction.
 
 ## History and depth
 
@@ -46,18 +46,15 @@ Outside the transaction tab, switch between **History** and **Market depth** in 
 
 Searches retain quarter-hour closing observations for 24 hours, the preceding change within a bucket and daily lows for 90 UTC days. Local scans, searches and optional companion data share a chart. Hover for source and time. Day-only observations are marked as such. History groups variants by base item ID. Local records are saved per character and isolated by region, ruleset and faction.
 
-The newest usable unit buyout wins per item in the same faction market. Local observations win ties. A scan that omits an item leaves other valid quotes available.
+The newest valid unit price for the item in the same faction market wins. Local observations win timestamp ties. A newer snapshot that omits an item leaves its previous price available. Day-only observations keep their UTC date without an invented time.
 
-| Source | Fresh | Delayed estimate | History only |
-| --- | --- | --- | --- |
-| Umbral Market | Under 90 min | 90 to under 180 min | From 180 min |
-| Local scan or search | Under 60 min | Never | From 60 min |
+**Latest Price** and **Owned Value** stay available as long as a price is recorded. Local observations become last known after 60 minutes and Umbral observations after 90 minutes. Older or history-only prices still support holdings, Net Worth, crafting and selling estimates. A tilde (~) marks these estimates in lists. The source and age appear once in the inspector. Downloading or reloading never resets the observation time.
 
-Market depth expires at 60 minutes and requires local listings. Age starts at observation. A download or UI reload cannot extend the window. Delayed prices can contribute to holdings, net worth, item references, crafting and indicative selling comparisons.
+**Market depth** requires actual local listings less than 60 minutes old. Last-known prices cannot supply depth, confirm a listing or change a recorded transaction. Check the Auction House before trading.
 
 ## Recipe margins
 
-Hover the signed amount on a profession row for net proceeds, material cost, estimated margin per craft and the oldest observation used. Green indicates a gain, red a loss. A tilde (~) marks any delayed input or output. The ≥ sign uses minimum output for a variable yield. A dash means the recipe cannot be priced. For supported recipes the tooltip identifies the first missing or expired item.
+Hover the signed amount on a profession row for net proceeds, material cost, estimated margin per craft and the oldest observation used. Green indicates a gain, red a loss. A tilde (~) marks a last-known input or output. The ≥ sign uses minimum output for a variable yield. A dash means the recipe cannot be priced. For supported recipes the tooltip identifies the first item without a price.
 
 Required materials count at their full market cost even when owned. Forever exposes offers at the open merchant and an item's vendor resale value. Neither establishes a generally available purchase cost. Missing quotes therefore stay unknown. These margins do not track realized profit.
 
@@ -75,7 +72,7 @@ The experimental realized-profit and acquisition-cost tracker is preserved on [f
 
 Hover an item to compare its vendor value with the estimated proceeds of a faction auction. Bag tooltips use the hovered stack. Items and owned-value details use up to one unbound stack from bags, then bank stock if bags are empty. A generic item link uses one unit.
 
-Hold **Shift** for the [5% faction cut](https://umbralmarket.com/forever/auction-houses), break-even price, advantage and potential deposit loss for the selected duration. A sale returns the deposit. An expired listing loses it. Estimates use the latest eligible quote and cannot predict a sale.
+Hold **Shift** for the [5% faction cut](https://umbralmarket.com/forever/auction-houses), break-even price, advantage and potential deposit loss for the selected duration. A sale returns the deposit. An expired listing loses it. Estimates use the latest recorded price and cannot predict a sale.
 
 The default minimum advantage is **5 silver per listing**. Smaller gains favor the vendor. A qualifying gain that one expiry could erase is marked marginal. Adjust the minimum from any profit to 1 gold or disable recommendations in Settings. All selling stays manual.
 

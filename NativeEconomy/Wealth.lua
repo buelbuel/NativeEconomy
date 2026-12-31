@@ -274,17 +274,21 @@ end
 
 local function Value(items,location,missingItems)
     local sum,unknown=0,0
-    if not items then return 0,0 end
+    local basis={}
+    if not items then return 0,0,basis end
     for id,n in pairs(items) do
-        local p=E.Price(id)
-        if p then sum=sum+p*n else
+        local p,at,_,lastKnown,daily=E.PriceInfo(id)
+        if p then
+            sum=sum+p*n
+            E.IncludePrice(basis,at,lastKnown,daily)
+        else
             unknown=unknown+n
             if missingItems then
                 missingItems[#missingItems+1]={id=id,count=n,location=location}
             end
         end
     end
-    return sum,unknown
+    return sum,unknown,basis
 end
 
 -- Only rebuild the auction quantities when a holding changes or expires.
@@ -403,7 +407,7 @@ end
 function E.OwnedTooltip(owner)
     local id=owner:GetParent().itemID
     local total,count,stored,listed,returned,purchased=E.OwnedQuantity(id)
-    local price,at,_,delayed=E.PriceInfo(id)
+    local price=E.Price(id)
     local bank,auctions=db.bank,db.auctions
     GameTooltip:SetOwner(owner,"ANCHOR_TOP")
     GameTooltip:SetText((E.ItemInfo(id)))
@@ -413,8 +417,8 @@ function E.OwnedTooltip(owner)
     if returned>0 then GameTooltip:AddDoubleLine("Auction returns",tostring(returned),1,1,1,unpack(E.colors.auctions)) end
     if purchased>0 then GameTooltip:AddDoubleLine("Uncollected purchases",tostring(purchased),1,1,1,unpack(E.colors.auctions)) end
     GameTooltip:AddDoubleLine("Known total",tostring(total or "—"))
-    GameTooltip:AddDoubleLine(delayed and "AH last known / unit" or "Price per unit",E.Money(price),1,1,1,unpack(E.colors.gold))
-    if delayed then GameTooltip:AddLine(E.SnapshotNote(at),.9,.65,.3) end
+    GameTooltip:AddDoubleLine("Price per unit",E.Money(price),1,1,1,unpack(E.colors.gold))
+    if price then GameTooltip:AddLine(E.PriceStatus(id),.85,.78,.64) end
     GameTooltip:AddDoubleLine("Owned value",E.Money(total and price and total*price),1,1,1,unpack(E.colors.inventory))
     if E.Enabled("selling") and E.Enabled("wealth") and not InCombatLockdown() then
         local n,_,_,bound=E.StockListing(id)
@@ -440,10 +444,14 @@ local function Totals(now)
     if not E.Number(gold) then return end
     local loaded=E.HasPrices()
     local t=valuation
-    if not t.bag then t.bag,t.bagMissing=Value(bags) end
-    if not t.bank then t.bank,t.bankMissing=Value(not db.bankIncomplete and db.bank and db.bank.items) end
+    if not t.bag then t.bag,t.bagMissing,t.bagBasis=Value(bags) end
+    if not t.bank then t.bank,t.bankMissing,t.bankBasis=Value(not db.bankIncomplete and db.bank and db.bank.items) end
     if not t.expires or now>=t.expires then AuctionTotals(t,now) end
-    if not t.ah then t.ah,t.ahMissing=Value(t.auctions) end
+    if not t.ah then t.ah,t.ahMissing,t.ahBasis=Value(t.auctions) end
+    t.basis={}
+    for _,info in ipairs({t.bagBasis,t.bankBasis,t.ahBasis}) do
+        E.IncludePrice(t.basis,info.oldest,info.lastKnown,info.daily)
+    end
     t.gold,t.net=gold,gold+t.bag+t.bank+t.ah+t.pending
     local unknown=t.bagMissing+t.bankMissing+t.ahMissing
     local bank=db.bank and now-db.bank.at<3600
@@ -454,7 +462,7 @@ local function Totals(now)
     t.mailFresh,t.bankFresh,t.ahFresh,t.unknown=mail,bank,ah,unknown
     local notes={}
     if not loaded then notes[#notes+1]="No market prices"
-    elseif E.DelayedPrice() then notes[#notes+1]="Delayed market estimates" end
+    elseif t.basis.lastKnown then notes[#notes+1]="Includes last-known prices" end
     -- Keep the warning in recorded history. Live pricing has its own footer.
     t.firstDetail=#notes+1
     if t.bagIncomplete then notes[#notes+1]="Incomplete inventory scan" end
@@ -538,11 +546,11 @@ local function Render(t,now,redraw)
     f.valuation=t
     local notes=t.notes
     local count=#notes-t.firstDetail+1
-    local status=notes[t.firstDetail] or (t.complete and "All tracked assets priced" or "Valuation details")
+    local status=notes[t.firstDetail] or (loaded and "All tracked assets priced" or "Valuation details")
     if count>1 then status=status.." +"..(count-1) end
     f.coverage:SetText(status.."  (?)")
     f.coverage:SetTextColor(unpack(E.colors.missing))
-    f.status:SetText(E.PriceStatus())
+    f.status:SetText(E.EstimateNote(t.basis))
     if not redraw then return end
     local period=f.plot.days
     local start=now-period*86400
@@ -654,22 +662,24 @@ local function AssetTooltip(owner)
         local top={}
         for id,n in pairs(items) do
             units,kinds=units+n,kinds+1
-            local price=E.Price(id)
+            local price,_,_,lastKnown=E.PriceInfo(id)
             if price then
                 local amount=price*n
                 local pos=#top+1
                 while pos>1 and top[pos-1].amount<amount do pos=pos-1 end
                 if pos<=5 then
                     top[5]=nil
-                    table.insert(top,pos,{id=id,n=n,amount=amount})
+                    table.insert(top,pos,{id=id,n=n,amount=amount,lastKnown=lastKnown})
                 end
             end
         end
         GameTooltip:AddDoubleLine("Items / units",kinds.." / "..units)
         GameTooltip:AddDoubleLine("Unpriced units",tostring(t[key.."Missing"]))
         GameTooltip:AddDoubleLine(key=="ah" and "Listings and mailed items" or "Market value",E.Money(AssetValue(t,key)))
+        local basis=t[key.."Basis"]
+        if basis and basis.oldest then GameTooltip:AddLine(E.EstimateNote(basis),.85,.78,.64) end
         for _,item in ipairs(top) do
-            GameTooltip:AddDoubleLine(E.ItemInfo(item.id).." ×"..item.n,(E.DelayedPrice(item.id) and "~" or "")..E.Money(item.amount),1,1,1,unpack(E.colors.gold))
+            GameTooltip:AddDoubleLine(E.ItemInfo(item.id).." ×"..item.n,(item.lastKnown and "~" or "")..E.Money(item.amount),1,1,1,unpack(E.colors.gold))
         end
         GameTooltip:AddLine(key=="ah" and "Pending gold is separate from cash." or "Unbound items only",0.7,0.7,0.7)
     end
@@ -839,7 +849,7 @@ function ns.scanStatusChanged()
     window.scan:SetText(label)
     window.scan:SetEnabled(enabled)
     window.scanHint:SetText(InCombatLockdown() and "Combat · cached holdings · scanning and reload paused" or hint or E.Market() or "Market unknown")
-    window.status:SetText(E.PriceStatus())
+    window.status:SetText(E.EstimateNote(window.valuation and window.valuation.basis))
     window.import:SetEnabled(not InCombatLockdown())
 end
 -- Reprice visible totals even when bag scans and saves must wait for combat.
@@ -852,27 +862,16 @@ local function Reprice(redraw)
     local t=Totals(now)
     if t then Render(t,now,redraw) end
 end
--- A nil subtotal is already awaiting a quantity rebuild. Only adjust
--- complete caches, including the missing-unit count on first/last quote.
-local function Adjust(key,n,old,new)
-    if not n then return false end
-    if valuation[key] then
-        valuation[key]=valuation[key]+n*((new or 0)-(old or 0))
-        local missing=key.."Missing"
-        valuation[missing]=valuation[missing]+(new and 0 or n)-(old and 0 or n)
-    end
-    return true
-end
-function ns.wealthPricesChanged(id,old,new,coverageChanged)
+-- Rebuild each affected subtotal once per batch, including its age.
+function ns.wealthPricesChanged(id,coverageChanged)
     if not db then return end
-    if id then
-        local bag=Adjust("bag",bags[id],old,new)
-        local bank=Adjust("bank",not db.bankIncomplete and db.bank and db.bank.items[id],old,new)
-        local ah=Adjust("ah",valuation.auctions and valuation.auctions[id],old,new)
-        if not (bag or bank or ah or coverageChanged) then return end
-    else
-        valuation.bag,valuation.bank,valuation.ah=nil,nil,nil
-    end
+    local bag=not id or bags[id]
+    local bank=not id or not db.bankIncomplete and db.bank and db.bank.items[id]
+    local ah=not id or valuation.auctions and valuation.auctions[id]
+    if not (bag or bank or ah or coverageChanged) then return end
+    if bag then valuation.bag=nil end
+    if bank then valuation.bank=nil end
+    if ah then valuation.ah=nil end
     Queue()
     if window and window:IsVisible() then return Reprice end
 end

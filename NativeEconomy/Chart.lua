@@ -233,7 +233,9 @@ local function Paint(plot,series,request)
     end
     plot.empty:SetShown(not low)
     if not low then
-        plot.empty:SetText(plot.market and "No recorded price." or "No wealth observations in this period.")
+        local day=plot.samples.dayOnly
+        plot.empty:SetText(day and Stamp(day).." · "..E.Money(day.price,true)
+            or plot.market and "No recorded price." or "No wealth observations in this period.")
         return
     end
     if plot.summary then

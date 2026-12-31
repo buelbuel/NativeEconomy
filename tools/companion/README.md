@@ -14,7 +14,7 @@ While open the app checks `/houses` on the existing hourly schedule. The realm s
 
 An unchanged publication skips both bulk endpoints. When newer, the companion checks the selected house's `/items` timestamp before fetching `/history`. Equal timestamps add no observation. A failed request, malformed export or regressing timestamp leaves prior validated data in place. Successful writes replace files atomically. The hourly gate survives restarts and manual refreshes. The provider recommends one bulk request per house per hour and enforces 200 requests per minute per IP per endpoint. HTTP 429 responses with longer Retry-After times extend the wait.
 
-Age uses the provider's `ts` throughout. Keep `freshLifetime` and `valuationLifetime` in `sync_control.go` aligned with `providerFresh` and `providerLifetime` in `NativeEconomy/Prices.lua`. Fresh ends at 90 minutes. Delayed estimates end at 180 minutes, when only history remains. Local prices and depth have a separate 60-minute limit in the addon.
+Age uses the provider's `ts` throughout. The companion labels a snapshot delayed after 90 minutes and expired after three hours. In NativeEconomy 1.5.0-alpha.6, the addon keeps the latest recorded price as a last-known estimate from 90 minutes onward, including when the companion displays “historical data only”. Local prices become last known after 60 minutes. Market depth expires at 60 minutes.
 
 Closing exits by default. Enable the tray checkbox to hide the window on minimize or close. Double-click the icon to restore it or right-click for **Open**, **Refresh now** and **Exit**.
 

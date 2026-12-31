@@ -51,13 +51,12 @@ local function Estimate(recipe)
     if not items then return end
     local result={variable=items.variable,count=items.count}
     local function Unit(item)
-        local price,at,_,delayed=E.PriceInfo(item)
+        local price,at,_,lastKnown,daily=E.PriceInfo(item)
         if not price then
             result.issue=result.issue or ("#"..item.." · "..E.PriceIssue(item))
             return
         end
-        result.oldest=math.min(result.oldest or at,at)
-        if delayed then result.delayedAt=at end
+        E.IncludePrice(result,at,lastKnown,daily)
         return price
     end
     local output=Unit(items.output)
@@ -70,7 +69,7 @@ local function Estimate(recipe)
     result.cost=cost
     if cost and result.net then
         result.profit=result.net-cost
-        result.text=(items.variable and "≥" or "")..(result.delayedAt and "~" or "")..E.Signed(result.profit,true)
+        result.text=(items.variable and "≥" or "")..(result.lastKnown and "~" or "")..E.Signed(result.profit,true)
     end
     -- An expiry during a lookup can invalidate the whole cache.
     if estimates then estimates[id]=result end
@@ -85,8 +84,7 @@ local function Explain(frame)
     GameTooltip:AddDoubleLine((value.variable and "Minimum output ×" or "Output ×")..value.count.." after 5% cut",E.Money(value.net))
     GameTooltip:AddDoubleLine("Required materials",E.Money(value.cost))
     GameTooltip:AddDoubleLine("Estimated profit",value.text or "—")
-    if value.delayedAt then GameTooltip:AddLine(E.SnapshotNote(value.delayedAt),1,.72,.3)
-    elseif value.oldest then GameTooltip:AddLine("Oldest price · "..date("%d %b %H:%M",value.oldest),.8,.8,.8) end
+    if value.oldest then GameTooltip:AddLine(E.EstimateNote(value),.85,.78,.64) end
     if value.issue then GameTooltip:AddLine(value.issue,1,.65,.4) end
     GameTooltip:Show()
 end
