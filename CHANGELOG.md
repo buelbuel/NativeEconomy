@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.0-alpha.6 (development)
+
+- Bind **Inspect hovered item** in Blizzard Keybindings for bags, professions and Auction House items. Check Alt + right-click on release and report the last inspection in `/ne status` without repeated chat warnings.
+- Draw wealth and price history with one renderer in Native and Modern. Keep actual observations connected, use lighter unshaded segments for uncertain intervals and show prior values when a period has no new readings.
+- Keep the latest recorded faction price and estimated values as prices age. Show the source and age in the inspector and the oldest contributing price on Dashboard and recipe tooltips. Local depth still expires after an hour.
+
 ## 1.5.0-alpha.5 (development)
 
 - Move Net Worth high, low and change under the asset totals. Show snapshot age and coverage in the footer and shorten the button to “Reload local data”.

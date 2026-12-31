@@ -40,7 +40,8 @@ SlashCmdList.NATIVECONOMY = function(msg)
     if msg == "status" or statusID then
         print("NativeEconomy | "..revision.." | chart: "..type(ns.open)..
             " | data: "..(type(ns.data) == "table" and "loaded" or "missing")..
-            " | last click: "..lastClick)
+            " | inspect key: "..(GetBindingKey("NATIVECONOMY_INSPECT") or "unbound")..
+            " | last inspection: "..lastClick)
         print("NativeEconomy | tooltip enabled: "..tostring(E.Enabled("tooltip")))
         print("NativeEconomy | "..E.PriceStatus())
         print("NativeEconomy | Import · "..E.ImportStatus())

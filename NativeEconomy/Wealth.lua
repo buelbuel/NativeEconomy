@@ -936,7 +936,6 @@ function ns.wealthEvent(name,bag,auctionID,second)
         initialGold=GetMoney()
         if not E.Number(initialGold) then initialGold=nil end
         local root=NativeEconomyCharacterDB
-        root.wealthMetric=nil -- Retire the alpha.2 selector preference.
         if type(root.markets)~="table" then root.markets={} end
         market=E.Market() or "unknown"
         local data=E.Table(root.markets[market]) and root.markets[market] or {}
