@@ -489,8 +489,8 @@ local function AssetValue(t,key)
     if key=="ah" and not db.auctions and t.returned+t.purchased==0 then return end
     return amount
 end
--- Only link observations made while tracking stayed active. An unchanged
--- quarter-hour can be quiet for much longer than a nominal chart interval.
+-- Mark interrupted intervals for lighter connectors. Keep the actual
+-- balances on either side, including unchanged values after resuming.
 local pruneDay,tracking
 local function Save(t,now)
     local net=(E.HasPrices() or t.pending>0) and t.net or nil
@@ -546,7 +546,7 @@ local function Render(t,now,redraw)
     if not redraw then return end
     local period=f.plot.days
     local start=now-period*86400
-    f.plot:DrawWealth(f.series,start,now,history,market)
+    f.plot:Draw(f.series,start,now,history,market)
 end
 local Queue
 -- Exact one-shot deadlines replace the old periodic wealth sampler.
@@ -829,7 +829,7 @@ function ns.dashboardResized()
     if not window or not window:IsVisible() then return end
     local now=time()
     if window.valuation then Render(window.valuation,now,true)
-    else window.plot:DrawWealth(window.series,now-window.plot.days*86400,now,history,market) end
+    else window.plot:Draw(window.series,now-window.plot.days*86400,now,history,market) end
 end
 function ns.scanStatusChanged()
     if not window or not window:IsVisible() then return end

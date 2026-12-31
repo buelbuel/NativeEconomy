@@ -67,17 +67,23 @@ local function Quote(id,now)
     return q
 end
 
+function E.Median(points)
+    if #points==0 then return end
+    if not points.median then
+        local values={}
+        for i,p in ipairs(points) do values[i]=p.price end
+        table.sort(values)
+        local mid=math.floor(#values/2)
+        points.median=#values%2==0 and (values[mid]+values[mid+1])/2 or values[mid+1]
+    end
+    return points.median
+end
+
 function E.Median7(id)
     local q=Quote(id,time())
     if q.median~=nil then return q.median or nil end
-    local vals={}
-    for _,sample in ipairs(E.History(id,false,7)) do
-        if sample.price then vals[#vals+1]=sample.price end
-    end
-    if #vals==0 then q.median=false;return end
-    table.sort(vals)
-    local mid=math.floor(#vals/2)
-    q.median=#vals%2==0 and (vals[mid]+vals[mid+1])/2 or vals[mid+1]
+    q.median=E.Median(E.History(id,false,7)) or false
+    if not q.median then return end
     q.formatted=E.Money(q.median)
     return q.median
 end

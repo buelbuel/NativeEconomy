@@ -98,7 +98,13 @@ local function PriceChart(view)
     local points, start, finish = E.History(view.itemID, plot.days == 1, plot.days)
     local localData,provider=points.coverage.localData.n,points.coverage.provider.n
     local sources=localData and provider and "Local AH + Umbral Market" or localData and "Local AH" or "Umbral Market"
-    view.coverage:SetText(points[1] and sources or "")
+    if not points[1] then
+        sources=points.edge and "Last known price before this period" or ""
+    elseif #points==1 then
+        local p=points[1]
+        sources=sources.." · One observation · "..E.Money(p.price,true).." · "..date(p.daily and "!%d %b UTC" or "%d %b %H:%M",p.at)
+    end
+    view.coverage:SetText(sources)
     if plot.samples ~= points or plot.start ~= start then
         plot:Draw({{key="price", label="Market Price", color=E.colors.gold, points=points}}, start, finish)
     end
