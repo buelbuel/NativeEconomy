@@ -48,8 +48,6 @@ function E.Enabled(key)
     return not db or not db.options or db.options[key]~=false
 end
 
--- Two native item tooltips share a bounded cache with the inspector.
-local quotes={}
 local function Age(at,daily)
     if daily then
         local days=math.floor(time()/86400)-math.floor(at/86400)
@@ -57,34 +55,20 @@ local function Age(at,daily)
         return date("!%d %b UTC",at).." · "..days.."d old"
     end
     local minutes=math.max(0,math.floor((time()-at)/60))
-    if minutes<60 then return minutes.."m old" end
-    if minutes<1440 then return math.floor(minutes/60).."h "..(minutes%60).."m old" end
-    return math.floor(minutes/1440).."d "..(math.floor(minutes/60)%24).."h old"
+    if minutes<60 then return minutes.."m ago" end
+    if minutes<1440 then return math.floor(minutes/60).."h "..(minutes%60).."m ago" end
+    return math.floor(minutes/1440).."d "..(math.floor(minutes/60)%24).."h ago"
 end
 
 -- Mixed estimates report their oldest input once, at its recorded precision.
-function E.IncludePrice(info,at,lastKnown,daily)
+function E.IncludePrice(info,at,daily)
     if at and (not info.oldest or at<info.oldest) then
         info.oldest,info.daily=at,daily
     end
-    if lastKnown then info.lastKnown=true end
 end
 function E.EstimateNote(info)
     if not info or not info.oldest then return E.PriceStatus() end
-    return (info.lastKnown and "Last-known estimates · oldest " or "Oldest price · ")..Age(info.oldest,info.daily)
-end
-
-local function Quote(id,now)
-    local slot=id%128
-    local q=quotes[slot]
-    local day=math.floor(now/86400)
-    local price,priceAt,priceSource=E.PriceInfo(id)
-    if not q or q.id~=id or q.day~=day or q.priceAt~=priceAt or q.priceSource~=priceSource or q.price~=price then
-        q={id=id,day=day,priceAt=priceAt,priceSource=priceSource,
-            price=price,unit=E.Money(price)}
-        quotes[slot]=q
-    end
-    return q
+    return "Oldest price · "..Age(info.oldest,info.daily)
 end
 
 function E.Median(points)
@@ -100,12 +84,16 @@ function E.Median(points)
 end
 
 function E.Median7(id)
-    local q=Quote(id,time())
-    if q.median~=nil then return q.median or nil end
-    q.median=E.Median(E.History(id,false,7)) or false
-    if not q.median then return end
-    q.formatted=E.Money(q.median)
-    return q.median
+    return E.Median(E.History(id,false,7))
+end
+
+-- Replication and bag links expose a random suffix but no native ItemKey.
+function E.LinkVariant(link,id)
+    if not plain(link) or type(link)~="string" then return end
+    local item,raw=link:match("item:(%d+):[^:]*:[^:]*:[^:]*:[^:]*:[^:]*:([^:|]*)")
+    if tonumber(item)~=id then return end
+    local suffix=tonumber(raw) or 0
+    return suffix,suffix~=0 and (id..":0:"..suffix..":0") or nil
 end
 
 local function TooltipItemID(tooltip,data)
@@ -163,7 +151,8 @@ local function TooltipStack(tooltip,id)
             local row=owner:GetRowData()
             if E.Table(row) and E.Table(row.itemKey) and E.Number(row.itemKey.itemID)
                 and row.itemKey.itemID==id and E.Number(row.quantity) and E.Number(row.auctionID) then
-                return row.quantity
+                local _,token=E.CopyKey(row.itemKey)
+                return row.quantity,nil,nil,nil,token
             end
         end
         owner=owner.GetParent and owner:GetParent()
@@ -176,10 +165,10 @@ function E.Value(label, value, color)
 end
 
 local tooltips={}
-local function AddMedian(tooltip,q)
-    if q.formatted then
-        tooltip:AddDoubleLine(q.price and "7d median of recorded asks" or "Historical · 7d median",q.formatted,0.65,0.65,0.65,unpack(E.colors.gold))
-    end
+local function FinishPrices(tooltip,id,token)
+    local median=E.Median7(id)
+    if median then tooltip:AddDoubleLine("7d Median",E.Money(median),.65,.65,.65,unpack(E.colors.gold)) end
+    tooltip:AddLine(E.PriceStatus(id,token),.7,.7,.7)
 end
 
 local function AddPrices(tooltip,data)
@@ -190,32 +179,25 @@ local function AddPrices(tooltip,data)
     if not E.Table(primary) or data~=primary then return end
     local id=TooltipItemID(tooltip,data)
     if not id then return end
-    local now=time()
-    local q=Quote(id,now)
-    local at=q.priceAt
-    state.id=id
-    local count,location,info,bound=TooltipStack(tooltip,id)
+    local owner=tooltip:GetOwner()
+    local entry=owner and not owner:IsForbidden() and owner.neListing and owner:GetElementData()
+    local count,location,info,bound,token=TooltipStack(tooltip,id)
+    if entry and entry.id==id then token=entry.variant end
+    if not token and info then token=select(2,E.LinkVariant(info.hyperlink,id)) end
+    local price=E.Price(id,token)
+    state.id,state.token=id,token
     if not E.Number(count) or count<1 then count=1 end
-    if at then
-        local color=q.price and E.colors.gold or E.colors.missing
-        tooltip:AddDoubleLine("AH / unit",q.unit,0.85,0.75,0.42,unpack(color))
-        if count>1 and q.price then
-            if count~=q.count then
-                q.count=count
-                q.label="AH / ×"..count
-                q.stack=E.Money(q.price*count)
-            end
-            tooltip:AddDoubleLine(q.label,q.stack,0.85,0.75,0.42,unpack(color))
+    if price then
+        tooltip:AddDoubleLine("AH / unit",E.Money(price),.85,.75,.42,unpack(E.colors.gold))
+        if count>1 then
+            tooltip:AddDoubleLine("AH / ×"..count,E.Money(price*count),.85,.75,.42,unpack(E.colors.gold))
         end
-        tooltip:AddLine(E.PriceStatus(id),.78,.72,.56)
     else
         tooltip:AddLine(E.PriceIssue(id),unpack(E.colors.missing))
     end
-    E.AddSelling(tooltip,id,count,q.price,data,location,info,bound)
-    state.pending=q.median==nil
-    if not state.pending then
-        AddMedian(tooltip,q)
-    elseif not state.queued then
+    E.AddSelling(tooltip,id,count,price,data,location,info,bound)
+    state.pending=price~=nil
+    if price and not state.queued then
         state.queued=true
         C_Timer.After(0,state.complete)
     end
@@ -234,8 +216,8 @@ local function InstallTooltips()
             if not id or not state.pending or not E.Enabled("tooltip") or InCombatLockdown() or tooltip:IsForbidden()
                 or not tooltip:IsVisible() then return end
             local data=tooltip:GetPrimaryTooltipData()
-            if E.Table(data) and TooltipItemID(tooltip,data)==id and E.Median7(id) then
-                AddMedian(tooltip,quotes[id%128])
+            if E.Table(data) and TooltipItemID(tooltip,data)==id then
+                FinishPrices(tooltip,id,state.token)
                 tooltip:Show()
             end
         end
@@ -407,13 +389,12 @@ function E.Position(f)
     end)
     f:HookScript("OnShow",ns.refreshDock)
 end
-function E.PriceStatus(id)
-    local _,at,source,lastKnown,daily=E.PriceInfo(id)
+function E.PriceStatus(id,token)
+    local _,at,source,daily=E.PriceInfo(id,token)
     if not at then return E.PriceIssue(id) end
-    return (lastKnown and "Last known · " or "")..source.." · "..Age(at,daily)
+    return source..(daily and " daily low" or "").." · "..Age(at,daily)
 end
-function E.ClearQuotes()
-    quotes={}
+function E.CancelPendingTooltips()
     for _,state in pairs(tooltips) do state.pending=nil end
 end
 local function RefreshTooltips(batch)
@@ -434,7 +415,7 @@ local function RefreshTooltips(batch)
     end
 end
 
--- Detach before painting. Expiry during a lookup can queue another batch.
+-- Detach before painting so updates can queue another batch.
 local pending,painting
 local function FlushViews()
     local batch=pending
@@ -460,20 +441,15 @@ end
 function E.RefreshTooltips()
     ns.queueViews().tooltips=true
 end
-function ns.pricesChanged(changed)
+function ns.pricesChanged()
     local batch=ns.queueViews()
-    batch.all=true
-    if changed then
-        batch.reprice=true
-        batch.wealth=ns.wealthPricesChanged()
-        batch.crafting=true
-        ns.invalidateRecipes()
-    end
+    batch.all,batch.reprice,batch.crafting=true,true,true
+    batch.wealth=ns.wealthPricesChanged()
+    ns.invalidateRecipes()
 end
 function ns.itemPriceChanged(id,coverageChanged)
     local batch=ns.queueViews()
     batch.items[id]=true
-    quotes[id%128]=nil
     ns.invalidateRecipes(id,batch)
     -- An unchanged amount can still change the oldest contributing price.
     batch.wealth=ns.wealthPricesChanged(id,coverageChanged) or batch.wealth

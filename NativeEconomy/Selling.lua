@@ -121,7 +121,6 @@ function E.AddSelling(tip,id,count,price,data,location,info,boundOnly)
         return
     end
     if not price or price~=floor(price) then
-        tip:AddLine("Insufficient market data",unpack(gray))
         return
     end
     local gross=price*count

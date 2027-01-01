@@ -91,22 +91,18 @@ local indexing
 function E.IndexHistory()
     if indexing or not next(needsName) then return end
     indexing=true
-    local scans=E.LocalScans()
-    local latest=scans and scans.hours[#scans.hours]
     for _,fav in pairs(NativeEconomyCharacterDB.favorites or {}) do
         if E.Table(fav) and E.Table(fav.key) then E.IndexName(fav.key.itemID,fav.name,E.Variant(fav.key)) end
     end
-    local sources={latest and latest.prices or {},E.OnlineItems() or {},scans and scans.searches or {}}
-    local i,key=1
+    local source,key=E.KnownItems()
     local function Batch()
         local deadline=debugprofilestop()+1
         repeat
-            local source=sources[i]
             if key and not source[key] then key=nil end
             key=next(source,key)
-            if key then E.IndexName(key) else i=i+1 end
-        until not sources[i] or debugprofilestop()>=deadline
-        if sources[i] then C_Timer.After(0,Batch)
+            if key then E.IndexName(key) end
+        until not key or debugprofilestop()>=deadline
+        if key then C_Timer.After(0,Batch)
         else
             E.Revisit()
             if E.logDirty then ns.holdingsChanged(false,false,true) end

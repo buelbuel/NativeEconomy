@@ -34,7 +34,6 @@ end
 
 local function Estimate(recipe)
     if not E.Table(recipe) or not E.Number(recipe.recipeID) or issecretvalue(recipe.isRecraft) or recipe.isRecraft then return end
-    E.Latest()
     local id=recipe.recipeID
     if not recipes then recipes={} end
     if not estimates then estimates={} end
@@ -51,12 +50,12 @@ local function Estimate(recipe)
     if not items then return end
     local result={variable=items.variable,count=items.count}
     local function Unit(item)
-        local price,at,_,lastKnown,daily=E.PriceInfo(item)
+        local price,at,_,daily=E.PriceInfo(item)
         if not price then
-            result.issue=result.issue or ("#"..item.." · "..E.PriceIssue(item))
+            result.issue=result.issue or ((item==items.output and "Missing output price · " or "Missing reagent price · ")..E.ItemInfo(item).." (#"..item..")")
             return
         end
-        E.IncludePrice(result,at,lastKnown,daily)
+        E.IncludePrice(result,at,daily)
         return price
     end
     local output=Unit(items.output)
@@ -69,10 +68,9 @@ local function Estimate(recipe)
     result.cost=cost
     if cost and result.net then
         result.profit=result.net-cost
-        result.text=(items.variable and "≥" or "")..(result.lastKnown and "~" or "")..E.Signed(result.profit,true)
+        result.text=(items.variable and "≥" or "")..E.Signed(result.profit,true)
     end
-    -- An expiry during a lookup can invalidate the whole cache.
-    if estimates then estimates[id]=result end
+    estimates[id]=result
     return result
 end
 

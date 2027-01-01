@@ -146,7 +146,7 @@ local function SetupRow(row, item)
         elseif key=="at" then
             value = date("%d.%m %H:%M",value)
         elseif key=="price" then
-            value = E.DisplayPrice(item.id)
+            value = E.DisplayPrice(item.id,item.variant)
         elseif key=="buyout" or key=="bid" then
             value = item.sold and key=="bid" and ((item.expires or item.amount) and "Incoming" or "Check mail") or E.Money(value)
         elseif key=="expires" then
@@ -246,11 +246,11 @@ local function Populate()
         local entry={id=id,token=token,name=name,icon=icon,uncached=uncached,tab=tab,columns=layouts[tab]}
         if metadata and id and not known then metadata[id]=entry end
         if id and (tab<=2 or tab==5) then
-            -- Different favorite variants can share one base item price.
+            if tab==1 then entry.variant=token end
             entry.sameItem=pricedItems[id]
             pricedItems[id]=entry
         end
-        if sortKey[tab]=="price" then entry.price=E.Price(id) end
+        if sortKey[tab]=="price" then entry.price=E.Price(id,entry.variant) end
         items[#items+1] = entry
         if token==selection[tab] then choice=entry end
         return entry
@@ -289,6 +289,7 @@ local function Populate()
                     if item then
                         item.quantity,item.bid,item.buyout = a.quantity,a.bid,a.buyout
                         item.expires,item.sold,item.amount = a.expires,sold,a.amount
+                        item.variant=a.variant
                         if sold then item.buyout=a.amount
                         else item.uncertain=auctions.held and auctions.held[a.id] end
                     end
@@ -377,13 +378,7 @@ local function Search()
     if bank then Source(bank.items);Source(bank.bound) end
     if auctions then Source(auctions.rows,"entry") end
     Source(E.transactions,"entry")
-    local current=E.Latest()
-    Source(current)
-    local scans=E.LocalScans()
-    if scans and E.Table(scans.searches) then Source(scans.searches) end
-    local last=scans and scans.hours[#scans.hours]
-    if last and last.prices~=current then Source(last.prices) end
-    Source(E.OnlineItems())
+    Source(E.KnownItems())
     local index,key=1,nil
     searching=results
     local token=results
@@ -733,10 +728,9 @@ local function UpdateOrder(changes)
     for id,changed in pairs(changes) do
         local item=changed and pricedItems[id]
         if item then
-            local price=E.Price(id)
             while item do
                 local i=item.index
-                item.price=price
+                item.price=E.Price(id,item.variant)
                 if i>1 and Before(item,priceOrder[i-1]) or i<#priceOrder and Before(priceOrder[i+1],item) then
                     moved=true
                 end
@@ -781,7 +775,7 @@ function ns.refreshWindow(batch)
             if not priceOrder or not UpdateOrder(batch.items) then
                 window.scroll:ForEachFrame(function(row,item)
                     if batch.reprice or batch.items[item.id] then
-                        row.cells[1]:SetText(E.DisplayPrice(item.id))
+                        row.cells[1]:SetText(E.DisplayPrice(item.id,item.variant))
                     end
                 end)
             end

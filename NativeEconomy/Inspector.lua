@@ -53,7 +53,7 @@ end
 
 local function UpdateOwned(view)
     local count = E.OwnedQuantity(view.itemID)
-    local price = E.Price(view.itemID)
+    local price = E.Price(view.itemID,view.variant)
     view.owned:SetText(count or "—")
     view.owned:SetTextColor(unpack(count and E.colors.inventory or E.colors.missing))
     E.Value(view.value, count and price and count*price, E.colors.inventory)
@@ -66,7 +66,7 @@ local function Depth(view)
     local panel=view.depth
     local total=0
     if book then
-        local _,priceAt,priceSource=E.PriceInfo(view.itemID)
+        local _,priceAt,priceSource=E.PriceInfo(view.itemID,view.variant)
         local age=at==priceAt and source==priceSource and "" or (" · %dm old"):format(math.floor((time()-at)/60))
         panel.title:SetText(source..age.." · "..book.total.." units")
     else
@@ -88,8 +88,8 @@ local function Depth(view)
 end
 
 local function UpdatePrice(view)
-    E.Value(view.latest,E.Price(view.itemID),E.colors.gold)
-    view.status:SetText(E.PriceStatus(view.itemID))
+    E.Value(view.latest,E.Price(view.itemID,view.variant),E.colors.gold)
+    view.status:SetText(E.PriceStatus(view.itemID,view.variant))
     UpdateOwned(view)
     if view.depth:IsShown() then Depth(view) end
 end
@@ -117,7 +117,7 @@ local function PriceChart(view)
 end
 
 local function ShowItem(view, id, entry)
-    view.itemID = id
+    view.itemID,view.variant = id,entry and entry.variant
     view.link:Hide()
     local name, icon = E.ItemInfo(id, entry)
     local panel = view:GetParent()

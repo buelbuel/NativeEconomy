@@ -17,21 +17,36 @@ function E.AddLevel(b,price,n)
 end
 
 local books,overrides={},{}
+local lifetime=3600
+local timer,deadline
+local function Schedule(at)
+    if not at or deadline and deadline<=at+lifetime then return end
+    if timer then timer:Cancel() end
+    deadline=at+lifetime
+    timer=C_Timer.NewTimer(math.max(0,deadline-time()),function()
+        timer,deadline=nil,nil
+        E.LoadDepth(E.LocalScans(),time())
+        ns.queueViews().detail=true
+    end)
+end
 function E.LoadDepth(db,now)
+    if timer then timer:Cancel();timer,deadline=nil,nil end
     books,overrides={},{}
     if not db then return end
-    if db.depthAt and now>=db.depthAt and now-db.depthAt<E.localLifetime then
+    if E.Number(db.depthAt) and now>=db.depthAt and now-db.depthAt<lifetime then
         books=db.depth or {}
     else
         db.depth,db.depthAt=nil,nil
     end
     overrides=db.details or {}
     db.details=overrides
+    local earliest=db.depthAt
     for id,b in pairs(overrides) do
-        if b.at>now or now-b.at>=E.localLifetime or db.depthAt and b.at<db.depthAt then
+        if not E.Table(b) or not E.Number(b.at) or b.at>now or now-b.at>=lifetime or db.depthAt and b.at<db.depthAt then
             overrides[id]=nil
-        end
+        elseif not earliest or b.at<earliest then earliest=b.at end
     end
+    Schedule(earliest)
 end
 function E.ScanDepth(j,db)
     db.depth,db.depthAt=j.depth,j.at
@@ -49,24 +64,13 @@ function E.SearchDepth(id,b,at)
     books[id]=nil
     b.at=at
     overrides[id]=b
-    E.ScheduleDepth(at)
+    Schedule(at)
     local batch=ns.queueViews()
     batch.items[id]=batch.items[id] or false
-end
-function E.ExpireDepth(now)
-    local nextAt
-    for id,b in pairs(overrides) do
-        if now-b.at>=E.localLifetime then
-            overrides[id]=nil
-            local items=ns.queueViews().items
-            items[id]=items[id] or false
-        elseif not nextAt or b.at<nextAt then nextAt=b.at end
-    end
-    return nextAt
 end
 function E.Depth(id)
     local b=overrides[id] or books[id]
     if not b or not b[1] then return end
     local at=b.at or E.LocalScans().depthAt
-    if at and at<=time() and time()-at<E.localLifetime then return b,at,b.at and "AH search" or "AH scan" end
+    if at and at<=time() and time()-at<lifetime then return b,at,b.at and "AH search" or "AH scan" end
 end

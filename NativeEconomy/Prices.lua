@@ -4,6 +4,7 @@ E.cities={
     Horde={[85]=true,[88]=true,[90]=true,[1454]=true,[1456]=true,[1458]=true},
     Alliance={[84]=true,[87]=true,[89]=true,[1453]=true,[1455]=true,[1457]=true}
 }
+-- Forever has one realm group per region/ruleset with distinct faction houses.
 local marketCache
 function E.Market()
     if marketCache~=nil then return marketCache or nil end
@@ -59,7 +60,7 @@ local function ArchivePrice(sample,id,key,needle)
     if type(p)=="number" and p>0 and p<math.huge then return p,offset end
 end
 
--- Check the small timestamp axes once per snapshot. Price rows stay lazy.
+-- Validate the two provider axes independently.
 local function Axis(t,limit,now,daily)
     if not E.Table(t) or #t==0 or #t>limit then return end
     local prev=0
@@ -70,191 +71,300 @@ local function Axis(t,limit,now,daily)
     end
     return prev
 end
-local function LocalSeries(t)
-    if not E.Table(t) then return false end
-    local prev=0
-    for i=1,#t do
-        local v=t[i]
-        if not E.Table(v) or not E.Number(v.at) or v.at<=prev
-            or not (E.Table(v.prices) or (i<#t and v.prices==nil and E.Table(v.blocks))) then return false end
-        prev=v.at
-    end
-    return true
-end
-
-local prices,updated,source,online,scans,searches
+local marketDB,scans,searches
+local charts,chartCount={},0
 local importStatus="Not loaded"
 function E.ImportStatus() return importStatus end
-local lifetime,providerFresh=3600,5400
-E.localLifetime=lifetime
-local scan,available,archiveThrough
-local references={}
-local expiryTimer,deadline
-local function Valid(at,price,now)
-    return E.Number(at) and at>0 and at<=now and at%1==0
-        and E.Number(price) and price>0 and price%1==0
-end
-local function Fresh(at,now,origin)
-    return now-at<(origin=="Umbral Market" and providerFresh or lifetime)
-end
-local Expire
-local function Schedule(at,now,ttl)
-    local due=at+(ttl or lifetime)
-    if due<=now or deadline and deadline<=due then return end
-    if expiryTimer then expiryTimer:Cancel() end
-    deadline=due
-    expiryTimer=C_Timer.NewTimer(due-now,Expire)
-end
-function E.ScheduleDepth(at) Schedule(at,time()) end
 function E.LocalScans() return scans end
-function E.OnlineItems() return online and online.daily end
-local charts,chartCount={},0
+function E.KnownItems() return marketDB.items end
+function E.HasPrices() return next(marketDB.items)~=nil end
+
+local function Timestamp(at,now)
+    return E.Number(at) and at>0 and at<=now and at%1==0
+end
+local function Valid(at,price,now)
+    return Timestamp(at,now) and E.Number(price) and price>0 and price%1==0
+end
+local function Item(id)
+    return E.Number(id) and id>0 and id<=2147483647 and id%1==0
+end
+local provider="Umbral Market"
+local function Better(at,origin,daily,prev)
+    if not prev or at~=prev.at then return not prev or at>prev.at end
+    if (daily or false)~=(prev.daily or false) then return not daily end
+    return origin~=provider and prev.source==provider
+end
+
+-- The market and item keys supply identity. Only the winning observation
+-- is permanent. Neither history pruning nor a missing listing edits it.
+local function Observe(index,id,at,price,source,daily,now)
+    if not Valid(at,price,now) then return end
+    local q=index[id]
+    -- A still-open UTC day can acquire a lower minimum at the same date.
+    if not Better(at,source,daily,q) and not (daily and q.daily and at==q.at
+        and source==q.source and price<q.price) then return end
+    q=q or {}
+    q.price,q.at,q.source,q.daily=price,at,source,daily or nil
+    index[id]=q
+    return true
+end
+local function Database(market)
+    local markets=NativeEconomyDB.prices
+    local db=markets[market]
+    if not db then
+        db={items={},variants={},history={}}
+        markets[market]=db
+    end
+    return db
+end
+function E.PriceInfo(id,token)
+    if not Item(id) or not marketDB then return end
+    local q=token and marketDB.variants[token] or marketDB.items[id]
+    if q then return q.price,q.at,q.source,q.daily end
+end
+function E.Price(id,token)
+    return (E.PriceInfo(id,token))
+end
+function E.PriceIssue(id)
+    if id then return "No recorded price" end
+    return E.HasPrices() and "Market prices saved" or "No recorded prices"
+end
+function E.DisplayPrice(id,token)
+    return E.Money(E.Price(id,token))
+end
+
 -- One predecessor per item and resolution, independent of gaps in scans.
 function E.KeepEdge(db,hourly,id,at,price,source,daily)
     local key=hourly and "hourEdge" or "dayEdge"
     local edges=db[key] or {}
     db[key]=edges
-    if not edges[id] or at>=edges[id].at then
+    if Better(at,source,daily,edges[id]) then
         edges[id]={at=at,price=price,source=source,daily=daily}
     end
 end
 local function PruneSearch(db,axis,first,span)
     for bucket,items in pairs(axis or {}) do
-        if bucket<first then
+        if E.Number(bucket) and E.Table(items) and bucket<first then
             for id,v in pairs(items) do
-                E.KeepEdge(db,span==900,id,bucket*span+v%span,math.floor(v/span),"AH search")
+                if Item(id) and E.Number(v) and v>=span then
+                    E.KeepEdge(db,span==900,id,bucket*span+v%span,math.floor(v/span),"AH search")
+                end
             end
             axis[bucket]=nil
         end
     end
 end
+
+-- Read each character's pre-index history once, before pruning anything.
+-- Include the packed scan blocks, UTC lows, boundary samples and searches.
+local function ImportLocal(db,saved,now)
+    if saved.indexed then return end
+    for _,field in ipairs({"hours","days","detail","daily","searches","prior","hourEdge","dayEdge","details","depth"}) do
+        if saved[field]~=nil and not E.Table(saved[field]) then saved[field]=nil end
+    end
+    local function Add(id,at,p,origin,daily)
+        if Item(id) then Observe(db.items,id,at,p,origin,daily,now) end
+    end
+    for _,field in ipairs({"searches","prior","hourEdge","dayEdge"}) do
+        for id,q in pairs(saved[field] or {}) do
+            if E.Table(q) then
+                local source=(field=="searches" or field=="prior") and "AH search" or "Local AH"
+                Add(id,q.at,q.price,q.source or source,q.daily)
+            end
+        end
+    end
+    for field,span in pairs({detail=900,daily=86400}) do
+        for bucket,row in pairs(saved[field] or {}) do
+            if E.Number(bucket) and E.Table(row) then
+                for id,v in pairs(row) do
+                    if E.Number(v) then Add(id,bucket*span+v%span,math.floor(v/span),"AH search") end
+                end
+            end
+        end
+    end
+    for _,field in ipairs({"hours","days"}) do
+        for _,sample in ipairs(saved[field] or {}) do
+            if E.Table(sample) and E.Number(sample.at) then
+                local function Scan(id,p,offset)
+                    if offset==nil or E.Number(offset) and offset<86400 then
+                        Add(id,sample.at+(offset or 0),p,"AH scan",field=="days" and offset==nil)
+                    end
+                end
+                for id,p in pairs(sample.prices or {}) do Scan(id,p,sample.offsets and sample.offsets[id]) end
+                for block,encoded in pairs(sample.blocks or {}) do
+                    if E.Number(block) and type(encoded)=="string" then
+                        for i,p,s in encoded:gmatch(",(%d+):(%d+):?(%d*)%f[,]") do
+                            Scan(block*64+tonumber(i),tonumber(p),tonumber(s))
+                        end
+                    end
+                end
+            end
+        end
+    end
+    for id,b in pairs(saved.details or {}) do
+        if Item(id) and E.Table(b) and b[1] then
+            Add(id,b.at,b[1],"AH search")
+        end
+        if Item(id) and E.Table(b) and b.token and b.token~=id..":0:0:0" then
+            Observe(db.variants,b.token,b.at,b[1],"AH search",false,now)
+        end
+    end
+    for id,b in pairs(saved.depth or {}) do
+        if Item(id) and E.Table(b) then
+            Add(id,saved.depthAt,b[1],"AH scan")
+            if b.suffix and b.suffix~=0 and not b.mixed then
+                Observe(db.variants,id..":0:"..b.suffix..":0",saved.depthAt,b[1],"AH scan",false,now)
+            end
+        end
+    end
+    saved.indexed=true
+end
+
+-- Provider rows share one timestamp axis per resolution. Reuse unchanged
+-- rows, merge sparse updates by observation time, and retain one predecessor.
+local function ImportSeries(db,data,hourly,now)
+    local axis=hourly and "hours" or "days"
+    local field=hourly and "hourly" or "daily"
+    local history=db.history
+    local old,rows=history[axis] or {},history[field] or {}
+    local stamps,incoming={},{}
+    if data and Axis(data[axis],hourly and 25 or 90,now,not hourly) and E.Table(data[field]) then
+        stamps,incoming=data[axis],data[field]
+    end
+    local current=hourly and data and Timestamp(data.updated,now) and E.Table(data.current) and data.current or {}
+    local first=hourly and now-86400 or (math.floor(now/86400)-89)*86400
+    local times,seen={},{}
+    local function Include(at)
+        if at>=first and not seen[at] then
+            times[#times+1]=at
+            seen[at]=true
+        end
+    end
+    for _,at in ipairs(old) do Include(at) end
+    for _,at in ipairs(stamps) do Include(at) end
+    if next(current) then Include(data.updated) end
+    table.sort(times)
+    local function Same(list)
+        if #times~=#list then return false end
+        for i,at in ipairs(times) do if list[i]~=at then return false end end
+        return true
+    end
+    local stable=Same(old)
+    local aligned=stable and Same(stamps)
+    local values,parts={},{}
+    local function Read(encoded,list)
+        if type(encoded)~="string" then return end
+        local _,commas=encoded:gsub(",",",")
+        if commas~=#list-1 then return end
+        local i=0
+        for raw in (encoded..","):gmatch("([^,]*),") do
+            i=i+1
+            local p=raw:match("^%d+$") and tonumber(raw)
+            local at=list[i]
+            if p and p>0 and p<math.huge and (not values[at] or not hourly and p<values[at]) then
+                values[at]=p
+            end
+        end
+    end
+    local function Merge(id)
+        if not Item(id) then return end
+        local row=rows[id]
+        local price=current[id]
+        if stable and (not incoming[id] or aligned and row==incoming[id]) then
+            if not price or row and times[#times]==data.updated and tonumber(row:match("(%d+)$"))==price then return end
+        end
+        Read(row,old)
+        if not aligned or row~=incoming[id] then Read(incoming[id],stamps) end
+        if price and not values[data.updated] and Valid(data.updated,price,now) then values[data.updated]=price end
+        local latest,edge
+        for at in pairs(values) do
+            if not latest or at>latest then latest=at end
+            if at<first and (not edge or at>edge) then edge=at end
+        end
+        if latest then Observe(db.items,id,latest,values[latest],provider,not hourly,now) end
+        if edge then E.KeepEdge(history,hourly,id,edge,values[edge],provider,not hourly) end
+        if latest and latest>=first then
+            for i,at in ipairs(times) do parts[i]=values[at] or 0 end
+            rows[id]=table.concat(parts,",")
+        else rows[id]=nil end
+        for at in pairs(values) do values[at]=nil end
+    end
+    for id in pairs(rows) do Merge(id) end
+    for id in pairs(incoming) do if not rows[id] then Merge(id) end end
+    for id in pairs(current) do if not rows[id] and not incoming[id] then Merge(id) end end
+    history[axis],history[field]=times,rows
+    return #stamps
+end
+
 function E.ResolvePrices(market)
-    if expiryTimer then expiryTimer:Cancel();expiryTimer,deadline=nil,nil end
     local root=NativeEconomyCharacterDB
     local now=time()
-    archiveThrough=0
-    local saved=market and E.Table(root.localScans) and root.localScans[market]
-    scans=E.Table(saved) and LocalSeries(saved.hours) and LocalSeries(saved.days) and saved or nil
-    if scans then
-        local today=math.floor(now/86400)
-        for id,p in pairs(scans.prior or {}) do
-            if p.at<now-86400 then scans.prior[id]=nil end
-        end
-        PruneSearch(scans,scans.daily,today-89,86400)
-        PruneSearch(scans,scans.detail,math.floor((now-86400)/900),900)
-        -- Older saves may have a closing search but no direct quote.
-        for bucket in pairs(scans.detail or {}) do
-            archiveThrough=math.max(archiveThrough,bucket*900+899)
-        end
-        for bucket in pairs(scans.daily or {}) do
-            if bucket<today then archiveThrough=math.max(archiveThrough,bucket*86400+86399) end
-        end
+    NativeEconomyDB.prices=NativeEconomyDB.prices or {}
+    if not E.Table(root.localScans) then root.localScans={} end
+    for key,saved in pairs(root.localScans) do
+        if type(key)=="string" and E.Table(saved) then ImportLocal(Database(key),saved,now) end
     end
-    E.LoadDepth(scans,now)
-    if scans and scans.depthAt then Schedule(scans.depthAt,now) end
-    local depth=E.ExpireDepth(now)
-    if depth then Schedule(depth,now) end
-    local data=ns.data
-    online=nil
-    if not E.Table(data) then importStatus="No companion export loaded"
-    elseif data.version~=1 then importStatus="Unsupported or empty companion export"
-    elseif not market or data.market~=market then
-        importStatus="Market mismatch: "..tostring(data.market).." / "..tostring(market)
-    else
-        online={}
-        local function Accept(axis,field,limit,daily)
-            if not Axis(data[axis],limit,now,daily) then return "invalid timestamps" end
-            if not E.Table(data[field]) then return "missing prices" end
-            online[axis],online[field]=data[axis],data[field]
-            archiveThrough=math.max(archiveThrough,data[axis][#data[axis]])
-            return #data[axis].." timestamps"
-        end
-        local daily=Accept("days","daily",90,true)
-        local hourly=Accept("hours","hourly",25,false)
-        local current="missing or invalid"
-        if E.Number(data.updated) and data.updated>0 and data.updated<=now and E.Table(data.current) and next(data.current) then
-            online.current,online.updated=data.current,data.updated
-            current=Fresh(data.updated,now,"Umbral Market") and "fresh" or "last known"
-        end
-        importStatus=market.." · Daily "..daily.." · Intraday "..hourly.." · Quote "..current
-    end
-    scan=scans and scans.hours[#scans.hours]
-    if scan and scan.at>now then scan=nil end
-    prices,updated,source=nil,nil,nil
-    if scan then
-        prices,updated,source=scan.prices,scan.at,"AH scan"
-        Schedule(scan.at,now)
-    end
-    if online and online.updated then
-        Schedule(online.updated,now,providerFresh)
-        if not updated or online.updated>updated then
-            prices,updated,source=online.current,online.updated,"Umbral Market"
-        end
-    end
-    archiveThrough=math.min(now,math.max(archiveThrough,updated or 0))
-    available=prices and next(prices)~=nil
-        or online and (next(online.hourly or {}) or next(online.daily or {}))
-        or scans and (#scans.days>0 or #scans.hours>1 or next(scans.hourEdge or {})
-            or next(scans.dayEdge or {}) or next(scans.detail or {}) or next(scans.daily or {}))
-    searches=scans and E.Table(scans.searches) and scans.searches or nil
-    for id,q in pairs(searches or {}) do
-        if E.Number(id) and id>0 and E.Table(q) and Valid(q.at,q.price,now) then
-            available=true
-            Schedule(q.at,now)
-        end
-    end
-    charts,chartCount,references={},0,{}
-    E.ClearQuotes()
-    return true
-end
-
--- Age changes labels, never the observed amount. Only depth is discarded.
-Expire=function()
-    local now=time()
-    local due=deadline
-    if expiryTimer then expiryTimer:Cancel() end
-    expiryTimer,deadline=nil,nil
-    if scan and scan.at+lifetime>=due and scan.at+lifetime<=now
-        or online and online.updated and online.updated+providerFresh>=due and online.updated+providerFresh<=now
-        or scans and scans.depthAt and scans.depthAt+lifetime<=now then
-        E.ResolvePrices(E.Market())
-        ns.pricesChanged(true)
+    if not market then
+        marketDB={items={},variants={},history={}}
+        importStatus="Unknown market"
         return
     end
-    local depth=E.ExpireDepth(now)
-    if depth then Schedule(depth,now) end
-    if scans and scans.depthAt then Schedule(scans.depthAt,now) end
-    if scan then Schedule(scan.at,now) end
-    if online and online.updated then Schedule(online.updated,now,providerFresh) end
-    for id,q in pairs(searches or {}) do
-        if E.Table(q) and Valid(q.at,q.price,now) then
-            if q.at+lifetime>=due and q.at+lifetime<=now then ns.itemPriceChanged(id) end
-            Schedule(q.at,now)
-        end
+    marketDB=Database(market)
+    scans=E.Table(root.localScans[market]) and root.localScans[market] or {indexed=true}
+    root.localScans[market]=scans
+    scans.hours,scans.days=scans.hours or {},scans.days or {}
+    searches=scans.searches or {}
+    scans.searches=searches
+    for id,p in pairs(scans.prior or {}) do
+        if not E.Table(p) or not E.Number(p.at) or p.at<now-86400 then scans.prior[id]=nil end
+    end
+    PruneSearch(scans,scans.daily,math.floor(now/86400)-89,86400)
+    PruneSearch(scans,scans.detail,math.floor((now-86400)/900),900)
+    E.LoadDepth(scans,now)
+    local data=ns.data
+    if not E.Table(data) then importStatus="No companion export loaded";data=nil
+    elseif data.version~=1 then importStatus="Unsupported companion export";data=nil
+    elseif data.market~=market then
+        importStatus="Market mismatch: "..tostring(data.market).." / "..market
+        data=nil
+    end
+    local hourly=ImportSeries(marketDB,data,true,now)
+    local daily=ImportSeries(marketDB,data,false,now)
+    if data then
+        importStatus=market.." · Daily "..daily.." · Intraday "..hourly
+        -- Only diagnostics still need the header after import.
+        ns.data={market=market,updated=Timestamp(data.updated,now) and data.updated or nil}
     end
 end
-function E.Latest()
-    if deadline and time()>=deadline then Expire() end
-    return prices,updated,source
-end
-function E.HasPrices()
-    E.Latest()
-    return not not available
+
+function E.RecordScan(j)
+    local now=time()
+    for id,p in pairs(j.prices) do
+        if Item(id) then Observe(marketDB.items,id,j.at,p,"AH scan",false,now) end
+    end
+    for token,p in pairs(j.variants) do
+        Observe(marketDB.variants,token,j.at,p,"AH scan",false,now)
+    end
+    charts,chartCount={},0
+    E.CancelPendingTooltips()
+    E.LoadDepth(scans,now)
 end
 
--- Decode an item's archives once per lookup, using the same timestamps
--- and validation for historical estimates and chart observations.
 local function Archive(id,hourly,Add,coverage)
-    local rows=online and online[hourly and "hourly" or "daily"]
+    local history=marketDB.history
+    local rows=history[hourly and "hourly" or "daily"]
     local encoded=rows and rows[id]
     if type(encoded)=="string" then
-        local stamps=online[hourly and "hours" or "days"]
+        local stamps=history[hourly and "hours" or "days"]
         local _,commas=encoded:gsub(",","")
         if commas==#stamps-1 and not encoded:find("[^0-9,]") then
             local read=(encoded..","):gmatch("(%d*),")
             for _,at in ipairs(stamps) do Add(at,tonumber(read()),"Umbral Market",not hourly,true) end
         elseif coverage then coverage.invalid=true end
     end
+    local edges=history[hourly and "hourEdge" or "dayEdge"]
+    local edge=edges and edges[id]
+    if edge then Add(edge.at,edge.price,provider,edge.daily) end
     if scans then
         local block,needle=math.floor(id/64),","..(id%64)..":"
         for _,sample in ipairs(hourly and scans.hours or scans.days) do
@@ -263,7 +373,7 @@ local function Archive(id,hourly,Add,coverage)
         end
         local edges=scans[hourly and "hourEdge" or "dayEdge"]
         local edge=edges and edges[id]
-        if edge then Add(edge.at,edge.price,edge.source or "Local AH",edge.daily) end
+        if E.Table(edge) then Add(edge.at,edge.price,edge.source or "Local AH",edge.daily) end
         local prior=hourly and scans.prior and scans.prior[id]
         if prior then Add(prior.at,prior.price,"AH search") end
         local span=hourly and 900 or 86400
@@ -271,91 +381,25 @@ local function Archive(id,hourly,Add,coverage)
         if axis then
             for bucket in pairs(axis) do
                 local v=axis[bucket] and axis[bucket][id]
-                if v then Add(bucket*span+v%span,math.floor(v/span),"AH search") end
+                if E.Number(bucket) and E.Number(v) then Add(bucket*span+v%span,math.floor(v/span),"AH search") end
             end
         end
     end
 end
 
--- Prefer timed observations to day aggregates, then local data on ties.
-local function Better(at,origin,daily,prev)
-    if not prev or at~=prev.at then return not prev or at>prev.at end
-    if (daily or false)~=(prev.daily or false) then return not daily end
-    return origin~="Umbral Market" or prev.source=="Umbral Market"
-end
-
-local function Lookup(id,now)
-    local cached=references[id]
-    if cached~=nil then return cached or nil end
-    local best
-    local function Consider(at,p,origin,daily)
-        if Valid(at,p,now) and Better(at,origin,daily,best) then
-            best=best or {}
-            best.price,best.at,best.source,best.daily=p,at,origin,daily
-        end
-    end
-    if online and online.current then Consider(online.updated,online.current[id],"Umbral Market") end
-    if scan then Consider(scan.at,scan.prices[id],"AH scan") end
-    local q=searches and searches[id]
-    if E.Table(q) then Consider(q.at,q.price,"AH search") end
-    -- Avoid decoding history if the newest snapshot priced this item.
-    local direct=best and best.at
-    local hourEdge=scans and scans.hourEdge and scans.hourEdge[id]
-    local dayEdge=scans and scans.dayEdge and scans.dayEdge[id]
-    if not direct or direct<archiveThrough
-        or hourEdge and hourEdge.at>=direct or dayEdge and dayEdge.at>=direct then
-        Archive(id,false,Consider)
-        Archive(id,true,Consider)
-    end
-    if best then
-        best.historical=best.daily or best.at~=direct or updated and best.at<updated
-    end
-    references[id]=best or false
-    return best
-end
-
-function E.PriceInfo(id)
-    E.Latest()
+function E.SearchPrice(id,price,at,token)
     local now=time()
-    if issecretvalue(id) then return end
-    if not id then return nil,updated,source,updated and not Fresh(updated,now,source) end
-    if not E.Number(id) or id<=0 then return end
-    local q=Lookup(id,now)
-    if q then
-        return q.price,q.at,q.source,q.historical or not Fresh(q.at,now,q.source),q.daily
-    end
-end
-function E.Price(id)
-    if not E.Number(id) or id<=0 then return end
-    return (E.PriceInfo(id))
-end
-function E.PriceIssue(id)
-    if id then
-        if E.Price(id) then return end
-        return "No recorded price"
-    end
-    return E.HasPrices() and "Item prices · partial coverage" or "No market prices loaded"
-end
-function E.DisplayPrice(id)
-    local price,_,_,estimate=E.PriceInfo(id)
-    return (estimate and "~" or "")..E.Money(price)
-end
-
-function E.SearchPrice(id,price,at)
-    local now=time()
-    E.Latest()
-    if not E.Market() or not Valid(at,price,now) or not Fresh(at,now) then return end
-    if not searches then
-        local root=NativeEconomyCharacterDB
-        if not E.Table(root.localScans) then root.localScans={} end
-        scans=scans or {hours={},days={}}
-        root.localScans[E.Market()]=scans
-        searches={}
-        scans.searches=searches
-    end
+    if not scans or not Item(id) or not Valid(at,price,now) then return end
+    local first=not E.HasPrices()
+    local variantChanged=token and token~=id..":0:0:0" and
+        Observe(marketDB.variants,token,at,price,"AH search",false,now)
+    Observe(marketDB.items,id,at,price,"AH search",false,now)
     local q=searches[id]
     if not E.Table(q) or not Valid(q.at,q.price,now) then q=nil end
-    if q and (q.at>at or q.at==at and q.price==price) then return end
+    if q and q.at>=at then
+        if variantChanged then ns.itemPriceChanged(id,first) end
+        return
+    end
     -- Retain one closing quote per quarter hour and the actual daily low.
     -- The bucket key supplies the coarse timestamp, the remainder is seconds.
     local function Save(field,span,low)
@@ -386,11 +430,7 @@ function E.SearchPrice(id,price,at)
         local key=id*100+days
         if charts[key] then charts[key]=nil;chartCount=chartCount-1 end
     end
-    Schedule(at,now)
-    local first=not available
-    available=true
     searches[id]={price=price,at=at}
-    references[id]=nil
     ns.itemPriceChanged(id,first)
 end
 
@@ -450,11 +490,11 @@ function E.History(id,hourly,days,uncached)
         end
     end)
     if closing then Add(closing.at,closing.price,"AH search") end
-    if online and online.current then Add(online.updated,online.current[id],"Umbral Market") end
-    if scan then Add(scan.at,scan.prices[id],"AH scan") end
+    local scan=scans and scans.hours[#scans.hours]
+    if scan and scan.prices then Add(scan.at,scan.prices[id],"AH scan") end
     local q=searches and searches[id]
     if E.Table(q) then Add(q.at,q.price,"AH search") end
-    local last=Lookup(id,now)
+    local last=marketDB.items[id]
     if last and not (hourly and last.daily) then Add(last.at,last.price,last.source,last.daily) end
     if hourly and #points==0 and last and last.daily and last.at>=start then
         points.dayOnly=last

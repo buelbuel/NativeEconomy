@@ -6,15 +6,17 @@
 
 **Refresh now** restores the validated local export even during cooldown, including after an addon update. After a successful refresh, run `/reload` or choose **Reload local data** on Dashboard. Only the companion contacts the provider.
 
-## Publication and freshness
+## Publication and saved prices
 
 [Data by Umbral Market](https://umbralmarket.com/forever) · [API rules](https://umbralmarket.com/forever/developers.txt)
 
 While open the app checks `/houses` on the existing hourly schedule. The realm set's `updated` is Blizzard's publication time. The faction's `scanned` is Umbral's read time. For example, an EU normal Horde check at 20:09 UTC still returned 19:00, read at 19:15:07. The API describes approximate hourly publication without promising a fixed minute. A fixed offset could miss a later update.
 
-An unchanged publication skips both bulk endpoints. When newer, the companion checks the selected house's `/items` timestamp before fetching `/history`. Equal timestamps add no observation. A failed request, malformed export or regressing timestamp leaves prior validated data in place. Successful writes replace files atomically. The hourly gate survives restarts and manual refreshes. The provider recommends one bulk request per house per hour and enforces 200 requests per minute per IP per endpoint. HTTP 429 responses with longer Retry-After times extend the wait.
+An unchanged publication skips both bulk endpoints. When newer, the companion checks the selected house's `/items` timestamp before fetching `/history`. Equal timestamps add no observation. The hourly gate survives restarts and manual refreshes. The provider recommends one bulk request per house per hour and enforces 200 requests per minute per IP per endpoint. HTTP 429 responses with longer Retry-After times extend the wait.
 
-Age uses the provider's `ts` throughout. The companion labels a snapshot delayed after 90 minutes and expired after three hours. In NativeEconomy 1.5.0-alpha.6, the addon keeps the latest recorded price as a last-known estimate from 90 minutes onward, including when the companion displays “historical data only”. Local prices become last known after 60 minutes. Market depth expires at 60 minutes.
+The displayed snapshot time and age come from the provider’s `ts`. A cached export can be loaded during cooldown. If daily history fails, valid new prices and intraday observations are exported with the previous validated daily section when available. On a first download that section can be empty. Invalid markets and regressing snapshots are rejected. File replacements are atomic.
+
+NativeEconomy 1.5.0-alpha.7 merges the export into account-wide SavedVariables for the matching faction market. It retains prices indefinitely, including items absent from later downloads. Once imported, estimates work with the companion closed or removed, even after an addon update replaces `Data.lua`. The app never needs to run during play. Use **Reload local data** after a download to import it before the file is replaced.
 
 Closing exits by default. Enable the tray checkbox to hide the window on minimize or close. Double-click the icon to restore it or right-click for **Open**, **Refresh now** and **Exit**.
 

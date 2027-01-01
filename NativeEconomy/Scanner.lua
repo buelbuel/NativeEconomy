@@ -124,17 +124,14 @@ local function Store(work,id,p)
 end
 
 local function Commit(j)
-    local root=NativeEconomyCharacterDB
-    if not E.Table(root.localScans) then root.localScans={} end
-    local db=E.LocalScans() or {}
+    local db=E.LocalScans()
     db.hours,db.days=j.hours,j.days
-    root.localScans[j.market]=db
     E.ScanDepth(j,db)
-    local changed=E.ResolvePrices(j.market)
+    E.RecordScan(j)
     Finish(string.format("Scanned %d auctions / %d items",j.total,j.items))
     E.Revisit()
     if E.logDirty then ns.holdingsChanged(false,false,true) end
-    ns.pricesChanged(changed)
+    ns.pricesChanged()
 end
 
 local RunBatch
@@ -163,10 +160,9 @@ local function Process(j)
                 local book=j.depth[id] or {}
                 j.depth[id]=book
                 local link=AH.GetReplicateItemLink(j.index)
-                local suffix
-                if not issecretvalue(link) and type(link)=="string" then
-                    local raw=link:match("item:%d+:[^:]*:[^:]*:[^:]*:[^:]*:[^:]*:([^:|]*)")
-                    if raw then suffix=tonumber(raw) or 0 end
+                local suffix,token=E.LinkVariant(link,id)
+                if token and (not j.variants[token] or price<j.variants[token]) then
+                    j.variants[token]=price
                 end
                 if not suffix or book.suffix and book.suffix~=suffix then book.mixed=true end
                 book.suffix=suffix
@@ -221,7 +217,7 @@ function ns.scanEvent(name)
         -- must not cancel or restart the scan.
         if token.timeout then token.timeout:Cancel();token.timeout=nil end
         request=nil
-        local j={market=token.market,at=time(),total=count,index=0,items=0,prices={},depth={}}
+        local j={market=token.market,at=time(),total=count,index=0,items=0,prices={},variants={},depth={}}
         j.run=function() RunBatch(j) end
         job=j
         ns.scanStatusChanged()
@@ -299,6 +295,6 @@ function ns.searchEvent(event,key)
     E.IndexName(id,nil,book.key and E.Variant(book.key))
     E.Revisit()
     if E.logDirty then ns.holdingsChanged(false,false,true) end
-    if book[1] then E.SearchPrice(id,book[1],now) end
+    if book[1] then E.SearchPrice(id,book[1],now,book.token) end
     E.SearchDepth(id,book,now)
 end

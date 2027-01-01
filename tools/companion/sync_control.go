@@ -15,10 +15,6 @@ import (
 // once per hour. Manual refresh and restarts share this cooldown.
 const syncInterval = time.Hour
 
-// Keep in sync with Prices.lua. Observation age is independent of request timing.
-const freshLifetime = 90 * time.Minute
-const valuationLifetime = 3 * time.Hour
-
 func syncFiles(c config) (attempt, backup string) {
 	prefix := filepath.Join(c.cacheDir, ".ne-sync-"+c.region+"-"+c.ruleset+"-"+c.faction)
 	return prefix + ".attempt", prefix + ".data"
@@ -29,10 +25,11 @@ type retryError struct {
 	until time.Time
 }
 
-// Diagnostic timestamps never control the request gate or price freshness.
+// Diagnostic timestamps never control the request gate or price age.
 type syncTimes struct{ Last, Attempt time.Time }
 type syncReport struct {
 	syncTimes
+	historyErr                     error
 	next                           time.Time
 	snapshot, lastDay              int64
 	count, days, hours             int
@@ -54,11 +51,10 @@ func (r *syncReport) coverage(c config) {
 	header, body, _ := strings.Cut(string(clean[len(preamble):]), "\n")
 	m := exportHeader.FindStringSubmatch(header)
 	days := axis(m[3], 90, time.Now().Unix())
-	if len(days) == 0 {
-		return
-	}
 	r.days = len(days)
-	r.lastDay = days[r.days-1]
+	if r.days > 0 {
+		r.lastDay = days[r.days-1]
+	}
 	if m[4] != "" {
 		r.hours = strings.Count(m[4], ",") + 1
 	}
@@ -96,9 +92,6 @@ func refresh(ctx context.Context, c config, report *syncReport) (time.Time, erro
 		if restoreErr != nil {
 			return next, restoreErr
 		}
-		if stamp == 0 && report.days == 0 {
-			return next, errors.New("no download cached yet")
-		}
 		return next, nil
 	}
 	if restoreErr != nil && !errors.Is(restoreErr, invalidDownload) {
@@ -123,7 +116,7 @@ func refresh(ctx context.Context, c config, report *syncReport) (time.Time, erro
 	// interval between two calls to the same bulk endpoint.
 	next = time.Now().Add(syncInterval)
 	var retry *retryError
-	if errors.As(err, &retry) && retry.until.After(next) {
+	if errors.As(errors.Join(err, report.historyErr), &retry) && retry.until.After(next) {
 		next = retry.until
 	}
 	if e := reserve(next.Add(-syncInterval)); e != nil {

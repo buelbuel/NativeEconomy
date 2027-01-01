@@ -277,10 +277,10 @@ local function Value(items,location,missingItems)
     local basis={}
     if not items then return 0,0,basis end
     for id,n in pairs(items) do
-        local p,at,_,lastKnown,daily=E.PriceInfo(id)
+        local p,at,_,daily=E.PriceInfo(id)
         if p then
             sum=sum+p*n
-            E.IncludePrice(basis,at,lastKnown,daily)
+            E.IncludePrice(basis,at,daily)
         else
             unknown=unknown+n
             if missingItems then
@@ -407,7 +407,7 @@ end
 function E.OwnedTooltip(owner)
     local id=owner:GetParent().itemID
     local total,count,stored,listed,returned,purchased=E.OwnedQuantity(id)
-    local price=E.Price(id)
+    local price=E.Price(id,owner:GetParent().variant)
     local bank,auctions=db.bank,db.auctions
     GameTooltip:SetOwner(owner,"ANCHOR_TOP")
     GameTooltip:SetText((E.ItemInfo(id)))
@@ -418,7 +418,7 @@ function E.OwnedTooltip(owner)
     if purchased>0 then GameTooltip:AddDoubleLine("Uncollected purchases",tostring(purchased),1,1,1,unpack(E.colors.auctions)) end
     GameTooltip:AddDoubleLine("Known total",tostring(total or "—"))
     GameTooltip:AddDoubleLine("Price per unit",E.Money(price),1,1,1,unpack(E.colors.gold))
-    if price then GameTooltip:AddLine(E.PriceStatus(id),.85,.78,.64) end
+    if price then GameTooltip:AddLine(E.PriceStatus(id,owner:GetParent().variant),.7,.7,.7) end
     GameTooltip:AddDoubleLine("Owned value",E.Money(total and price and total*price),1,1,1,unpack(E.colors.inventory))
     if E.Enabled("selling") and E.Enabled("wealth") and not InCombatLockdown() then
         local n,_,_,bound=E.StockListing(id)
@@ -429,8 +429,6 @@ function E.OwnedTooltip(owner)
     local now=time()
     if not E.Enabled("wealth") or not count or not bank or not auctions or db.bankIncomplete or db.ahIncomplete
         or MailIncomplete(now) or valuation.uncertainReturn or valuation.unverifiedSale
-        or now-bank.at>=3600 or now-auctions.at>=3600
-        or (now-db.mail.at>=3600 and (returned+purchased)>0)
         or valuation.expired>0 or auctions.uncertain
         or (auctions.held and auctions.held[id]) then
         GameTooltip:AddLine("Partial holdings · check your bank, auctions and mail.",1,0.7,0.3,true)
@@ -450,27 +448,18 @@ local function Totals(now)
     if not t.ah then t.ah,t.ahMissing,t.ahBasis=Value(t.auctions) end
     t.basis={}
     for _,info in ipairs({t.bagBasis,t.bankBasis,t.ahBasis}) do
-        E.IncludePrice(t.basis,info.oldest,info.lastKnown,info.daily)
+        E.IncludePrice(t.basis,info.oldest,info.daily)
     end
     t.gold,t.net=gold,gold+t.bag+t.bank+t.ah+t.pending
     local unknown=t.bagMissing+t.bankMissing+t.ahMissing
-    local bank=db.bank and now-db.bank.at<3600
-    local ah=db.auctions and now-db.auctions.at<3600
-    local mail=db.mail and now-db.mail.at<3600
-    -- Warnings also depend on scan and reconciliation flags that can
-    -- change without changing any quantities or snapshot ages.
-    t.mailFresh,t.bankFresh,t.ahFresh,t.unknown=mail,bank,ah,unknown
+    t.unknown=unknown
     local notes={}
-    if not loaded then notes[#notes+1]="No market prices"
-    elseif t.basis.lastKnown then notes[#notes+1]="Includes last-known prices" end
-    -- Keep the warning in recorded history. Live pricing has its own footer.
+    if not loaded then notes[#notes+1]="No market prices" end
     t.firstDetail=#notes+1
     if t.bagIncomplete then notes[#notes+1]="Incomplete inventory scan" end
     if unknown>0 then notes[#notes+1]=unknown.." unpriced units" end
-    if not db.bank then notes[#notes+1]="Bank not visited"
-    elseif not bank then notes[#notes+1]="Bank cache older than 1h" end
-    if not db.auctions then notes[#notes+1]="AH not visited"
-    elseif not ah then notes[#notes+1]="AH cache older than 1h" end
+    if not db.bank then notes[#notes+1]="Bank not visited" end
+    if not db.auctions then notes[#notes+1]="AH not visited" end
     if db.bankIncomplete then notes[#notes+1]="Incomplete bank scan" end
     if db.ahIncomplete or (db.auctions and (db.auctions.uncertain or db.auctions.held)) then
         notes[#notes+1]="Uncertain listings · refresh owned auctions"
@@ -479,7 +468,7 @@ local function Totals(now)
     if t.unverifiedSale then notes[#notes+1]="Sale awaiting mailbox confirmation" end
     if db.mailIncomplete or t.mailExpired or t.uncertainReturn or (db.mail and db.mail.partial) then
         notes[#notes+1]="Incomplete auction mail · check inbox"
-    elseif not mail and (t.pending>0 or t.returned+t.purchased>0) then notes[#notes+1]="Check auction mail" end
+    end
     if t.expired>0 then notes[#notes+1]=t.expired.." expired cached auctions" end
     t.notes,t.reason,t.complete=notes,table.concat(notes,"; "),#notes==0
     return t
@@ -564,9 +553,6 @@ local function OnExpiry()
 end
 local function ScheduleExpiry(t,now)
     local deadline=t.expires
-    if t.bankFresh then deadline=math.min(deadline,db.bank.at+3600) end
-    if t.ahFresh then deadline=math.min(deadline,db.auctions.at+3600) end
-    if t.mailFresh and (t.returned+t.purchased>0 or t.pending>0) then deadline=math.min(deadline,db.mail.at+3600) end
     if deadline==expiryAt then return end
     if expiryTimer then expiryTimer:Cancel();expiryTimer=nil end
     expiryAt=deadline
@@ -662,14 +648,14 @@ local function AssetTooltip(owner)
         local top={}
         for id,n in pairs(items) do
             units,kinds=units+n,kinds+1
-            local price,_,_,lastKnown=E.PriceInfo(id)
+            local price=E.Price(id)
             if price then
                 local amount=price*n
                 local pos=#top+1
                 while pos>1 and top[pos-1].amount<amount do pos=pos-1 end
                 if pos<=5 then
                     top[5]=nil
-                    table.insert(top,pos,{id=id,n=n,amount=amount,lastKnown=lastKnown})
+                    table.insert(top,pos,{id=id,n=n,amount=amount})
                 end
             end
         end
@@ -679,7 +665,7 @@ local function AssetTooltip(owner)
         local basis=t[key.."Basis"]
         if basis and basis.oldest then GameTooltip:AddLine(E.EstimateNote(basis),.85,.78,.64) end
         for _,item in ipairs(top) do
-            GameTooltip:AddDoubleLine(E.ItemInfo(item.id).." ×"..item.n,(item.lastKnown and "~" or "")..E.Money(item.amount),1,1,1,unpack(E.colors.gold))
+            GameTooltip:AddDoubleLine(E.ItemInfo(item.id).." ×"..item.n,E.Money(item.amount),1,1,1,unpack(E.colors.gold))
         end
         GameTooltip:AddLine(key=="ah" and "Pending gold is separate from cash." or "Unbound items only",0.7,0.7,0.7)
     end
@@ -740,6 +726,7 @@ function ns.dashboard(parent,prepareOnly)
             if not t then return end
             GameTooltip:SetOwner(self,"ANCHOR_TOP")
             GameTooltip:SetText("Valuation details")
+            if t.basis.oldest then GameTooltip:AddLine(E.EstimateNote(t.basis),.7,.7,.7) end
             for i=t.firstDetail,#t.notes do GameTooltip:AddLine(t.notes[i],unpack(E.colors.missing)) end
             local list={}
             if t.unknown and t.unknown>0 then
@@ -823,7 +810,7 @@ function ns.dashboard(parent,prepareOnly)
         end)
         load:SetScript("OnEnter",function(self)
             GameTooltip:SetOwner(self,"ANCHOR_TOP");GameTooltip:SetText("Reload local data")
-            GameTooltip:AddLine("Reloads the UI to read local prices. Run the companion first to download updates.",1,1,1,true);GameTooltip:Show()
+            GameTooltip:AddLine("Reloads the UI and merges any companion export into saved prices.",1,1,1,true);GameTooltip:Show()
         end)
         load:SetScript("OnLeave",function() GameTooltip:Hide() end)
     end

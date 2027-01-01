@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.0-alpha.7 (development)
+
+- Share retained prices across characters on the same faction market. Import existing scan and search history as each character logs in. Merge companion observations and keep compact provider history across export replacements.
+- Keep estimates available indefinitely. Show neutral source and age information and the oldest contributing price for holdings and recipes. Identify missing reagents or outputs. Listing depth still requires recent local observations.
+- Show the actual snapshot time and age in the optional Windows companion. Save new prices even when daily history is unavailable and treat cached downloads and cooldowns as normal.
+
 ## 1.5.0-alpha.6 (development)
 
 - Bind **Inspect hovered item** in Blizzard Keybindings for bags, professions and Auction House items. Check Alt + right-click on release and report the last inspection in `/ne status` without repeated chat warnings.

@@ -189,21 +189,26 @@ func update() {
 	switch {
 	case r.err != nil:
 		message = "Download failed"
-		if r.days > 0 {
+		if r.days > 0 || r.snapshot > 0 {
 			message += " — previous data retained"
 		}
 		if r.downloaded {
 			message = "Download saved — status update failed"
 		}
 		if r.limited {
-			message = "Rate limit active"
+			message = "Could not restore local data"
 		}
 		message += ". " + r.err.Error()
 		if app.hidden {
 			tray(1, message)
 		}
 	case r.limited:
-		message = "Rate limit active. Cached data ready. Use /reload in WoW."
+		message = "Waiting for the next scheduled check."
+		if r.snapshot > 0 || r.days > 0 {
+			message = "Cached data ready. Use /reload in WoW."
+		}
+	case r.historyErr != nil:
+		message = "New prices ready. Daily history unavailable this check. Use /reload in WoW."
 	case r.unchanged:
 		message = "No newer snapshot available. Previous data retained."
 	default:
@@ -219,7 +224,7 @@ func formatTime(t time.Time) string {
 	return t.Local().Format(time.DateTime)
 }
 
-// Repaint at age boundaries without contacting the provider.
+// Update the displayed observation age without contacting the provider.
 func updateAge() {
 	if app.ageTimer != nil {
 		app.ageTimer.Stop()
@@ -229,13 +234,8 @@ func updateAge() {
 		return
 	}
 	age := time.Since(time.Unix(app.stamp, 0))
-	state := "Fresh snapshot"
-	if age >= valuationLifetime {
-		state = "Expired snapshot — historical data only"
-	} else if age >= freshLifetime {
-		state = "Delayed snapshot — estimates available"
-	}
-	setText(app.age, fmt.Sprintf("%dm  ·  %s", int(age/time.Minute), state))
+	minutes := int(age / time.Minute)
+	setText(app.age, fmt.Sprintf("%dh %dm ago", minutes/60, minutes%60))
 	app.ageTimer = time.AfterFunc(time.Minute-age%time.Minute, func() { post.Call(app.hwnd, wmAge, 0, 0) })
 }
 

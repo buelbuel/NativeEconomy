@@ -69,7 +69,7 @@ func get(ctx context.Context, endpoint string, query url.Values, dst any) error 
 	if err != nil {
 		return err
 	}
-	req.Header.Set("User-Agent", "NativeEconomy-Companion/1.5.0-alpha.1")
+	req.Header.Set("User-Agent", "NativeEconomy-Companion/1.5.0-alpha.7")
 	req.Header.Set("Accept", "application/json")
 	res, err := client.Do(req)
 	if err != nil {
@@ -132,28 +132,13 @@ func currentPrices(r itemsResponse) (map[int]int64, error) {
 	prices := make(map[int]int64)
 	for _, row := range r.Rows {
 		if len(row) <= idCol || len(row) <= variantCol || len(row) <= priceCol {
-			return nil, errors.New("short current-price row")
-		}
-		var id int
-		var variant string
-		var price int64
-		if err := json.Unmarshal(row[idCol], &id); err != nil {
-			return nil, err
-		}
-		if id <= 0 || string(row[variantCol]) == "null" {
-			return nil, errors.New("invalid current-price item or variant")
-		}
-		if err := json.Unmarshal(row[variantCol], &variant); err != nil {
-			return nil, err
-		}
-		if variant != "" {
 			continue
 		}
-		if err := json.Unmarshal(row[priceCol], &price); err != nil {
-			return nil, err
-		}
-		if price <= 0 {
-			return nil, errors.New("invalid current buyout")
+		var id int
+		var price int64
+		if json.Unmarshal(row[idCol], &id) != nil || id <= 0 || string(row[variantCol]) != `""` ||
+			json.Unmarshal(row[priceCol], &price) != nil || price <= 0 {
+			continue
 		}
 		if p, ok := prices[id]; !ok || price < p {
 			prices[id] = price
@@ -185,30 +170,26 @@ func dailyPrices(r historyResponse) (map[int][]int64, error) {
 	out := make(map[int][]int64, len(r.Items))
 	for key, rows := range r.Items {
 		id, err := strconv.Atoi(key)
-		if err != nil || id <= 0 {
-			return nil, fmt.Errorf("invalid item id %q", key)
+		if err != nil || id <= 0 || len(rows) != len(r.Days) {
+			continue
 		}
-		if len(rows) != len(r.Days) {
-			return nil, fmt.Errorf("item %d: daily length mismatch", id)
-		}
-		values := make([]int64, len(rows))
+		var values []int64
 		for i, row := range rows {
-			if row == nil {
+			var price int64
+			if len(row) <= priceCol || json.Unmarshal(row[priceCol], &price) != nil || price <= 0 {
 				continue
 			}
-			if len(row) <= priceCol {
-				return nil, fmt.Errorf("item %d: short daily row", id)
-			}
-			var price int64
-			if err := json.Unmarshal(row[priceCol], &price); err != nil {
-				return nil, fmt.Errorf("item %d: invalid daily price: %w", id, err)
-			}
-			if price <= 0 {
-				return nil, fmt.Errorf("item %d: invalid daily buyout", id)
+			if values == nil {
+				values = make([]int64, len(rows))
 			}
 			values[i] = price
 		}
-		out[id] = values
+		if values != nil {
+			out[id] = values
+		}
+	}
+	if len(out) == 0 {
+		return nil, errors.New("no valid daily prices")
 	}
 	return out, nil
 }
@@ -311,11 +292,11 @@ func writeSeries(w io.Writer, name string, series map[int][]int64) {
 }
 
 // Only constant strings and validated integers are emitted as Lua source.
-func luaData(market string, updated int64, days, hours []int64, daily, hourly map[int][]int64, current map[int]int64) []byte {
+func luaData(market string, updated int64, days, daily string, hours []int64, hourly map[int][]int64, current map[int]int64) []byte {
 	var b strings.Builder
 	b.WriteString(preamble)
-	fmt.Fprintf(&b, "ns.data={version=1,market=%q,updated=%d,days={%s},hours={%s},\n", market, updated, numbers(days), numbers(hours))
-	writeSeries(&b, "daily", daily)
+	fmt.Fprintf(&b, "ns.data={version=1,market=%q,updated=%d,days={%s},hours={%s},\n", market, updated, days, numbers(hours))
+	b.WriteString(daily)
 	writeSeries(&b, "hourly", hourly)
 	fmt.Fprintln(&b, "current={")
 	for _, id := range keys(current) {
@@ -343,6 +324,26 @@ func atomicWrite(path string, data []byte) error {
 		return err
 	}
 	return os.Rename(f.Name(), path)
+}
+
+func downloadDaily(ctx context.Context, c config, house int, report *syncReport) (string, string, error) {
+	var history historyResponse
+	if err := get(ctx, "/history", url.Values{"region": {c.region}, "house": {strconv.Itoa(house)}}, &history); err != nil {
+		return "", "", err
+	}
+	if history.Region != c.region || history.House != house {
+		return "", "", errors.New("wrong history market")
+	}
+	daily, err := dailyPrices(history)
+	if err != nil {
+		return "", "", err
+	}
+	if history.Days[len(history.Days)-1] < report.lastDay {
+		return "", "", errors.New("daily history moved backwards")
+	}
+	var rows strings.Builder
+	writeSeries(&rows, "daily", daily)
+	return numbers(history.Days), rows.String(), nil
 }
 
 func syncPrices(ctx context.Context, c config, latest int64, report *syncReport) error {
@@ -402,27 +403,15 @@ func syncPrices(ctx context.Context, c config, latest int64, report *syncReport)
 		report.unchanged = true
 		return nil
 	}
-	var history historyResponse
-	if err := get(ctx, "/history", url.Values{"region": {c.region}, "house": {strconv.Itoa(house)}}, &history); err != nil {
-		return err
-	}
-	if history.Region != c.region || history.House != house {
-		return errors.New("wrong history market")
-	}
-	if len(history.Items) == 0 {
-		return errors.New("empty daily history; preserving previous data")
-	}
-	daily, err := dailyPrices(history)
-	if err != nil {
-		return err
-	}
-	if history.Days[len(history.Days)-1] < report.lastDay {
-		return errors.New("daily history moved backwards")
+	days, daily, historyErr := downloadDaily(ctx, c, house, report)
+	report.historyErr = historyErr
+	if historyErr != nil {
+		days, daily = cachedDaily(c)
 	}
 	addSnapshot(&cached, snapshot{TS: items.TS, Prices: current})
 	hours, hourly := hourlyPrices(cached)
 	market := expectedMarket(c)
-	data := luaData(market, items.TS, history.Days, hours, daily, hourly, current)
+	data := luaData(market, items.TS, days, daily, hours, hourly, current)
 	if m, ts, _, e := projection(data); e != nil || m != market || ts != items.TS {
 		return invalidDownload
 	}
@@ -442,7 +431,7 @@ func syncPrices(ctx context.Context, c config, latest int64, report *syncReport)
 	}
 	report.Last = time.Now()
 	report.snapshot = items.TS
-	report.count, report.days, report.hours = len(current), len(history.Days), len(hours)
+	report.count, report.days, report.hours = len(current), len(axis(days, 90, time.Now().Unix())), len(hours)
 	report.downloaded = true
 	return nil
 }

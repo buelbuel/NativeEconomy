@@ -19,9 +19,18 @@ Before packaging, fetch again and compare the complete feature and module invent
 - Keep this addon independently installable, versioned and releasable. Register its own Blizzard Settings category. Use local preferences, with Native by default. Follow the [visual reference](https://github.com/buelbuel/NativeSuite/blob/stabilization/independent-addons/docs/ui-style.md) for Modern where useful.
 - No shared runtime, provider discovery, cross-addon settings, forced themes, global skins, compatibility layers or migration frameworks.
 - Check Forever's FrameXML and API documentation. Prefer events and bounded updates. Preserve secure handlers and respect combat restrictions. A post-hook or delayed call cannot establish taint safety.
-- Keep observed prices, valuation estimates and recorded transactions distinct. Preserve price freshness, direct History charts, item inspection, Favorites and docking. Keep the optional Umbral Market importer separate.
+- Keep observed prices, valuation estimates and recorded transactions distinct. Preserve direct History charts, item inspection, Favorites and docking. Keep the optional Umbral Market importer separate.
 - Keep the Market and Profit experiments on their own branches. Sales and Split Ledger remain research.
 - Leave Blizzard's bags, Auction House and professions in control of their windows. Limit appearance to the economy window and its own tooltip.
+
+## Permanent price policy
+
+Collect continuously. Retain knowledge. Improve with use.
+
+- Every valid scan, search and optional import feeds `NativeEconomyDB.prices[market]`. Keep Forever region, realm group and faction isolated. All estimates use `E.PriceInfo` or its amount accessor `E.Price`.
+- Never expire prices, replace a market on import, infer zero from missing listings or substitute download time for observation time. Resolve by timestamp, precision and local origin. Identify daily lows. Show source and age once.
+- Bound chart data separately and retain predecessors. Only observed listing depth has a short lifetime. Keep wealth, transactions and reconciliation character-specific. Never reprice historical balances.
+- Preserve the companion’s hourly gate, Retry-After handling and local reload. The game must remain useful without the companion or its export.
 
 ## Verification and delivery
 

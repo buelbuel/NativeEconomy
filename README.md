@@ -2,7 +2,7 @@
 
 **Understand your economy.**
 
-Development build `1.5.0-alpha.6` for manual testing. This addon has its own Settings page and needs no other NativeSuite addon.
+Development build `1.5.0-alpha.7` for manual testing. This addon has its own Settings page and needs no other NativeSuite addon.
 
 Market prices, wealth and auction tracking for World of Warcraft: Forever. Part of [NativeSuite](https://github.com/buelbuel/NativeSuite). Works independently.
 
@@ -38,23 +38,25 @@ Open `/ne wealth` to compare **Net Worth** (mint) and **Gold** (gold) on a share
 
 Both lines connect recorded balances. Faint unshaded segments cross interruptions or missing readings, including reloads. Shading follows Net Worth down to the labeled lower bound, which can be above zero. Each line starts with its own last known value at the left edge if available. A faint horizontal reference means there were no new observations for that series. A single reading with no predecessor appears as a short vertical tick at its timestamp. The same conventions apply to item prices. References are excluded from summaries and medians.
 
-Hover for the timestamp, exact amount and any recorded breakdown and warnings. Older observations cannot supply missing component values. Unpriced units, an incomplete bank read or expired listings can reduce the estimate until coverage returns. The footer shows the oldest contributing price and flags last-known estimates. Compare components and warnings on either side of a spike before attributing it to a transaction.
+Hover for the timestamp, exact amount and any recorded breakdown and warnings. Older observations cannot supply missing component values. Unpriced units, an incomplete bank read or expired listings can reduce the estimate until coverage returns. The footer shows the oldest contributing price and the details tooltip lists unpriced holdings. Compare components and warnings on either side of a spike before attributing it to a transaction.
 
-## History and depth
+## Saved prices, history and depth
 
-Outside the transaction tab, switch between **History** and **Market depth** in the shared inspector. Depth shows the latest complete scan or detailed search for that base item, including quantities and cumulative supply. A specific search can cover just one variant. Commodity results may group listings. Browse and companion prices supply no depth.
+A scan in town, a search for one item or a companion import adds to your account’s price knowledge. Leave the capital for weeks and those prices still support tooltips, crafting, selling advice and Net Worth. The source and age appear together. They describe the observation, not a promise that an auction is still available.
 
-Searches retain quarter-hour closing observations for 24 hours, the preceding change within a bucket and daily lows for 90 UTC days. Local scans, searches and optional companion data share a chart. Hover for source and time. Day-only observations are marked as such. History groups variants by base item ID. Local records are saved per character and isolated by region, ruleset and faction.
+Forever has separate faction houses for each region and realm type. Characters using the same house share saved estimates. At first login on each character, NativeEconomy reads its existing scan and search history, including chart boundaries. WoW only loads one character’s save at a time. No new scan is needed. Wealth, transactions, Favorites and local chart samples remain with the character.
 
-The newest valid unit price for the item in the same faction market wins. Local observations win timestamp ties. A newer snapshot that omits an item leaves its previous price available. Day-only observations keep their UTC date without an invented time.
+The newest valid observation for an item wins. At the same timestamp a direct ask takes priority over a UTC daily low, then local data wins a tie. Missing listings and invalid prices leave the previous estimate intact. A daily low has a date only. Downloading or reloading never changes the observation time. Watchlist and auction entries can use detailed search keys, and scans can distinguish random suffixes. Charts, aggregate holdings and companion data use base item IDs.
 
-**Latest Price** and **Owned Value** stay available as long as a price is recorded. Local observations become last known after 60 minutes and Umbral observations after 90 minutes. Older or history-only prices still support holdings, Net Worth, crafting and selling estimates. A tilde (~) marks these estimates in lists. The source and age appear once in the inspector. Downloading or reloading never resets the observation time.
+Outside the transaction tab, switch between **History** and **Market depth** in the shared inspector. Searches retain quarter-hour closes for 24 hours, the preceding change within a bucket and daily lows for 90 UTC days. The account also retains compact Umbral history. Older chart data rolls off independently of saved prices. Hover a point for its source and time.
+
+Depth shows the latest complete local scan or detailed search, including quantities and cumulative supply. A specific search can cover just one variant. Commodity results may group listings. Browse and companion prices supply no depth.
 
 **Market depth** requires actual local listings less than 60 minutes old. Last-known prices cannot supply depth, confirm a listing or change a recorded transaction. Check the Auction House before trading.
 
 ## Recipe margins
 
-Hover the signed amount on a profession row for net proceeds, material cost, estimated margin per craft and the oldest observation used. Green indicates a gain, red a loss. A tilde (~) marks a last-known input or output. The ≥ sign uses minimum output for a variable yield. A dash means the recipe cannot be priced. For supported recipes the tooltip identifies the first item without a price.
+Hover the signed amount on a profession row for net proceeds, material cost, estimated margin per craft and the oldest observation used. Green indicates a gain, red a loss. The ≥ sign uses minimum output for a variable yield. A dash means the recipe cannot be priced. For supported recipes the tooltip identifies the first item without a price.
 
 Required materials count at their full market cost even when owned. Forever exposes offers at the open merchant and an item's vendor resale value. Neither establishes a generally available purchase cost. Missing quotes therefore stay unknown. These margins do not track realized profit.
 
@@ -84,7 +86,7 @@ Visit the character bank, Blizzard’s Auctions tab and the full inbox to refres
 
 ## Optional companion
 
-An addon update can replace generated `Data.lua` with the empty bundled file. Check the companion points to the active `_forever_/Interface/AddOns/NativeEconomy` directory and the correct market. Choose **Refresh now** to restore the validated cache, then **Reload local data** in Dashboard. The button reloads the UI and reads the local file. Only the companion downloads data.
+The companion is optional. Once imported, prices survive closing or uninstalling it and replacing or removing `Data.lua`. Before updating an older version, back up a generated export if you have never imported it into this build. The ZIP includes an empty stub. Check the companion points to the active `_forever_/Interface/AddOns/NativeEconomy` directory and the correct market. Choose **Refresh now** to restore the validated cache, then **Reload local data** in Dashboard. The button reloads the UI and reads the local file. Only the companion downloads data.
 
 Use `/ne status` for Peacebloom (2447), or `/ne status <itemID>`. Accepted timestamps describe the entire market. The item lines count positive observations in the last 90 UTC days and 24 hours. Coincident times share one chart point. Provider coverage varies by item. Intraday coverage accumulates from companion snapshots. The item status reports the selected source and age or explains why no estimate is available.
 
