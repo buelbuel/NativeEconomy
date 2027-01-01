@@ -346,7 +346,6 @@ function E.RecordScan(j)
         Observe(marketDB.variants,token,j.at,p,"AH scan",false,now)
     end
     charts,chartCount={},0
-    E.CancelPendingTooltips()
     E.LoadDepth(scans,now)
 end
 

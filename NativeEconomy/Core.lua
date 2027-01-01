@@ -83,6 +83,8 @@ function E.Median(points)
     return points.median
 end
 
+-- The bounded history cache owns points.median. Searches evict the item,
+-- scans clear the cache and a new UTC day changes the seven-day window.
 function E.Median7(id)
     return E.Median(E.History(id,false,7))
 end
@@ -165,10 +167,9 @@ function E.Value(label, value, color)
 end
 
 local tooltips={}
-local function FinishPrices(tooltip,id,token)
-    local median=E.Median7(id)
-    if median then tooltip:AddDoubleLine("7d Median",E.Money(median),.65,.65,.65,unpack(E.colors.gold)) end
-    tooltip:AddLine(E.PriceStatus(id,token),.7,.7,.7)
+local function TooltipValues(id,token)
+    local price=E.Price(id,token)
+    if price then return price,E.Median7(id),E.PriceStatus(id,token) end
 end
 
 local function AddPrices(tooltip,data)
@@ -184,8 +185,11 @@ local function AddPrices(tooltip,data)
     local count,location,info,bound,token=TooltipStack(tooltip,id)
     if entry and entry.id==id then token=entry.variant end
     if not token and info then token=select(2,E.LinkVariant(info.hyperlink,id)) end
-    local price=E.Price(id,token)
+    local price,median,status=TooltipValues(id,token)
     state.id,state.token=id,token
+    state.price,state.median,state.status=price,median,status
+    state.minimum=E.Enabled("selling") and E.MinimumProfit()
+    state.shift=IsShiftKeyDown()
     if not E.Number(count) or count<1 then count=1 end
     if price then
         tooltip:AddDoubleLine("AH / unit",E.Money(price),.85,.75,.42,unpack(E.colors.gold))
@@ -196,31 +200,16 @@ local function AddPrices(tooltip,data)
         tooltip:AddLine(E.PriceIssue(id),unpack(E.colors.missing))
     end
     E.AddSelling(tooltip,id,count,price,data,location,info,bound)
-    state.pending=price~=nil
-    if price and not state.queued then
-        state.queued=true
-        C_Timer.After(0,state.complete)
-    end
+    -- Blizzard sizes and shows the tooltip immediately after this post-call.
+    if median then tooltip:AddDoubleLine("7d Median",E.Money(median),.65,.65,.65,unpack(E.colors.gold)) end
+    if status then tooltip:AddLine(status,.7,.7,.7) end
 end
 
 local function InstallTooltips()
     for _,tooltip in ipairs({GameTooltip,ItemRefTooltip,E.Tooltip()}) do
         local state={}
         tooltips[tooltip]=state
-        tooltip:HookScript("OnTooltipCleared",function() state.id,state.pending=nil,nil end)
-        -- Several items may pass under the mouse in one frame. Only decode
-        -- the last one if this tooltip is still displaying it.
-        state.complete=function()
-            state.queued=false
-            local id=state.id
-            if not id or not state.pending or not E.Enabled("tooltip") or InCombatLockdown() or tooltip:IsForbidden()
-                or not tooltip:IsVisible() then return end
-            local data=tooltip:GetPrimaryTooltipData()
-            if E.Table(data) and TooltipItemID(tooltip,data)==id then
-                FinishPrices(tooltip,id,state.token)
-                tooltip:Show()
-            end
-        end
+        tooltip:HookScript("OnTooltipCleared",function() wipe(state) end)
     end
     TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item,AddPrices)
 end
@@ -394,22 +383,31 @@ function E.PriceStatus(id,token)
     if not at then return E.PriceIssue(id) end
     return source..(daily and " daily low" or "").." · "..Age(at,daily)
 end
-function E.CancelPendingTooltips()
-    for _,state in pairs(tooltips) do state.pending=nil end
+local function NeedsRefresh(state,batch)
+    if batch.tooltips then
+        local minimum=E.Enabled("selling") and E.MinimumProfit()
+        if not E.Enabled("tooltip") or state.minimum~=minimum
+            or minimum and state.shift~=IsShiftKeyDown() then return true end
+    end
+    -- A false item flag only updates depth. A repeated search may also
+    -- advance the timestamp without changing the displayed age or median.
+    if not batch.all and not batch.items[state.id] then return false end
+    local price,median,status=TooltipValues(state.id,state.token)
+    return state.price~=price or state.median~=median or state.status~=status
 end
+
 local function RefreshTooltips(batch)
+    if InCombatLockdown() then return end
     for tooltip,state in pairs(tooltips) do
         if not tooltip:IsForbidden() and tooltip:IsVisible() then
             local owner=tooltip:GetOwner()
             local custom=owner and not owner:IsForbidden() and owner.neRefresh
-            local id=state.id
-            if custom and not id then
-                local item=owner.GetElementData and owner:GetElementData()
-                id=item and item.id or owner:GetParent().itemID
-            end
-            if batch.tooltips or batch.all or batch.items[id]~=nil or (batch.ownedTooltip and custom==E.OwnedTooltip) then
-                if custom and not InCombatLockdown() then owner:neRefresh()
-                elseif state.id then tooltip:RebuildFromTooltipInfo() end
+            if state.id then
+                if NeedsRefresh(state,batch) then
+                    if custom then owner:neRefresh() else tooltip:RebuildFromTooltipInfo() end
+                end
+            elseif custom and (batch.tooltips or batch.ownedTooltip and custom==E.OwnedTooltip) then
+                owner:neRefresh()
             end
         end
     end
@@ -424,8 +422,10 @@ local function FlushViews()
     if batch.crafting then ns.refreshRecipes(batch.crafting) end
     painting=batch
     ns.refreshWindow(batch)
-    painting=nil
+    -- Keep requests raised by a refresh in this batch, never queue a
+    -- second refresh from the tooltip callback itself.
     RefreshTooltips(batch)
+    painting=nil
 end
 function ns.queueViews()
     if not pending then
@@ -439,7 +439,8 @@ function E.RefreshOwnedTooltip()
     batch.ownedTooltip=true
 end
 function E.RefreshTooltips()
-    ns.queueViews().tooltips=true
+    local batch=painting or ns.queueViews()
+    batch.tooltips=true
 end
 function ns.pricesChanged()
     local batch=ns.queueViews()

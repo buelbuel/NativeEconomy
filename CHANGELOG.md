@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.0-alpha.8 (development)
+
+- Draw prices, selling advice, the seven-day median and observation details together to prevent tooltip height changes during hover. Skip redundant tooltip rebuilds on repeated Auction House updates.
+
 ## 1.5.0-alpha.7 (development)
 
 - Share retained prices across characters on the same faction market. Import existing scan and search history as each character logs in. Merge companion observations and keep compact provider history across export replacements.
