@@ -21,6 +21,7 @@ Reconcile.lua
 Wealth.lua
 Crafting.lua
 Favorites.lua
+Activity.lua
 Accounts.lua
 Watchlist.lua
 BagIntegration.lua
