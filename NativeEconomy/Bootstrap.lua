@@ -31,9 +31,9 @@ SlashCmdList.NATIVECONOMY = function(msg)
         ns.openWealth()
         return
     end
-    if msg=="history" then ns.openHistory();return end
+    if msg=="history" then ns.openView("transactions");return end
     if msg == "search" then
-        ns.openTab(5)
+        ns.openView("allItems")
         return
     end
     if msg=="price" or msg:match("^price%s") then

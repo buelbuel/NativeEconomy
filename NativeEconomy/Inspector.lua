@@ -238,7 +238,7 @@ function ns.open(value)
     local GameTooltip=_G.GameTooltip
     if issecretvalue(value) then return end
     -- Explicit searches need no access to the live Blizzard tooltip.
-    if InCombatLockdown() then return ns.openTab(5,false,value or "") end
+    if InCombatLockdown() then return ns.openView("allItems",false,value or "") end
     if not value or value == "" then
         if GameTooltip:IsShown() then
             local _, link = GameTooltip:GetItem()
@@ -251,5 +251,5 @@ function ns.open(value)
         end
     end
     if issecretvalue(value) then return end
-    ns.openTab(5,false,value or "")
+    ns.openView("allItems",false,value or "")
 end

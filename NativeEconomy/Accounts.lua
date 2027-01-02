@@ -3,13 +3,8 @@ local E=ns.economy
 local views={"All","Sales","Purchases","Returns"}
 local mode,days=1,90
 local tip=E.Tooltip()
-local columns={{"Item","name",140},{"Qty","quantity",44},{"Type","kind",80},{"Amount","value",108},{"Date","at",96}}
-local itemColumns={{"Item","name",182},{"Sold","quantity",56},{"Avg. Net","average",110},{"Net Sales","net",120}}
-function E.AccountMode(index)
-    mode=index or mode
-    if mode==5 then return itemColumns,"net" end
-    return columns,"at"
-end
+E.transactionColumns={{"Item","name",140},{"Qty","quantity",44},{"Type","kind",80},{"Amount","value",108},{"Date","at",96}}
+E.salesColumns={{"Item","name",182},{"Sold","quantity",56},{"Avg. Net","average",110},{"Net Sales","net",120}}
 local function Money(value) return E.Money(value,true) end
 local function Date(at) return date("%d %b %Y %H:%M",at) end
 local function Amount(a)
@@ -125,10 +120,10 @@ function E.SalesTip(tip,t)
     end
 end
 
-function E.AccountRows(f,add)
+function E.AccountRows(f,add,byItem)
     local t=Activity(f)
     local count=0
-    if mode==5 then
+    if byItem then
         for key,group in pairs(t.items) do
             local item=add(group.id,key,group)
             if item then
@@ -166,8 +161,8 @@ function E.AccountControls(f,change)
     bar.views,bar.periods={},{}
     local panel=CreateFrame("Frame",nil,bar)
     bar.summary=panel
-    panel:SetPoint("TOPLEFT",20,-70)
-    panel:SetSize(468,74)
+    panel:SetPoint("TOPLEFT",20,-99)
+    panel:SetSize(468,70)
     panel:EnableMouse(true)
     panel:SetScript("OnEnter",Details)
     panel:SetScript("OnLeave",E.HideTip)
@@ -184,31 +179,27 @@ function E.AccountControls(f,change)
     end
     panel.caption=E.Text(panel,"GameFontDisableSmall",0,-55,468)
     for i,d in ipairs(E.periods) do
-        bar.periods[i]=E.Button(bar,E.PeriodLabel(d),258+(i-1)*58,-44,56,function()
+        bar.periods[i]=E.Button(bar,E.PeriodLabel(d),258+(i-1)*58,-72,56,function()
             days=d
             change()
         end,nil,false,true)
     end
-    bar.transactions=E.Button(bar,"Transactions",20,-145,109,function() change(1) end,nil,false,true)
-    bar.items=E.Button(bar,"By Item",131,-145,74,function() change(5) end,nil,false,true)
-    bar.hint=E.Text(bar,"GameFontDisableSmall",219,-150,269)
+    bar.hint=E.Text(bar,"GameFontDisableSmall",520,-77,269)
     bar.hint:SetText("Sold includes units awaiting payment")
-    local x=215
+    local x=520
     local widths={44,56,91,76}
     for i,title in ipairs(views) do
-        bar.views[i]=E.Button(bar,title,x,-145,widths[i],function() change(i) end,nil,false,true)
+        bar.views[i]=E.Button(bar,title,x,-72,widths[i],function() mode=i;change() end,nil,false,true)
         x=x+widths[i]+2
     end
     function bar:Reset() panel.activity=nil end
-    function bar:Activate(active)
+    function bar:Activate(active,byItem)
         self:SetShown(active)
         if not active then return end
-        self.transactions:SetEnabled(mode==5)
-        self.items:SetEnabled(mode~=5)
-        self.hint:SetShown(mode==5)
+        self.hint:SetShown(byItem)
         for i,b in ipairs(self.periods) do b:SetEnabled(E.periods[i]~=days) end
         for i,b in ipairs(self.views) do
-            b:SetShown(mode~=5)
+            b:SetShown(not byItem)
             b:SetEnabled(i~=mode)
         end
         f.scroll:SetPoint("TOPLEFT",20,-191)

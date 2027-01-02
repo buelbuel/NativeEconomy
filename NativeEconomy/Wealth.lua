@@ -679,7 +679,7 @@ local function AssetTooltip(owner)
 end
 
 function ns.openWealth()
-    ns.openTab(0)
+    ns.openView("overview")
 end
 
 function ns.dashboard(parent,prepareOnly)

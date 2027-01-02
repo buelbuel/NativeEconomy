@@ -23,7 +23,7 @@ Crafting.lua
 Favorites.lua
 Activity.lua
 Accounts.lua
-Watchlist.lua
+Window.lua
 BagIntegration.lua
 Settings.lua
 Bootstrap.lua
