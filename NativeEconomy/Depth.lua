@@ -68,9 +68,21 @@ function E.SearchDepth(id,b,at)
     local batch=ns.queueViews()
     batch.items[id]=batch.items[id] or false
 end
-function E.Depth(id)
+function E.Depth(id,token)
     local b=overrides[id] or books[id]
     if not b or not b[1] then return end
+    if token then
+        if token=="base" then token=id..":0:0:0" end
+        local key=b.token or (b.suffix and not b.mixed and id..":0:"..b.suffix..":0")
+        if key~=token and not (b.commodity and token==id..":0:0:0") then return end
+    end
     local at=b.at or E.LocalScans().depthAt
     if at and at<=time() and time()-at<lifetime then return b,at,b.at and "AH search" or "AH scan" end
+end
+
+function E.DepthCount()
+    local n=0
+    for id in pairs(books) do if E.Depth(id) then n=n+1 end end
+    for id in pairs(overrides) do if not books[id] and E.Depth(id) then n=n+1 end end
+    return n
 end

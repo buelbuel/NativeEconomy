@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.0-alpha.9 (development)
+
+- Inspect retained estimates with `/ne price` and check database coverage, import counts and listing depth with `/ne status`.
+- Check item identity before using variant keys and hide mismatched listing depth in the inspector.
+- Ignore copper values too large for decimal history storage and skip empty current-only timestamps.
+
 ## 1.5.0-alpha.8 (development)
 
 - Draw prices, selling advice, the seven-day median and observation details together to prevent tooltip height changes during hover. Skip redundant tooltip rebuilds on repeated Auction House updates.

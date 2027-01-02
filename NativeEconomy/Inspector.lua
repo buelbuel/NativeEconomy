@@ -62,7 +62,7 @@ local function UpdateOwned(view)
 end
 
 local function Depth(view)
-    local book,at,source=E.Depth(view.itemID)
+    local book,at,source=E.Depth(view.itemID,view.variant)
     local panel=view.depth
     local total=0
     if book then

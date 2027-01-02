@@ -2,7 +2,7 @@
 
 **Understand your economy.**
 
-Development build `1.5.0-alpha.8` for manual testing. This addon has its own Settings page and needs no other NativeSuite addon.
+Development build `1.5.0-alpha.9` for manual testing. This addon has its own Settings page and needs no other NativeSuite addon.
 
 Market prices, wealth and auction tracking for World of Warcraft: Forever. Part of [NativeSuite](https://github.com/buelbuel/NativeSuite). Works independently.
 
@@ -101,3 +101,32 @@ Extracted from [NativeUI Economy at f3bc143](https://github.com/buelbuel/NativeU
 ## Development references
 
 Market and Profit remain archived on `feature/market` and `feature/profit`. The [Sales and Split Ledger research, including AHT and Forever Profiteer ideas](https://github.com/buelbuel/NativeEconomy/blob/7d7462ddcd26a734974f6a0905a9414ee4d687d7/docs/sales-and-split-ledger.md) are deferred design work. The current History view uses recorded transactions and opens the price chart directly.
+
+## Alpha.9 development notes
+
+Use `/ne status` for the active market, retained base and variant counts, their observation range, current listing depth and companion state. Import counts describe valid current inputs and accepted time axes, including repeats. They do not count changed estimates. A missing export is normal. Database totals are calculated on demand.
+
+Use `/ne price 2447` or type `/ne price ` and shift-click an item link. Compare with `/ne status 2447` for chart coverage. Dates are UTC. A daily low has no known time of day. A later UTC day can supersede an earlier direct ask. At equal timestamps direct wins, then local. An open daily low can decrease. Exact keys win within their own series even if the shared base estimate is newer.
+
+Links identify random suffixes only. A native AH key can also include level and pet species. Searches for a variant contribute to the shared item estimate. A base fallback cannot establish the exact variant, an executable listing or a sale. Local and Umbral lines show the latest surviving base evidence in this character's history and the account database. Losing observations can be unavailable, especially across characters. No second permanent price log is kept.
+
+Each character imports its legacy market records once before pruning. Unchanged aligned companion rows can skip decoding. A changed time axis can still require rebuilding many rows at login. Decimal history rows require positive whole copper amounts of at most 14 digits to avoid scientific notation in Lua 5.1. Only install trusted companion files. Data.lua executes as Lua before table validation.
+
+### Owner acceptance in Forever
+
+All checks remain open. Record the market, item, amount and UTC stamp before and after each check. Keep product expansion on hold until the owner accepts the persistent price core.
+
+| Check | Action and expected result |
+| --- | --- |
+| A | Import, close the companion and play away from the AH for four hours. Prices, crafting and selling estimates remain usable. |
+| B | Reload the UI. Amounts and original observation timestamps survive. |
+| C | Quit fully and restart. Saved prices remain. |
+| D | Switch to a character on the same market. Shared prices appear immediately. |
+| E | Switch faction or market. Only that market's observations appear. |
+| F | Load a newer incomplete snapshot twice. Missing items retain prices and repeats leave estimates unchanged. |
+| G | Back up Data.lua after import, remove it and restart. Saved estimates remain. Restore the file afterward. |
+| H | Compare an older local ask with newer Umbral data using `/ne price`. Check the rules above, then compare two suffixes and their depth. |
+| I | Return after several days without scans. Known prices remain available. |
+| J | Hold quantities, gold, listing state and price inputs fixed across former freshness thresholds. Net Worth stays unchanged. |
+| K | Hover for 30 seconds, move rapidly between bag slots and pause again. Expect stable height, correct item, no flicker or duplicate lines. |
+| L | With history unavailable, valid current data still imports. A rejected or wrong-market export leaves saved knowledge usable. |

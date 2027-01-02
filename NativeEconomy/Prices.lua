@@ -82,8 +82,12 @@ function E.HasPrices() return next(marketDB.items)~=nil end
 local function Timestamp(at,now)
     return E.Number(at) and at>0 and at<=now and at%1==0
 end
+-- Keep copper exactly representable through SavedVariables and row encoding.
+local function Copper(price)
+    return E.Number(price) and price>0 and price<=99999999999999 and price%1==0
+end
 local function Valid(at,price,now)
-    return Timestamp(at,now) and E.Number(price) and price>0 and price%1==0
+    return Timestamp(at,now) and Copper(price)
 end
 local function Item(id)
     return E.Number(id) and id>0 and id<=2147483647 and id%1==0
@@ -117,10 +121,15 @@ local function Database(market)
     end
     return db
 end
+local function VariantKey(id,token)
+    return type(token)=="string" and token~=id..":0:0:0"
+        and token:match("^(%d+):%d+:%-?%d+:%d+$")==tostring(id)
+end
 function E.PriceInfo(id,token)
     if not Item(id) or not marketDB then return end
-    local q=token and marketDB.variants[token] or marketDB.items[id]
-    if q then return q.price,q.at,q.source,q.daily end
+    local exact=VariantKey(id,token) and marketDB.variants[token]
+    local q=exact or marketDB.items[id]
+    if q then return q.price,q.at,q.source,q.daily,exact and true or false end
 end
 function E.Price(id,token)
     return (E.PriceInfo(id,token))
@@ -203,10 +212,12 @@ local function ImportLocal(db,saved,now)
     end
     for id,b in pairs(saved.details or {}) do
         if Item(id) and E.Table(b) and b[1] then
-            Add(id,b.at,b[1],"AH search")
-        end
-        if Item(id) and E.Table(b) and b.token and b.token~=id..":0:0:0" then
-            Observe(db.variants,b.token,b.at,b[1],"AH search",false,now)
+            if not b.token or b.token==id..":0:0:0" then
+                Add(id,b.at,b[1],"AH search")
+            elseif VariantKey(id,b.token) then
+                Add(id,b.at,b[1],"AH search")
+                Observe(db.variants,b.token,b.at,b[1],"AH search",false,now)
+            end
         end
     end
     for id,b in pairs(saved.depth or {}) do
@@ -242,7 +253,10 @@ local function ImportSeries(db,data,hourly,now)
     end
     for _,at in ipairs(old) do Include(at) end
     for _,at in ipairs(stamps) do Include(at) end
-    if next(current) then Include(data.updated) end
+    local currentCount=0
+    for id,p in pairs(current) do
+        if Item(id) and Copper(p) then Include(data.updated);break end
+    end
     table.sort(times)
     local function Same(list)
         if #times~=#list then return false end
@@ -261,7 +275,7 @@ local function ImportSeries(db,data,hourly,now)
             i=i+1
             local p=raw:match("^%d+$") and tonumber(raw)
             local at=list[i]
-            if p and p>0 and p<math.huge and (not values[at] or not hourly and p<values[at]) then
+            if p and Copper(p) and (not values[at] or not hourly and p<values[at]) then
                 values[at]=p
             end
         end
@@ -291,9 +305,14 @@ local function ImportSeries(db,data,hourly,now)
     end
     for id in pairs(rows) do Merge(id) end
     for id in pairs(incoming) do if not rows[id] then Merge(id) end end
-    for id in pairs(current) do if not rows[id] and not incoming[id] then Merge(id) end end
+    for id,p in pairs(current) do
+        if Item(id) and Copper(p) then
+            currentCount=currentCount+1
+            if not rows[id] and not incoming[id] then Merge(id) end
+        end
+    end
     history[axis],history[field]=times,rows
-    return #stamps
+    return #stamps,currentCount
 end
 
 function E.ResolvePrices(market)
@@ -328,10 +347,10 @@ function E.ResolvePrices(market)
         importStatus="Market mismatch: "..tostring(data.market).." / "..market
         data=nil
     end
-    local hourly=ImportSeries(marketDB,data,true,now)
+    local hourly,currentCount=ImportSeries(marketDB,data,true,now)
     local daily=ImportSeries(marketDB,data,false,now)
     if data then
-        importStatus=market.." · Daily "..daily.." · Intraday "..hourly
+        importStatus="Valid current items "..currentCount.." · Daily dates "..daily.." · Intraday times "..hourly
         -- Only diagnostics still need the header after import.
         ns.data={market=market,updated=Timestamp(data.updated,now) and data.updated or nil}
     end
@@ -390,7 +409,7 @@ function E.SearchPrice(id,price,at,token)
     local now=time()
     if not scans or not Item(id) or not Valid(at,price,now) then return end
     local first=not E.HasPrices()
-    local variantChanged=token and token~=id..":0:0:0" and
+    local variantChanged=VariantKey(id,token) and
         Observe(marketDB.variants,token,at,price,"AH search",false,now)
     Observe(marketDB.items,id,at,price,"AH search",false,now)
     local q=searches[id]
@@ -519,4 +538,72 @@ function E.HistoryStatus(id)
         print(("NativeEconomy | #%d %s · Local %s · Umbral history %s%s · %d chart times UTC"):format(
             id,E.PeriodLabel(days),Describe(c.localData),Describe(c.history),c.invalid and " (invalid row)" or "",#points))
     end
+end
+
+local function Stamp(at,daily)
+    if not at then return "unavailable" end
+    return date(daily and "!%Y-%m-%d UTC daily low" or "!%Y-%m-%d %H:%M:%S UTC",at)
+end
+
+function E.DatabaseStatus()
+    local oldest,newest
+    local function Count(index)
+        local n=0
+        for _,q in pairs(index) do
+            n=n+1
+            if not oldest or q.at<oldest.at then oldest=q end
+            if not newest or q.at>newest.at then newest=q end
+        end
+        return n
+    end
+    local items,variants=Count(marketDB.items),Count(marketDB.variants)
+    print("NativeEconomy | DB · "..(E.Market() or "unavailable").." · "..items.." items · "..variants..
+        " variants · "..E.DepthCount().." items with listing depth")
+    if oldest then
+        print("Retained estimates · "..Stamp(oldest.at,oldest.daily).." – "..Stamp(newest.at,newest.daily))
+    end
+    local data=ns.data
+    local snapshot=E.Table(data) and Timestamp(data.updated,time()) and data.updated
+    print("Companion · "..(E.Table(data) and "loaded · "..Stamp(snapshot) or "not loaded"))
+end
+
+-- Inspect both archives before chart tie-breaking discards competing points.
+function E.PriceDetails(id,token)
+    local price,at,_,daily,exact=E.PriceInfo(id,token)
+    local base=marketDB.items[id]
+    local variant=exact and marketDB.variants[token]
+    local latest,now={},time()
+    local function Add(t,p,origin,day)
+        if not Valid(t,p,now) then return end
+        local kind=origin==provider and "provider" or "localAH"
+        local prev=latest[kind]
+        if Better(t,origin,day,prev) or (prev.daily and day and t==prev.at and p<prev.price) then
+            latest[kind]={at=t,price=p,source=origin,daily=day}
+        end
+    end
+    if base then Add(base.at,base.price,base.source,base.daily) end
+    local search=searches and searches[id]
+    if E.Table(search) then Add(search.at,search.price,"AH search") end
+    Archive(id,true,Add)
+    Archive(id,false,Add)
+    local function Describe(q)
+        if not q then return "unavailable" end
+        return q.price.."c · "..q.source.." · "..Stamp(q.at,q.daily)
+    end
+    print("NativeEconomy | #"..id.." · "..(E.Market() or "unknown market")..(token and " · "..token or ""))
+    if price then
+        local reason=exact and "exact variant" or token and "base fallback" or "base item"
+        if not exact and latest.localAH and latest.provider then
+            local a,b=latest.localAH,latest.provider
+            if a.at~=b.at then reason=reason.." · newer date/time"
+            elseif (a.daily or false)~=(b.daily or false) then reason=reason.." · direct over daily"
+            else reason=reason.." · local tie" end
+        end
+        print("Selected · "..price.."c · "..E.Money(price).." · "..reason)
+        print(E.PriceStatus(id,token).." · "..Stamp(at,daily))
+    else print(E.PriceIssue(id)) end
+    if token then print("Variant · "..Describe(variant)) end
+    print("Base · "..Describe(base))
+    print("Local base · "..Describe(latest.localAH))
+    print("Umbral base · "..Describe(latest.provider))
 end

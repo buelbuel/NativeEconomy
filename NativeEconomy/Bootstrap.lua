@@ -36,14 +36,20 @@ SlashCmdList.NATIVECONOMY = function(msg)
         ns.openTab(5)
         return
     end
+    if msg=="price" or msg:match("^price%s") then
+        local id=E.ItemID(msg:match("^price%s+(.+)$") or "")
+        if not id then print("NativeEconomy | /ne price <item ID or item link>");return end
+        local _,token=E.LinkVariant(msg,id)
+        E.PriceDetails(id,token)
+        return
+    end
     local statusID=tonumber(msg:match("^status%s+(%d+)$"))
     if msg == "status" or statusID then
         print("NativeEconomy | "..revision.." | chart: "..type(ns.open)..
-            " | data: "..(type(ns.data) == "table" and "loaded" or "missing")..
             " | inspect key: "..(GetBindingKey("NATIVECONOMY_INSPECT") or "unbound")..
             " | last inspection: "..lastClick)
         print("NativeEconomy | tooltip enabled: "..tostring(E.Enabled("tooltip")))
-        print("NativeEconomy | "..E.PriceStatus())
+        E.DatabaseStatus()
         print("NativeEconomy | Import · "..E.ImportStatus())
         print("NativeEconomy | Owned auctions · "..E.OwnedStatus())
         if statusID then print("NativeEconomy | #"..statusID.." · "..E.PriceStatus(statusID)) end
@@ -55,9 +61,6 @@ SlashCmdList.NATIVECONOMY = function(msg)
         local scans = E.LocalScans()
         print("NativeEconomy |", market, "· wealth", wealth and #wealth.history or 0,
             "· scans", scans and #scans.hours or 0, "· days", scans and #scans.days or 0)
-        if type(ns.data) == "table" then
-            print("NativeEconomy | "..tostring(ns.data.market).." | snapshot: "..tostring(E.Number(ns.data.updated) and ns.data.updated<=time() and date("%d.%m %H:%M", ns.data.updated) or "unknown"))
-        end
         return
     end
     Open(msg)
