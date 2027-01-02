@@ -5,12 +5,12 @@ local lastClick = "none"
 BINDING_HEADER_NATIVECONOMY = "NativeEconomy"
 BINDING_NAME_NATIVECONOMY_INSPECT = "Inspect hovered item"
 
-local function Open(value)
+local function Open(value,variant)
     if type(ns.open) ~= "function" then
         print("NativeEconomy | Chart code did not initialize. Enable Lua errors and reload.")
         return
     end
-    local ok, err = pcall(ns.open, value)
+    local ok, err = pcall(ns.open, value,variant)
     if not ok then
         print("NativeEconomy | "..tostring(err))
         geterrorhandler()(err)
@@ -78,7 +78,7 @@ local function RowItemID(row)
     local key = data.itemKey
     if not E.Table(key) then return end
     local id = key.itemID
-    if Plain(id) and type(id) == "number" and id > 0 then return id end
+    if Plain(id) and type(id) == "number" and id > 0 then return id,E.Variant(key) end
 end
 
 local function HoveredBagItem(foci,click)
@@ -169,13 +169,13 @@ local function HoveredAuctionItem(foci)
     -- Read the actual mouse focus at click time, including cells/icons.
     for _, focus in ipairs(foci) do
         local node = focus
-        local candidate
+        local candidate,variant
         for i = 1, 24 do
             if not node or node:IsForbidden() then break end
-            candidate = candidate or RowItemID(node)
+            if not candidate then candidate,variant=RowItemID(node) end
             if node == ah then
                 inside = true
-                if candidate then return candidate end
+                if candidate then return candidate,nil,variant end
                 break
             end
             node = node.GetParent and node:GetParent()
@@ -187,13 +187,13 @@ local function HoveredAuctionItem(foci)
     local list = browse and browse:IsShown() and browse.ItemList
     local scroll = list and list.ScrollBox
     if inside and scroll and scroll.ForEachFrame then
-        local id
+        local id,variant
         scroll:ForEachFrame(function(row)
             if not id and row:IsVisible() and row:IsMouseOver() then
-                id = RowItemID(row)
+                id,variant = RowItemID(row)
             end
         end)
-        if id then return id end
+        if id then return id,nil,variant end
     end
     if inside and GameTooltip and GameTooltip:IsShown() then
         local _, link = GameTooltip:GetItem()
@@ -210,36 +210,42 @@ local function HoveredItem(click)
     local foci=GetMouseFoci()
     local item,reason=HoveredBagItem(foci,click)
     if item or reason then return item,reason end
-    return HoveredProfessionItem(foci) or HoveredAuctionItem(foci)
+    item=HoveredProfessionItem(foci)
+    if item then return item end
+    return HoveredAuctionItem(foci)
 end
 
 local function ResolveHovered(click)
     if InCombatLockdown() then lastClick="combat";return end
-    local ok,item,reason=pcall(HoveredItem,click)
+    local ok,item,reason,variant=pcall(HoveredItem,click)
     if not ok then lastClick="unreadable mouse focus";return end
     lastClick=reason or (item and tostring(E.ItemID(item) or "unknown item")) or "no supported item under mouse"
-    return item
+    return item,variant
 end
 
 function NativeEconomy_InspectHoveredItem()
-    local item=ResolveHovered(false)
-    if item then Open(item) end
+    local item,variant=ResolveHovered(false)
+    if item then Open(item,variant) end
 end
 
 -- Only observe the profession and AH gesture. Bag clicks belong to Blizzard.
-local pressed
+local pressed,pressedVariant
 local function AltOnly()
     return IsAltKeyDown() and not IsControlKeyDown() and not IsShiftKeyDown()
 end
 local function OnMouseDown(button)
-    if button=="RightButton" then pressed=AltOnly() and ResolveHovered(true) end
+    if button~="RightButton" then return end
+    pressed,pressedVariant=nil,nil
+    if AltOnly() then pressed,pressedVariant=ResolveHovered(true) end
 end
 local function OnMouseUp(button)
     if button~="RightButton" or not pressed then return end
-    local item=pressed
-    pressed=nil
-    if not AltOnly() or ResolveHovered(true)~=item then lastClick="gesture cancelled";return end
-    C_Timer.After(0,function() if not InCombatLockdown() then Open(item) end end)
+    local item,variant=pressed,pressedVariant
+    pressed,pressedVariant=nil,nil
+    if not AltOnly() then lastClick="gesture cancelled";return end
+    local current,key=ResolveHovered(true)
+    if current~=item or key~=variant then lastClick="gesture cancelled";return end
+    C_Timer.After(0,function() if not InCombatLockdown() then Open(item,variant) end end)
 end
 
 local listener = CreateFrame("Frame")

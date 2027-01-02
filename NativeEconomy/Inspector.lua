@@ -229,11 +229,11 @@ function E.Inspector(panel, days, onPeriod)
     return view
 end
 
-function ns.open(value)
+function ns.open(value,variant)
     local GameTooltip=_G.GameTooltip
     if issecretvalue(value) then return end
     -- Explicit searches need no access to the live Blizzard tooltip.
-    if InCombatLockdown() then return ns.openView("allItems",false,value or "") end
+    if InCombatLockdown() then return ns.openView("allItems",false,value or "",variant) end
     if not value or value == "" then
         if GameTooltip:IsShown() then
             local _, link = GameTooltip:GetItem()
@@ -246,5 +246,5 @@ function ns.open(value)
         end
     end
     if issecretvalue(value) then return end
-    ns.openView("allItems",false,value or "")
+    ns.openView("allItems",false,value or "",variant)
 end

@@ -272,7 +272,7 @@ local function Populate()
         if summaryOnly then return true end
         local entry={id=id,token=token,name=name,icon=icon,uncached=uncached,view=view,columns=layouts[view]}
         if metadata and id and not known then metadata[id]=entry end
-        if id and (Split(view)) then
+        if id and Split(view) then
             if view=="favorites" then entry.variant=token
             elseif view=="allItems" then entry.variant=results.variant end
             entry.sameItem=pricedItems[id]
@@ -315,13 +315,14 @@ local function Populate()
                 if not a.expires or a.expires>now then
                     local item = Add(a.id,(sold and "s" or "a")..tostring(a.auctionID or a.id)..":"..index)
                     if item then
-                        item.quantity,item.bid,item.buyout = a.quantity,a.bid,a.buyout
+                        item.quantity=a.quantity
                         item.expires,item.sold,item.amount = a.expires,sold,a.amount
                         item.variant=a.variant
                         item.inferred=a.resolved
                         if sold then
                             item.status=a.notice and "Awaiting details" or "Sold · pending"
                         else
+                            item.bid,item.buyout=a.bid,a.buyout
                             item.uncertain=auctions.held and auctions.held[a.id]
                             item.status=item.uncertain and "Unverified" or "Active"
                         end
@@ -462,7 +463,7 @@ end
 local function ApplyQuery()
     if not view or view=="overview" then return end
     CancelFilter()
-    if view=="allItems" then Search()
+    if view=="allItems" then Search(results.variant)
     else
         window.search.box:ClearFocus()
         Populate()
@@ -843,7 +844,9 @@ function ns.refreshWindow(batch)
         return
     end
     if batch.geometry then window.detail.plot.start=nil end
-    if batch.geometry and area[view]==4 or batch.loadedLayout==layouts[view] or view=="favorites" and batch.favorites or view=="inventory" and batch.inventory or view=="listings" and batch.auctions
+    if batch.geometry and area[view]==4 or batch.loadedLayout==layouts[view]
+        or view=="favorites" and batch.favorites or view=="inventory" and batch.inventory
+        or view=="listings" and batch.auctions
         or Financial(view) and batch.transactions then
         Populate()
         return

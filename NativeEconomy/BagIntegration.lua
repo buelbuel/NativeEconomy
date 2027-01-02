@@ -17,7 +17,7 @@ function ns.initBagButtons()
     button:SetFrameLevel(close:GetFrameLevel()+1)
     button.Icon:SetSize(16,16)
     button:SetIcon(E.icon)
-    button:SetTooltipInfo("NativeEconomy · Toggle last tab")
+    button:SetTooltipInfo("NativeEconomy · Toggle last view")
     button:SetOnClickHandler(E.Toggle)
     launcher=button
 
