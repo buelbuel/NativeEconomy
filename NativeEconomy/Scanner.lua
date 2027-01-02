@@ -28,9 +28,9 @@ function E.ScanState()
     if job then return false,"Scanning…",string.format("%d / %d auctions",job.index,job.total),true end
     if request then return false,"Requesting…","Waiting for auction house" end
     if InCombatLockdown() then return false,"Scan AH","Unavailable in combat" end
-    if not AH or not AH.ReplicateItems or not AH.GetReplicateItemInfo or not AH.GetNumReplicateItems then return false,"Scan AH","Full scan API unavailable" end
-    if not AuctionHouseFrame or not AuctionHouseFrame:IsShown() then return false,"Scan AH","Open faction auction house" end
-    if not E.AtFactionHouse() or not E.Market() then return false,"Scan AH","Faction capital / known market required" end
+    if not AH or not AH.ReplicateItems or not AH.GetReplicateItemInfo or not AH.GetNumReplicateItems then return false,"Scan AH","Full scans unavailable" end
+    if not AuctionHouseFrame or not AuctionHouseFrame:IsShown() then return false,"Scan AH" end
+    if not E.AtFactionHouse() or not E.Market() then return false,"Scan AH","Scanning requires a recognized faction capital" end
     local db=NativeEconomyCharacterDB
     local remaining=math.max(0,(db and db.lastScanAttempt or 0)+cooldown-time())
     if remaining>0 then return false,string.format("Scan in %d:%02d",math.floor(remaining/60),remaining%60),message,true end

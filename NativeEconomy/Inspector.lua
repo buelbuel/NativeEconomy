@@ -138,7 +138,7 @@ function E.Inspector(panel, days, onPeriod)
     view.ShowItem, view.UpdateOwned, view.UpdatePrice = ShowItem, UpdateOwned, UpdatePrice
     local stats={}
     local fields = {"market", "latest", "owned", "value"}
-    for i, name in ipairs({"Market Value", "Latest Price", "Owned Quantity", "Est. Owned (base)"}) do
+    for i, name in ipairs({"Market Value", "Latest Price", "Owned", "Owned Value"}) do
         local x = 20 + (i-1)*132
         local label = E.Text(view, "GameFontHighlightSmall", x, -45, 124)
         label:SetText(name)

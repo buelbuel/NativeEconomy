@@ -5,11 +5,11 @@ local window, tab, selected, timer, pendingDockOpen
 local sections = {[0]="Dashboard", "Watchlist", "Items", "Auctions", "History", "Search"}
 -- One virtualized list for all item tabs. Widths include cell padding.
 local layouts = {
-    {{"Price","price",132}, {"Name","name",230}, {"Available","available",106}},
-    {{"Price","price",120}, {"Name","name",204}, {"Bags","bag",72}, {"Bank","bank",72}},
+    {{"Market Value","price",132}, {"Name","name",230}, {"Available","available",106}},
+    {{"Market Value","price",120}, {"Name","name",204}, {"Bags","bag",72}, {"Bank","bank",72}},
     {{"Item","name",176}, {"Bid","bid",110}, {"Buyout","buyout",114}, {"Time","expires",68}},
     E.AccountMode(),
-    {{"Price","price",124}, {"Name","name",264}, {"ID","id",80}},
+    {{"Market Value","price",124}, {"Name","name",264}, {"ID","id",80}},
 }
 local selection, sortKey, descending = {}, {"price","name","expires","at","name"}, {[3]=true,[4]=true}
 local pricedItems,priceOrder = {},nil

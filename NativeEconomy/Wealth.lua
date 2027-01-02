@@ -417,9 +417,12 @@ function E.OwnedTooltip(owner)
     if returned>0 then GameTooltip:AddDoubleLine("Auction returns",tostring(returned),1,1,1,unpack(E.colors.auctions)) end
     if purchased>0 then GameTooltip:AddDoubleLine("Uncollected purchases",tostring(purchased),1,1,1,unpack(E.colors.auctions)) end
     GameTooltip:AddDoubleLine("Known total",tostring(total or "—"))
-    GameTooltip:AddDoubleLine("Market Value · base item",E.Money(price),1,1,1,unpack(E.colors.gold))
+    GameTooltip:AddDoubleLine("Market Value",E.Money(price),1,1,1,unpack(E.colors.gold))
+    GameTooltip:AddDoubleLine("Owned Value",E.Money(total and price and total*price),1,1,1,unpack(E.colors.inventory))
+    if owner:GetParent().variant then
+        GameTooltip:AddLine("Owned Value uses the base item price for all variants.",.7,.7,.7,true)
+    end
     if price then GameTooltip:AddLine(E.PriceStatus(id),.7,.7,.7) end
-    GameTooltip:AddDoubleLine("Owned value",E.Money(total and price and total*price),1,1,1,unpack(E.colors.inventory))
     if E.Enabled("selling") and E.Enabled("wealth") and not InCombatLockdown() then
         local n,_,_,bound=E.StockListing(id)
         if bags[id] or stored and stored>0 then E.AddSelling(GameTooltip,id,n,price,nil,nil,nil,bound) end
@@ -462,14 +465,14 @@ local function Totals(now)
     if not db.auctions then notes[#notes+1]="AH not visited" end
     if db.bankIncomplete then notes[#notes+1]="Incomplete bank scan" end
     if db.ahIncomplete or (db.auctions and (db.auctions.uncertain or db.auctions.held)) then
-        notes[#notes+1]="Uncertain listings · refresh owned auctions"
+        notes[#notes+1]="Unconfirmed listings"
     end
     if not db.mail then notes[#notes+1]="Mailbox not checked" end
     if t.unverifiedSale then notes[#notes+1]="Sale awaiting mailbox confirmation" end
     if db.mailIncomplete or t.mailExpired or t.uncertainReturn or (db.mail and db.mail.partial) then
-        notes[#notes+1]="Incomplete auction mail · check inbox"
+        notes[#notes+1]="Incomplete auction mail"
     end
-    if t.expired>0 then notes[#notes+1]=t.expired.." expired cached auctions" end
+    if t.expired>0 then notes[#notes+1]=t.expired.." expired listings excluded" end
     t.notes,t.reason,t.complete=notes,table.concat(notes,"; "),#notes==0
     return t
 end
@@ -535,11 +538,11 @@ local function Render(t,now,redraw)
     f.valuation=t
     local notes=t.notes
     local count=#notes-t.firstDetail+1
-    local status=notes[t.firstDetail] or (loaded and "All tracked assets priced" or "Valuation details")
-    if count>1 then status=status.." +"..(count-1) end
-    f.coverage:SetText(status.."  (?)")
+    local status=notes[t.firstDetail] or (loaded and "All tracked assets priced" or "Net Worth details")
+    if count>1 then status=status.." · "..(count-1).." more" end
+    f.coverage:SetText(status.."  ·  Details")
     f.coverage:SetTextColor(unpack(E.colors.missing))
-    f.status:SetText(E.EstimateNote(t.basis))
+    f.status:SetText(t.basis.oldest and "Assets estimated at Market Value" or E.PriceStatus())
     if not redraw then return end
     local period=f.plot.days
     local start=now-period*86400
@@ -603,7 +606,7 @@ local function AuctionDetails(t)
     if t.purchased>0 then
         GameTooltip:AddDoubleLine("Uncollected purchases",tostring(t.purchased))
         local amount,unknown=Value(t.bought)
-        GameTooltip:AddDoubleLine("Purchase market value",E.Money(unknown==0 and amount))
+        GameTooltip:AddDoubleLine("Market Value of purchases",E.Money(unknown==0 and amount))
     end
     GameTooltip:AddDoubleLine("Mailbox checked",E.CacheTime(db.mail))
     if db.returning and not db.mailIncomplete then
@@ -628,7 +631,7 @@ local function AssetTooltip(owner)
         GameTooltip:AddDoubleLine("Pending in Auctions",E.Money(t.pending))
         if initialGold then GameTooltip:AddDoubleLine("Since login",E.Signed(value-initialGold)) end
     elseif key=="bank" and not cache then
-        GameTooltip:AddLine("Visit the bank to cache items.")
+        GameTooltip:AddLine("Visit the bank to include stored items.")
     else
         if key~="bag" then GameTooltip:AddDoubleLine("Last checked",E.CacheTime(cache)) end
         if key=="ah" then AuctionDetails(t) end
@@ -661,7 +664,7 @@ local function AssetTooltip(owner)
         end
         GameTooltip:AddDoubleLine("Items / units",kinds.." / "..units)
         GameTooltip:AddDoubleLine("Unpriced units",tostring(t[key.."Missing"]))
-        GameTooltip:AddDoubleLine(key=="ah" and "Listings and mailed items" or "Market value",E.Money(AssetValue(t,key)))
+        GameTooltip:AddDoubleLine(key=="ah" and "Listings and mailed items" or "Market Value",E.Money(AssetValue(t,key)))
         local basis=t[key.."Basis"]
         if basis and basis.oldest then GameTooltip:AddLine(E.EstimateNote(basis),.85,.78,.64) end
         for _,item in ipairs(top) do
@@ -670,7 +673,7 @@ local function AssetTooltip(owner)
         GameTooltip:AddLine(key=="ah" and "Pending gold is separate from cash." or "Unbound items only",0.7,0.7,0.7)
     end
     if value and t.net>0 and E.HasPrices() and (key~="bank" or cache) then
-        GameTooltip:AddDoubleLine("Share of net worth",string.format("%.1f%%",100*value/t.net))
+        GameTooltip:AddDoubleLine("Share of Net Worth",string.format("%.1f%%",100*value/t.net))
     end
     GameTooltip:Show()
 end
@@ -725,7 +728,7 @@ function ns.dashboard(parent,prepareOnly)
             local t=f.valuation
             if not t then return end
             GameTooltip:SetOwner(self,"ANCHOR_TOP")
-            GameTooltip:SetText("Valuation details")
+            GameTooltip:SetText("Net Worth details")
             if t.basis.oldest then GameTooltip:AddLine(E.EstimateNote(t.basis),.7,.7,.7) end
             for i=t.firstDetail,#t.notes do GameTooltip:AddLine(t.notes[i],unpack(E.colors.missing)) end
             local list={}
@@ -753,7 +756,6 @@ function ns.dashboard(parent,prepareOnly)
             GameTooltip:AddLine(" ")
             GameTooltip:AddDoubleLine("Bank last checked",E.CacheTime(db.bank),1,1,1,0.8,0.8,0.8)
             GameTooltip:AddDoubleLine("AH last checked",E.CacheTime(db.auctions),1,1,1,0.8,0.8,0.8)
-            if t.expired>0 then GameTooltip:AddLine(t.expired.." expired cached auctions excluded.",1,0.7,0.3,true) end
             AuctionDetails(t)
             GameTooltip:AddLine("Bound items, equipment and non-auction mail are excluded.",0.75,0.75,0.75,true)
             GameTooltip:Show()
@@ -808,11 +810,19 @@ function ns.dashboard(parent,prepareOnly)
         f:HookScript("OnHide",function()
             if scanTimer then scanTimer:Cancel();scanTimer=nil end
         end)
+        f.scan:SetScript("OnEnter",function(self)
+            GameTooltip:SetOwner(self,"ANCHOR_TOP")
+            GameTooltip:SetText("Scan AH")
+            GameTooltip:AddLine("Record current listings at your faction's capital auction house. Saved prices never expire.",1,1,1,true)
+            GameTooltip:Show()
+        end)
+        f.scan:SetScript("OnLeave",E.HideTip)
         load:SetScript("OnEnter",function(self)
             GameTooltip:SetOwner(self,"ANCHOR_TOP");GameTooltip:SetText("Reload local data")
-            GameTooltip:AddLine("Reloads the UI and merges any companion export into saved prices.",1,1,1,true);GameTooltip:Show()
+            GameTooltip:AddLine("Reloads the UI to read an optional companion update. Saved prices remain available without it.",1,1,1,true)
+            GameTooltip:Show()
         end)
-        load:SetScript("OnLeave",function() GameTooltip:Hide() end)
+        load:SetScript("OnLeave",E.HideTip)
     end
     if prepareOnly then return end
     if not InCombatLockdown() and next(dirtyBags) and ScanBags() then ns.holdingsChanged(true) end
@@ -836,7 +846,6 @@ function ns.scanStatusChanged()
     window.scan:SetText(label)
     window.scan:SetEnabled(enabled)
     window.scanHint:SetText(InCombatLockdown() and "Combat · cached holdings · scanning and reload paused" or hint or E.Market() or "Market unknown")
-    window.status:SetText(E.EstimateNote(window.valuation and window.valuation.basis))
     window.import:SetEnabled(not InCombatLockdown())
 end
 -- Reprice visible totals even when bag scans and saves must wait for combat.
