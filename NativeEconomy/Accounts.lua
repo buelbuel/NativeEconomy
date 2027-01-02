@@ -1,7 +1,8 @@
 local _,ns=...
 local E=ns.economy
 local views={"All","Sales","Purchases","Returns"}
-local mode=1
+local mode,days=1,90
+local tip=E.Tooltip()
 local columns={{"Item","name",140},{"Qty","quantity",44},{"Type","kind",80},{"Amount","value",108},{"Date","at",96}}
 function E.AccountMode(index)
     mode=index or mode
@@ -18,20 +19,23 @@ local function Amount(a)
     if a.attachment then return a.lost,"Lost deposit" end
 end
 local function Status(a)
-    if a.kind=="Sold" then return a.collected and "Collected" or a.paid and "Payable" or "Pending" end
+    if a.kind=="Sold" then
+        local state=E.PaymentState(a)
+        return state=="collected" and "Inferred collected" or state=="payable" and "Payable"
+            or state=="waiting" and "Pending" or "Payment unknown"
+    end
     if a.kind=="Bought" then return a.collected and "Collected" or "Confirmed" end
     return "Returned"
 end
-local function Confirmed(a)
-    return a.kind=="Bought" or a.kind=="Sold" or
-        (a.kind=="Cancelled" or a.kind=="Expired") and a.attachment
-end
-function E.TransactionTip(tip,a)
+function E.TransactionTip(tip,a,held)
     local value,label=Amount(a)
     tip:AddLine(a.kind.." · "..Status(a).." · "..Date(a.at))
+    if held then tip:AddLine("Unresolved notice or possible overlap · excluded from totals") end
+    if not value then tip:AddLine((label or "Amount").." unavailable") end
     if a.quantity then tip:AddDoubleLine("Quantity",tostring(a.quantity)) end
     if value then tip:AddDoubleLine("Transaction Value · "..label,Money(value)) end
     if a.kind=="Sold" then
+        if not a.quantity then tip:AddLine("Quantity unknown") end
         if a.gross then tip:AddDoubleLine("Gross sale",Money(a.gross)) end
         if a.commission then tip:AddDoubleLine("Commission",Money(a.commission)) end
         if a.deposit then tip:AddDoubleLine("Returned deposit",Money(a.deposit)) end
@@ -41,40 +45,127 @@ function E.TransactionTip(tip,a)
     if a.auctionID then tip:AddLine("Auction #"..a.auctionID) end
 end
 
--- List transactions, not inferred cost basis or accounting totals.
+local metrics={
+    {"Net Sales","net"},{"Net Auction Flow","flow"},
+    {"Purchases","purchases"},{"Pending","pending"},
+    {"Lost Deposits","loss"},{"Units Sold","units"},
+}
+local missingLabels={{"net","Net proceeds"},{"purchases","Purchase cost"},{"loss","Deposit loss"},
+    {"pending","Pending payout"},{"units","Sold quantity"},{"gross","Gross sale"},
+    {"commission","Commission"},{"refund","Deposit refund"}}
+
+local function Details(frame)
+    local t=frame.activity
+    if not t then return end
+    tip:SetOwner(frame,"ANCHOR_RIGHT")
+    tip:SetText("Recorded activity · "..E.PeriodLabel(days))
+    tip:AddLine("First recorded on this character and market. Search and filters affect rows only.",.8,.8,.8,true)
+    tip:AddLine("Net Sales excludes refunded deposits. Flow subtracts purchases and lost deposits. Neither tracks cash collection.",1,1,1,true)
+    tip:AddLine("Pending payouts can include deposits. Sold units include pending sales.",.8,.8,.8,true)
+    tip:AddDoubleLine("Payable / inferred collected",t.payable.." / "..t.collected)
+    tip:AddDoubleLine("Pending / unknown status",t.waiting.." / "..t.unknown)
+    tip:AddDoubleLine("Known gross · all states",Money(t.gross))
+    tip:AddDoubleLine("Known commission",Money(t.commission))
+    tip:AddDoubleLine("Known returned deposits",Money(t.refund))
+    if t.excluded>0 then tip:AddDoubleLine("Notices or possible overlaps excluded",t.excluded) end
+    if t.unassigned>0 then tip:AddDoubleLine("Sales without firm ID · totals only",t.unassigned) end
+    for _,field in ipairs(missingLabels) do
+        local n=t.missing[field[1]]
+        if n then tip:AddDoubleLine(field[2].." unavailable",tostring(n)) end
+    end
+    tip:Show()
+end
+
+local function Activity(f)
+    local bar=f.accounts
+    local panel=bar.summary
+    if panel.activity and bar.log==E.transactions and bar.revision==E.historyRevision and bar.days==days then
+        return panel.activity
+    end
+    local now=time()
+    local t=E.AuctionActivity(E.transactions,now-days*86400,now)
+    panel.activity,bar.log,bar.revision,bar.days=t,E.transactions,E.historyRevision,days
+    for i,metric in ipairs(metrics) do
+        local key=metric[2]
+        local v,cell=t[key],panel.cells[i]
+        if key=="flow" then cell:SetText(E.Signed(v,true))
+        elseif key=="units" then cell:SetText(v and BreakUpLargeNumbers(v) or "—")
+        else cell:SetText(Money(v)) end
+        if not v or v==0 then cell:SetTextColor(.8,.8,.8)
+        elseif key=="pending" then cell:SetTextColor(unpack(E.colors.gold))
+        elseif key=="purchases" or key=="loss" or v<0 then cell:SetTextColor(.88,.58,.58)
+        elseif key=="units" then cell:SetTextColor(1,1,1)
+        else cell:SetTextColor(.57,.84,.63) end
+    end
+    local text=t.count==0 and "No recorded activity" or "Recorded activity"
+    if t.partial or t.incomplete>0 or t.missing.units then
+        text="Known subtotals · "..t.incomplete.." incomplete · "..t.excluded.." excluded"
+    end
+    panel.caption:SetText(text.." · Details")
+    if tip:GetOwner()==panel then Details(panel) end
+    return t
+end
+
 function E.AccountRows(f,add)
+    local t=Activity(f)
     local count=0
-    local cutoff=time()-90*86400
-    for _,a in ipairs(E.transactions) do
-        if Confirmed(a) and a.at>=cutoff and (mode==1 or mode==2 and a.kind=="Sold"
-            or mode==3 and a.kind=="Bought" or mode==4 and (a.kind=="Cancelled" or a.kind=="Expired")) then
+    for _,a in ipairs(t.rows) do
+        if mode==1 or mode==2 and a.kind=="Sold" or mode==3 and a.kind=="Bought"
+            or mode==4 and (a.kind=="Cancelled" or a.kind=="Expired") then
             local item=add(a.id,a.uid,a)
             if item then
-                item.transaction,item.at=a,a.at
-                item.kind=a.kind=="Sold" and not a.paid and "Pending" or a.kind
+                item.transaction,item.at,item.held=a,a.at,t.held[a]
+                item.kind=a.kind=="Sold" and not a.paid and not a.collected
+                    and (E.PaymentState(a)=="waiting" and "Pending" or "Unknown") or a.kind
                 item.quantity=a.quantity
                 item.value=Amount(a)
                 count=count+1
             end
         end
     end
-    f.note:SetText(count.." transactions · Last 90 days · Amounts as recorded")
+    f.note:SetText(count.." transactions · Amount shows payout, net if unavailable, cost or loss")
     f.empty:SetText("No matching transactions.")
 end
 
 function E.AccountControls(f,change)
     local bar=CreateFrame("Frame",nil,f.list)
     bar:SetAllPoints()
-    bar.views={}
+    bar.views,bar.periods={},{}
+    local panel=CreateFrame("Frame",nil,bar)
+    bar.summary=panel
+    panel:SetPoint("TOPLEFT",20,-70)
+    panel:SetSize(468,74)
+    panel:EnableMouse(true)
+    panel:SetScript("OnEnter",Details)
+    panel:SetScript("OnLeave",E.HideTip)
+    panel:SetScript("OnHide",function(self) if tip:GetOwner()==self then tip:Hide() end end)
+    panel.cells={}
+    for i,metric in ipairs(metrics) do
+        local x,y=(i-1)%2*240,-3-math.floor((i-1)/2)*17
+        local label=E.Text(panel,"GameFontNormalSmall",x,y,104)
+        label:SetText(metric[1])
+        local value=E.Text(panel,"GameFontHighlightSmall",x+104,y,124)
+        value:SetJustifyH("RIGHT")
+        value:SetWordWrap(false)
+        panel.cells[i]=value
+    end
+    panel.caption=E.Text(panel,"GameFontDisableSmall",0,-55,468)
+    for i,d in ipairs(E.periods) do
+        bar.periods[i]=E.Button(bar,E.PeriodLabel(d),258+(i-1)*58,-44,56,function()
+            days=d
+            change()
+        end,nil,false,true)
+    end
     for i,title in ipairs(views) do
-        local b=E.Button(bar,title,20+(i-1)*117,-72,115,function() change(i) end,nil,false,true)
-        bar.views[i]=b
+        bar.views[i]=E.Button(bar,title,20+(i-1)*117,-145,115,function() change(i) end,nil,false,true)
     end
     function bar:Activate(active)
         self:SetShown(active)
         if not active then return end
+        panel.activity=nil
+        for i,b in ipairs(self.periods) do b:SetEnabled(E.periods[i]~=days) end
         for i,b in ipairs(self.views) do b:SetEnabled(i~=mode) end
-        f.scroll:SetPoint("TOPLEFT",20,-121)
+        f.scroll:SetPoint("TOPLEFT",20,-191)
         f.scroll:SetPoint("BOTTOMLEFT",20,46)
     end
     return bar

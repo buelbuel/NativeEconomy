@@ -65,7 +65,7 @@ local function HoverRow(row)
         if item.expires then GameTooltip:AddDoubleLine("Delivery",date("%d.%m %H:%M",item.expires)) end
         GameTooltip:AddDoubleLine("Incoming",E.Money(item.amount))
     elseif item.transaction then
-        E.TransactionTip(GameTooltip,item.transaction)
+        E.TransactionTip(GameTooltip,item.transaction,item.held)
     elseif item.uncertain then
         GameTooltip:AddLine("Unverified listing · check owned auctions",1,0.7,0.3)
     end
@@ -198,7 +198,7 @@ local function Sort(items)
         local column = layouts[tab][i]
         header:SetShown(column~=nil)
         if column then
-            header:SetPoint("TOPLEFT",20+x,tab==4 and -101 or -76)
+            header:SetPoint("TOPLEFT",20+x,tab==4 and -171 or -76)
             header:SetWidth(column[3])
             header:SetText(column[1])
             header.arrow:SetShown(column[2]==key)
@@ -456,7 +456,7 @@ local function Switch(id)
     window.detail:SetHistoryOnly(tab==4)
     window.search.action:SetShown(tab~=4)
     window.search.action:Enable()
-    window.search.box:SetWidth(tab==4 and 456 or 346)
+    window.search.box:SetWidth(tab==4 and 220 or 346)
     window.disabled:SetShown(tab==0 and not E.Enabled("wealth"))
     window.list:SetShown(tab~=0)
     window.search:SetShown(tab~=0)
@@ -600,7 +600,7 @@ local function CreateWindow()
             f.scroll:SetDataProvider(CreateDataProvider())
             layouts[4],sortKey[4]=columns,key
         end
-        if index then descending[4]=true end
+        if index and key==sortKey[4] then descending[4]=true end
         f.accounts:Activate(true)
         Populate()
     end)
