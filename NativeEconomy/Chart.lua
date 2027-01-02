@@ -37,16 +37,16 @@ local function Balance(p,key,market)
     if E.Number(p[key]) then return p[key] end
 end
 
-local function Stamp(p)
-    return date(p.daily and "!%d.%m.%Y (UTC day)" or "%d.%m.%Y %H:%M:%S",p.at)
+local function Stamp(p,expanded)
+    if p.daily then return date("!%d %b %Y · UTC daily low",p.at) end
+    return date(expanded and "%d %b %Y · %H:%M:%S" or "%d %b · %H:%M",p.at)
 end
 
 -- Snap only to an original row. Cursor height disambiguates changes
 -- recorded in the same second without merging their balances.
-local function Observation(plot,x,y)
+local function Observation(plot,stamp,y)
     local samples=plot.samples
     if not samples[1] then return end
-    local stamp=plot.start+x/plot:GetWidth()*plot.span
     if stamp<samples[1].at and (samples[1].at-stamp)*plot:GetWidth()/plot.span>6 then return end
     local best,index=Nearest(samples,stamp,1,#samples)
     if plot.market then return best end
@@ -70,17 +70,37 @@ local function Observation(plot,x,y)
     return best
 end
 
+local function BridgeAt(s,stamp)
+    if not s or #s.bridges==0 then return end
+    local spans=s.bridges
+    local interval=spans[LowerBound(spans,stamp,1,#spans)]
+    return interval~=nil and stamp>=interval.first
+end
+
+local function ValuationDetails(p,expanded)
+    if expanded and p.valuation==1 and p.net then GameTooltip:AddLine("Assets estimated at Market Value") end
+    if p.partial then
+        local text=expanded and (p.reason or "Incomplete valuation") or "Partial valuation · Shift for details"
+        GameTooltip:AddLine(text,.8,.8,.8,true)
+    end
+end
+
 local function Hover(plot,elapsed)
+    if not plot.start then HideHover(plot);return end
     plot.elapsed=plot.elapsed+elapsed
     if plot.elapsed<1/30 then return end
     plot.elapsed=0
     local mx,my=GetCursorPosition()
     local scale=plot:GetEffectiveScale()
     local x,y=mx/scale-plot:GetLeft(),my/scale-plot:GetBottom()
-    local best=Observation(plot,x,y)
-    if best and best==plot.lastSample and GameTooltip:GetOwner()==plot then return end
-    if not best and plot.lastSample==false then return end
-    plot.lastSample=best or false
+    local stamp=plot.start+x/plot:GetWidth()*plot.span
+    local best=Observation(plot,stamp,y)
+    local expanded=IsShiftKeyDown()
+    local netGap,goldGap=BridgeAt(plot.series[1],stamp),BridgeAt(plot.series[2],stamp)
+    local sample=best or false
+    if sample==plot.lastSample and expanded==plot.expanded and netGap==plot.netGap and goldGap==plot.goldGap
+        and (not best or GameTooltip:GetOwner()==plot) then return end
+    plot.lastSample,plot.expanded,plot.netGap,plot.goldGap=sample,expanded,netGap,goldGap
     local sx=best and (best.at-plot.start)/plot.span*plot:GetWidth() or 0
     plot.cross:SetPoint("BOTTOM",plot,"BOTTOMLEFT",sx,0)
     plot.cross:SetHeight(plot:GetHeight())
@@ -91,8 +111,7 @@ local function Hover(plot,elapsed)
         return
     end
     GameTooltip:SetOwner(plot,"ANCHOR_CURSOR")
-    GameTooltip:SetText(best and Stamp(best) or "Last known before this period")
-    if best and best.source then GameTooltip:AddLine(best.source..(best.daily and " · daily low" or "")) end
+    GameTooltip:SetText(best and Stamp(best,expanded) or "Last known before this period")
     for i,s in ipairs(plot.series) do
         local marker=plot.markers[i]
         local value=best and Balance(best,s.key,plot.wealthMarket)
@@ -101,34 +120,40 @@ local function Hover(plot,elapsed)
         if value then
             local sy=(value-plot.low)/plot.range*plot:GetHeight()
             marker:SetPoint("CENTER",plot,"BOTTOMLEFT",sx,sy)
-            GameTooltip:AddDoubleLine(s.label,E.Money(value),r,g,b,1,1,1)
-        elseif s.edge and (not best or #s.indices==0) then
-            GameTooltip:AddDoubleLine("Last known "..s.label,E.Money(s.edge[s.key]),r,g,b,1,1,1)
-            GameTooltip:AddLine(Stamp(s.edge)..(s.edge.source and " · "..s.edge.source or ""))
-            if s.key=="net" and s.edge.partial then GameTooltip:AddLine(s.edge.reason or "Incomplete valuation") end
+            local label=plot.market and (best.daily and "Daily low" or "Observed Price") or s.label
+            GameTooltip:AddDoubleLine(label,E.Money(value),r,g,b,1,1,1)
+        elseif not best and s.edge then
+            GameTooltip:AddDoubleLine(s.label,E.Money(s.edge[s.key]),r,g,b,1,1,1)
+            GameTooltip:AddLine(Stamp(s.edge,expanded)..(s.edge.source and " · "..s.edge.source or ""))
+            if s.key=="net" then ValuationDetails(s.edge,expanded) end
         elseif best then
             GameTooltip:AddDoubleLine(s.label,"Unavailable",r,g,b,unpack(E.colors.missing))
+            if expanded and s.edge and #s.indices==0 then
+                GameTooltip:AddDoubleLine("Previous · "..Stamp(s.edge,true),E.Money(s.edge[s.key]))
+                if s.key=="net" then ValuationDetails(s.edge,true) end
+            end
         end
         if s.reference then
-            GameTooltip:AddDoubleLine("Current Market Value · base item",E.Money(s.reference),unpack(E.colors.net))
+            GameTooltip:AddDoubleLine("Current Market Value",E.Money(s.reference),unpack(E.colors.net))
+        end
+        if i==1 and netGap or i==2 and goldGap then
+            GameTooltip:AddLine(s.label.." · dashed line bridges missing readings",.76,.8,.83,true)
         end
     end
-    if best and not plot.market then
+    if plot.market then
+        if best and best.source then GameTooltip:AddLine(best.source.." · base item",.76,.8,.83) end
+    elseif best then
         local function Detail(label,v)
             if E.Number(v) then GameTooltip:AddDoubleLine(label,E.Money(v),.78,.8,.82,1,1,1) end
         end
         if best.market==plot.wealthMarket then
-            if best.valuation==1 and best.net then GameTooltip:AddLine("Assets estimated at Market Value") end
             Detail("Inventory",best.bag)
             Detail("Bank",best.bank)
-            Detail("Auctions and mailed items",best.ah)
+            Detail("Auctions",best.ah)
             if best.pending~=0 then Detail("Pending gold",best.pending) end
         end
-        if best.partial then
-            GameTooltip:AddLine(best.reason or "Incomplete valuation",.75,.75,.75,true)
-        end
+        ValuationDetails(best,expanded)
     end
-    if plot.low>0 then GameTooltip:AddLine("Scale starts at "..E.Money(plot.low,true),.68,.7,.72) end
     GameTooltip:Show()
 end
 
