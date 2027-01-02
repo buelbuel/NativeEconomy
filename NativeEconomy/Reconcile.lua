@@ -724,7 +724,8 @@ local function CheckSales(db,invoices,mail)
                 mail.possibleOverlap=(mail.possibleOverlap or 0)+sale.amount
             end
             used[a],refs[i]=true,a.uid
-            local uncertain=i>sale.units/sale.count-sale.uncertain or nil
+            local uncertain=(i>sale.units/sale.count-sale.uncertain
+                or a.paymentOverlap and not paid and sale.paid>0) or nil
             if a.paymentOverlap~=uncertain then
                 a.paymentOverlap=uncertain
                 E.LedgerChanged()
