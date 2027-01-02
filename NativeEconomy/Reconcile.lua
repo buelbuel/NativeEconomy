@@ -661,14 +661,17 @@ local function CheckSales(db,invoices,mail)
                 and (not a.limit or a.limit>=sale.count) and (not a.gross or not sale.bid or a.gross==sale.bid) then
                 if a.invoiced then
                     if a.invoice==key and not a.paid and paid then score=5
-                    elseif a.invoice==key and not paid and not a.paid then score=4
+                    elseif a.invoice==key and not paid and not a.paid and a.at>=mail.at-3600 then score=4
                     elseif a.invoice==key and a.sent and sale.sent and math.abs(a.sent-sale.sent)<=2 and (not a.paid or paid) then score=4
-                    elseif not a.paid and paid and a.gross and a.gross==sale.bid and a.quantity==sale.count then score=4
+                    -- Count can load between temporary and payable scans,
+                    -- changing the key. Never steal a still-visible receipt.
+                    elseif not a.paid and paid and not invoices[a.invoice] and a.gross and a.gross==sale.bid
+                        and (same or not sale.unknown and a.quantity==sale.count) then score=4
                     elseif existing and not a.invoice and same and (not a.paid or paid) then score=3
                     elseif not a.paid and paid and not a.invoice and same and a.quantity==sale.count then score=3 end
                 elseif not a.paid and (not sale.sent or sale.sent+10>=a.at or not paid) then
                     local due=a.expires and sale.sent and math.abs(a.expires-sale.sent)<=10
-                    if same and a.quantity==sale.count then score=due and 4 or 3
+                    if same and (sale.unknown or not a.quantity or a.quantity==sale.count) then score=due and 4 or 3
                     elseif PriceFits(a,sale) or a.auctionID and E.Post(a.auctionID) and PriceFits(E.Post(a.auctionID),sale) then score=2
                     elseif due and a.quantity==sale.count then score=1 end
                 end
