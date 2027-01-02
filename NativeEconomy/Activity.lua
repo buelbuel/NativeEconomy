@@ -27,7 +27,7 @@ local function Sale(t,a)
     local state=E.PaymentState(a)
     t[state]=t[state]+1
     local qty=E.Number(a.quantity) and a.quantity>0 and a.quantity or nil
-    Add(t,"units",qty)
+    local missingQty=Add(t,"units",qty)
     Add(t,"gross",a.gross)
     Add(t,"commission",a.commission)
     Add(t,"refund",a.deposit)
@@ -44,7 +44,7 @@ local function Sale(t,a)
             t.matchedNet=t.matchedNet+a.netSale
         end
     end
-    if missing then t.incomplete=t.incomplete+1 end
+    if missing or missingQty then t.incomplete=t.incomplete+1 end
 end
 
 local function Finish(t)
@@ -58,18 +58,43 @@ end
 -- A loose invoice may also describe an unmatched event. Index both names
 -- and IDs without comparing every pair. Prefer invoice evidence, never
 -- collapse equal occurrences within a source or deduplicate by auction ID.
+-- Keep a sorted date list per compatible signature. Use invoice age
+-- only to reject impossible matches, never for period membership.
 local function Index(index,a,write)
-    local function Check(key)
-        if not key then return end
-        local group=index[key]
+    local qty=a.quantity or 0
+    local amount=a.amount or -1
+    local function Check(identity,n,cost)
+        local key=type(identity)..identity.."\031"..n.."\031"..cost
+        local dates=index[key]
         if write then
-            if not group then group={};index[key]=group end
-            group[a.quantity or 0]=true
-        elseif group then
-            return not a.quantity or group[0] or group[a.quantity]
+            if not dates then dates={};index[key]=dates end
+            dates[#dates+1]=a.sent or a.at
+        elseif dates then
+            local low,high=1,#dates
+            local earliest=a.at-(a.kind=="Sold" and 3600 or 10)
+            while low<=high do
+                local mid=math.floor((low+high)/2)
+                if dates[mid]<earliest then low=mid+1 else high=mid-1 end
+            end
+            return dates[low] and dates[low]<=a.at+31*86400
         end
     end
-    return Check(a.id) or Check(a.name)
+    local function Match(id)
+        if not id then return end
+        -- A missing field is compatible with every value. Distinguish
+        -- the wildcard index from the unknown field on a specific row.
+        local n=not write and not a.quantity and "*" or qty
+        local cost=not write and not a.amount and "*" or amount
+        if write then
+            Check(id,n,cost)
+            Check(id,n,"*")
+            Check(id,"*",cost)
+            Check(id,"*","*")
+        else
+            return Check(id,n,cost) or Check(id,n,-1) or Check(id,0,cost) or Check(id,0,-1)
+        end
+    end
+    return Match(a.id) or Match(a.name)
 end
 
 function E.AuctionActivity(log,first,last)
@@ -83,6 +108,11 @@ function E.AuctionActivity(log,first,last)
             seen[a.uid or a]=true
             if loose[kind] and a.invoiced and not a.auctionID then Index(loose[kind],a,true) end
             if a.at>=first then t.rows[#t.rows+1]=a end
+        end
+    end
+    for _,index in pairs(loose) do
+        for _,dates in pairs(index) do
+            if #dates>1 then table.sort(dates) end
         end
     end
     for _,a in ipairs(t.rows) do

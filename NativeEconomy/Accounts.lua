@@ -66,11 +66,12 @@ local function Details(frame)
     tip:AddLine("Pending payouts can include deposits. Sold units include pending sales.",.8,.8,.8,true)
     tip:AddDoubleLine("Payable / inferred collected",t.payable.." / "..t.collected)
     tip:AddDoubleLine("Pending / unknown status",t.waiting.." / "..t.unknown)
+    if t.partial then tip:AddLine("Flow includes known amounts only.",.8,.8,.8) end
     tip:AddDoubleLine("Known gross · all states",Money(t.gross))
     tip:AddDoubleLine("Known commission",Money(t.commission))
     tip:AddDoubleLine("Known returned deposits",Money(t.refund))
-    if t.excluded>0 then tip:AddDoubleLine("Notices or possible overlaps excluded",t.excluded) end
-    if t.unassigned>0 then tip:AddDoubleLine("Sales without firm ID · totals only",t.unassigned) end
+    if t.excluded>0 then tip:AddDoubleLine("Notices or possible overlaps excluded",tostring(t.excluded)) end
+    if t.unassigned>0 then tip:AddDoubleLine("Sales without firm ID · totals only",tostring(t.unassigned)) end
     for _,field in ipairs(missingLabels) do
         local n=t.missing[field[1]]
         if n then tip:AddDoubleLine(field[2].." unavailable",tostring(n)) end
@@ -114,6 +115,7 @@ function E.SalesTip(tip,t)
     tip:AddDoubleLine("Units sold · including pending",t.units and tostring(t.units) or "—")
     tip:AddDoubleLine("Known Net Sales",Money(t.net))
     tip:AddDoubleLine("Average · "..t.matched.." matched units",Money(t.average))
+    if t.pendingUnits then tip:AddDoubleLine("Units awaiting payment",tostring(t.pendingUnits)) end
     tip:AddDoubleLine("Pending payouts · "..t.waiting.." sales",Money(t.pending))
     tip:AddDoubleLine("Payable / inferred collected",t.payable.." / "..t.collected)
     if t.unknown>0 then tip:AddDoubleLine("Unknown payment state",tostring(t.unknown)) end
@@ -145,6 +147,7 @@ function E.AccountRows(f,add)
             local item=add(a.id,a.uid,a)
             if item then
                 item.transaction,item.at,item.held=a,a.at,t.held[a]
+                if a.variant and a.variant~="base" then item.variant=a.variant end
                 item.kind=a.kind=="Sold" and not a.paid and not a.collected
                     and (E.PaymentState(a)=="waiting" and "Pending" or "Unknown") or a.kind
                 item.quantity=a.quantity
