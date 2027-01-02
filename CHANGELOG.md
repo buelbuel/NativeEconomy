@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.0-alpha.14 (development)
+
+- Add rolling 24h, 7d, 30d and 90d History summaries by first recorded date. Separate payable net sales, purchases, lost deposits, pending payouts and known sold units.
+- Add sortable By Item sales and matched unit averages beside Transactions. Both reuse search and the price inspector.
+- Preserve observed fill counts during payment transitions. Keep uncertain copies visible and explain missing or excluded evidence on hover.
+
 ## 1.5.0-alpha.13 (development)
 
 - Bridge missing balances with dashed connections between comparable observations. Preserve market breaks and explain gaps on hover.

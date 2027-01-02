@@ -22,7 +22,7 @@ NativeEconomy is the quiet, Blizzard-oriented personal economy layer for WoW For
 
 ## Roadmap
 
-Keep each phase separate. Only Alpha.13 is authorized. Await owner approval before advancing.
+Keep each phase separate. Alpha.14 is the current scope. Wait for owner review of History and representative financial records before Alpha.15.
 
 ### Alpha.13 — Final Polish
 
@@ -76,6 +76,12 @@ Collect continuously. Retain knowledge. Improve with use.
 - Never expire prices, replace a market on import, infer zero from missing listings or substitute download time for observation time. Resolve by timestamp, precision and local origin. Identify daily lows. Show source and age once.
 - Bound chart data separately and retain predecessors. Only observed listing depth has a short lifetime. Keep wealth, transactions and reconciliation character-specific. Never reprice historical balances.
 - Preserve the companion’s hourly gate, Retry-After handling and local reload. The game must remain useful without the companion or its export.
+
+## Auction history invariants
+
+- Use the active character and market’s transactions once. Filter by first observation. Keep notices, owned listings, mail snapshots and runtime references out of independent sums.
+- Use Activity.lua for financial summaries. Keep payout refunds, unpaid sales, payable proceeds and inferred collection distinct. Net auction flow excludes pending payments and never establishes realized profit.
+- Preserve unknowns. Count supported fields independently. Use matched net proceeds and quantities for unit averages, preserve fill multiplicity and require explicit evidence for lost deposits.
 
 ## Verification and delivery
 

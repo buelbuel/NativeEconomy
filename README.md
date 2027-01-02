@@ -2,7 +2,7 @@
 
 **Understand your economy.**
 
-Development build `1.5.0-alpha.13` for manual testing. This addon has its own Settings page and needs no other NativeSuite addon.
+Development build `1.5.0-alpha.14` for manual testing. This addon has its own Settings page and needs no other NativeSuite addon.
 
 Market prices, wealth and auction tracking for World of Warcraft: Forever. Part of [NativeSuite](https://github.com/buelbuel/NativeSuite). Works independently.
 
@@ -88,11 +88,25 @@ Required materials count at their full market cost even when owned. Forever expo
 
 ## Transaction history
 
-Enable wealth tracking and visit Blizzard’s Auctions tab and mailbox. Open `/ne history` to see the last 90 days of recorded transactions, newest first. Filter by All, Sales, Purchases or Returns, or search for an item.
+Enable wealth tracking, visit Blizzard’s Auctions tab and check the mailbox. Open `/ne history` and choose **24h**, **7d**, **30d** or **90d** (default). The summary covers all retained activity first recorded during that rolling period for this character and market. Payment updates stay with the original recording date. Search and filters change rows only. The price chart has its own period.
 
-The list shows item, quantity, type, recorded amount and date. Hover a row for the **Transaction Value** and its breakdown. Sales awaiting payment are marked Pending. Amounts are the observed auction payout (including returned deposit), known net proceeds when no payout is available, purchase total or confirmed lost deposit. Hover a transaction for its amount breakdown and payment status. Missing amounts remain blank rather than being estimated.
+**Transactions** starts newest first. Filter by All, Sales, Purchases or Returns. Amount shows the recorded or expected payout including any deposit refund, net proceeds if payout is unavailable, purchase cost or confirmed deposit loss. Hover for the original breakdown, payment state and any exclusion. Payable mail may still be in the mailbox. Collection is inferred only from available letter evidence.
 
-Select a transaction to display the item's price history directly. If its ID is unknown, the chart is unavailable until the item can be resolved. Cancellation and expiry quantities require a confirmed return attachment. Partial sales and incoming payments are reconciled with owned auctions and mail. Previously collected mail cannot supply fields the addon never observed.
+**By Item** ranks identified sales by known Net Sales. Click a heading to sort, search by name or ID, and select a row in either view for the existing price inspector. Sales with uncertain IDs stay in Transactions. Distinct recorded variants have separate rows. Hover for the variant, pending payouts and matched units. Price charts remain base-item history.
+
+| Metric | What it counts |
+| --- | --- |
+| Net Sales | Payable and inferred-collected proceeds after commission, excluding refunded deposits. |
+| Purchases | Known confirmed purchase expenditure. |
+| Lost Deposits | Attributable recorded losses on fully returned listings. No proportional loss on remainders. |
+| Net Auction Flow | Net Sales less purchases and lost deposits. This measures recorded activity. Actual cash collection dates and acquisition costs are unavailable. |
+| Pending | Known unpaid payouts, possibly including refunded deposits. Excluded from flow. |
+| Units Sold | Known sold quantities including pending sales. Active listings and returns do not count. |
+| Avg. Net | Sum of payable or inferred-collected net proceeds divided by units from those same sales with both fields known. Rounded half up to whole copper. |
+
+Hover the summary for coverage, known gross sales before commission across payment states, missing fields and exclusions. **Known subtotals** can omit amounts on either side of the calculation. A dash means no supported value, including when there are no matching records. Zero requires recorded evidence or an exact balance of known terms. Tracking gaps and mail already removed can leave no record at all.
+
+See the [transaction audit and manual acceptance checklist](docs/alpha-14-transaction-evidence.md). Alpha.13 chart visuals received owner acceptance. Alpha.14 still needs verification in Forever.
 
 The experimental realized-profit and acquisition-cost tracker is preserved on [feature/profit](https://github.com/buelbuel/NativeEconomy/tree/feature/profit), but is not part of the main addon. Recipe and auction-versus-vendor estimates remain available.
 
