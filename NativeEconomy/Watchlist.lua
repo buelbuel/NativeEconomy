@@ -64,6 +64,8 @@ local function HoverRow(row)
         GameTooltip:AddLine("Sold · excluded from owned quantity",0.3,1,0.3)
         if item.expires then GameTooltip:AddDoubleLine("Delivery",date("%d.%m %H:%M",item.expires)) end
         GameTooltip:AddDoubleLine("Incoming",E.Money(item.amount))
+    elseif item.group then
+        E.SalesTip(GameTooltip,item.group)
     elseif item.transaction then
         E.TransactionTip(GameTooltip,item.transaction,item.held)
     elseif item.uncertain then
@@ -141,7 +143,7 @@ local function SetupRow(row, item)
             value=tostring(value)
         elseif key=="kind" or key=="status" then
             value = value or "—"
-        elseif key=="value" or key=="amount" then
+        elseif key=="value" or key=="amount" or key=="average" or key=="net" then
             value = E.Money(value,true)
         elseif key=="at" then
             value = date("%d.%m %H:%M",value)
@@ -449,6 +451,7 @@ local function Switch(id)
     window.scroll:SetPoint("BOTTOMLEFT",20,46)
     window.detail.plot:SetPoint("BOTTOMRIGHT",-20,98)
     window.detail.plot.start=nil
+    window.accounts:Reset()
     window.accounts:Activate(tab==4)
     NativeEconomyCharacterDB.ui=NativeEconomyCharacterDB.ui or {}
     NativeEconomyCharacterDB.ui.lastTab=tab
@@ -598,9 +601,8 @@ local function CreateWindow()
         local columns,key=E.AccountMode(index)
         if layouts[4]~=columns then
             f.scroll:SetDataProvider(CreateDataProvider())
-            layouts[4],sortKey[4]=columns,key
+            layouts[4],sortKey[4],descending[4]=columns,key,true
         end
-        if index and key==sortKey[4] then descending[4]=true end
         f.accounts:Activate(true)
         Populate()
     end)

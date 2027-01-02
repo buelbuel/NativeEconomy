@@ -4,8 +4,10 @@ local views={"All","Sales","Purchases","Returns"}
 local mode,days=1,90
 local tip=E.Tooltip()
 local columns={{"Item","name",140},{"Qty","quantity",44},{"Type","kind",80},{"Amount","value",108},{"Date","at",96}}
+local itemColumns={{"Item","name",182},{"Sold","quantity",56},{"Avg. Net","average",110},{"Net Sales","net",120}}
 function E.AccountMode(index)
     mode=index or mode
+    if mode==5 then return itemColumns,"net" end
     return columns,"at"
 end
 local function Money(value) return E.Money(value,true) end
@@ -106,9 +108,37 @@ local function Activity(f)
     return t
 end
 
+function E.SalesTip(tip,t)
+    tip:AddLine("Recorded sales · "..E.PeriodLabel(days))
+    tip:AddLine(t.variant and t.variant~="base" and "Variant "..t.variant or "Base item")
+    tip:AddDoubleLine("Units sold · including pending",t.units and tostring(t.units) or "—")
+    tip:AddDoubleLine("Known Net Sales",Money(t.net))
+    tip:AddDoubleLine("Average · "..t.matched.." matched units",Money(t.average))
+    tip:AddDoubleLine("Pending payouts · "..t.waiting.." sales",Money(t.pending))
+    tip:AddDoubleLine("Payable / inferred collected",t.payable.." / "..t.collected)
+    if t.unknown>0 then tip:AddDoubleLine("Unknown payment state",tostring(t.unknown)) end
+    for i=1,5 do
+        local field=missingLabels[i]
+        if t.missing[field[1]] then tip:AddDoubleLine(field[2].." unavailable",tostring(t.missing[field[1]])) end
+    end
+end
+
 function E.AccountRows(f,add)
     local t=Activity(f)
     local count=0
+    if mode==5 then
+        for key,group in pairs(t.items) do
+            local item=add(group.id,key,group)
+            if item then
+                item.group,item.quantity,item.average,item.net=group,group.units,group.average,group.net
+                if group.variant and group.variant~="base" then item.variant=group.variant end
+                count=count+1
+            end
+        end
+        f.note:SetText(count.." groups · "..t.unassigned.." sales without firm ID · Hover for coverage")
+        f.empty:SetText("No matching sales with confirmed item IDs.")
+        return
+    end
     for _,a in ipairs(t.rows) do
         if mode==1 or mode==2 and a.kind=="Sold" or mode==3 and a.kind=="Bought"
             or mode==4 and (a.kind=="Cancelled" or a.kind=="Expired") then
@@ -156,15 +186,28 @@ function E.AccountControls(f,change)
             change()
         end,nil,false,true)
     end
+    bar.transactions=E.Button(bar,"Transactions",20,-145,109,function() change(1) end,nil,false,true)
+    bar.items=E.Button(bar,"By Item",131,-145,74,function() change(5) end,nil,false,true)
+    bar.hint=E.Text(bar,"GameFontDisableSmall",219,-150,269)
+    bar.hint:SetText("Sold includes units awaiting payment")
+    local x=215
+    local widths={44,56,91,76}
     for i,title in ipairs(views) do
-        bar.views[i]=E.Button(bar,title,20+(i-1)*117,-145,115,function() change(i) end,nil,false,true)
+        bar.views[i]=E.Button(bar,title,x,-145,widths[i],function() change(i) end,nil,false,true)
+        x=x+widths[i]+2
     end
+    function bar:Reset() panel.activity=nil end
     function bar:Activate(active)
         self:SetShown(active)
         if not active then return end
-        panel.activity=nil
+        self.transactions:SetEnabled(mode==5)
+        self.items:SetEnabled(mode~=5)
+        self.hint:SetShown(mode==5)
         for i,b in ipairs(self.periods) do b:SetEnabled(E.periods[i]~=days) end
-        for i,b in ipairs(self.views) do b:SetEnabled(i~=mode) end
+        for i,b in ipairs(self.views) do
+            b:SetShown(mode~=5)
+            b:SetEnabled(i~=mode)
+        end
         f.scroll:SetPoint("TOPLEFT",20,-191)
         f.scroll:SetPoint("BOTTOMLEFT",20,46)
     end
