@@ -13,12 +13,22 @@ Do not turn every visible inconsistency into another development task.
 NativeEconomy is the quiet, Blizzard-oriented personal economy layer for WoW Forever: a persistent price database, economic context for everyday decisions, and a readable view of personal finances. Function and reliability come before appearance and feature breadth.
 
 - Standalone by design: no required or optional integrations with other economy addons as price providers. Do not integrate BootyBayBroker (BBB), BBB Data, their public API, internal tables, copied data, compatibility shims or TOC dependencies. Other addons are inspiration, not implementation dependencies.
-- Own AH scans and searches are the core sources. Umbral Market is optional first-party-managed data enrichment through the existing companion; accumulated knowledge must remain usable without it. A small build-time Umbral fallback may be considered only after verifying its permitted scope, observation metadata, market identity and attribution. Do not build a separate daily data feed or P2P network in the 1.5 cycle.
+- Own AH scans and searches are the core sources. Umbral Market is optional first-party-managed data enrichment through the existing companion; accumulated knowledge must remain usable without it. No bundled third-party market datasets, separate data addon, proprietary synchronization server or P2P synchronization. Standalone Data is off the roadmap.
 - Ecosystem openness goes outward: a later documented, read-only NativeEconomy API may let independent addons consume permitted price estimates with provenance. Do not impersonate another addon, modify other addons, or redistribute provider data beyond its terms; verify permission before exposing externally sourced values.
 - Keep observed asking prices, market-value estimates, daily references and confirmed transactions semantically distinct. Do not introduce invented observations or imply a historical estimate is an executable listing.
 - Information belongs where the player needs it: concise tooltips and crafting feedback, optional depth in the inspector, a calm dashboard with Gold and Net Worth together. Price age is neutral information, not a warning or a condition of availability. Preserve native interaction and avoid taint.
 - Do not turn NativeEconomy into an all-in-one trading terminal, shopping/posting automation, deal sniper, farming tracker, profession-leveling guide or inventory manager. Screenshots of other addons are inspiration, not approved feature scope. Keep deferred Market/Profit research isolated.
-- The owner accepted alpha.9 for normal gameplay and authorized Price Intelligence. Keep outstanding persistence and isolation checks open. Await owner verification and separate authorization before bundled fallback data, UX/chart polish or a public API. Deliver these as separate focused increments, not one broad refactor.
+- The owner verified normal play, restart, character switching, operation without the companion running and the Market Value presentation. Keep outstanding edge cases open. Use the mouseover keybinding for bags and leave Blizzard item clicks alone.
+
+## Roadmap
+
+1. Alpha.11 — Native Experience. Keep this pass focused on clear wording and native interactions.
+2. Alpha.12 — Visualization.
+3. Beta.1 — Public NativeEconomy Lua API, limited to data permitted by provider terms.
+4. RC.1 — Stabilization.
+5. 1.5.0 — Stable release.
+
+Keep phases separate. Await explicit authorization before advancing.
 
 ## Active branch
 

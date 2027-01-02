@@ -538,7 +538,7 @@ local function Render(t,now,redraw)
     f.valuation=t
     local notes=t.notes
     local count=#notes-t.firstDetail+1
-    local status=notes[t.firstDetail] or (loaded and "All tracked assets priced" or "Net Worth details")
+    local status=notes[t.firstDetail] or (loaded and "All tracked assets priced" or "Tracked holdings")
     if count>1 then status=status.." · "..(count-1).." more" end
     f.coverage:SetText(status.."  ·  Details")
     f.coverage:SetTextColor(unpack(E.colors.missing))
@@ -810,19 +810,19 @@ function ns.dashboard(parent,prepareOnly)
         f:HookScript("OnHide",function()
             if scanTimer then scanTimer:Cancel();scanTimer=nil end
         end)
-        f.scan:SetScript("OnEnter",function(self)
+        f.scan:HookScript("OnEnter",function(self)
             GameTooltip:SetOwner(self,"ANCHOR_TOP")
             GameTooltip:SetText("Scan AH")
             GameTooltip:AddLine("Record current listings at your faction's capital auction house. Saved prices never expire.",1,1,1,true)
             GameTooltip:Show()
         end)
-        f.scan:SetScript("OnLeave",E.HideTip)
-        load:SetScript("OnEnter",function(self)
+        f.scan:HookScript("OnLeave",E.HideTip)
+        load:HookScript("OnEnter",function(self)
             GameTooltip:SetOwner(self,"ANCHOR_TOP");GameTooltip:SetText("Reload local data")
             GameTooltip:AddLine("Reloads the UI to read an optional companion update. Saved prices remain available without it.",1,1,1,true)
             GameTooltip:Show()
         end)
-        load:SetScript("OnLeave",E.HideTip)
+        load:HookScript("OnLeave",E.HideTip)
     end
     if prepareOnly then return end
     if not InCombatLockdown() and next(dirtyBags) and ScanBags() then ns.holdingsChanged(true) end

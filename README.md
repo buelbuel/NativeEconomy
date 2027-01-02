@@ -2,7 +2,7 @@
 
 **Understand your economy.**
 
-Development build `1.5.0-alpha.10` for manual testing. This addon has its own Settings page and needs no other NativeSuite addon.
+Development build `1.5.0-alpha.11` for manual testing. This addon has its own Settings page and needs no other NativeSuite addon.
 
 Market prices, wealth and auction tracking for World of Warcraft: Forever. Part of [NativeSuite](https://github.com/buelbuel/NativeSuite). Works independently.
 
@@ -22,7 +22,7 @@ Use `/ne`, the addon compartment or the Combined Backpack coin to toggle the las
 
 In **Settings → Keybindings → NativeEconomy**, assign a free keyboard key to **Inspect hovered item**. Outside combat, hover a bag item, profession output or reagent, or Auction House item and press that key. No mouse click is needed. The binding starts unassigned.
 
-**Alt + right-click** is a secondary shortcut. Blizzard owns the click. [Forever’s bag button](https://github.com/Gethe/wow-ui-source/blob/2b3f09328bec9bc7ccc08aa3a15090d0307d86ac/Interface/AddOns/Blizzard_UIPanels_Game/Mainline/ContainerFrame.lua#L1683) checks `IsModifiedClick()` on release. Alt alone does not guarantee a modified click. If unmodified, Blizzard can use, equip, sell or move the item. Lootable items can also take the normal path. Use the keyboard binding in bags whenever unsure, especially at a merchant, bank, mailbox, trade or auction window. NativeEconomy cannot cancel native actions. It skips inspection on an unmodified release, a changed bag target, loot, a busy cursor, an open merchant or a conflicting item modifier. It leaves [Blizzard’s modifier assignments](https://github.com/Gethe/wow-ui-source/blob/2b3f09328bec9bc7ccc08aa3a15090d0307d86ac/Interface/AddOns/Blizzard_FrameXML/Bindings_Camelot.xml#L1533) untouched. Check `/ne status` for the latest inspection result and press-time modifier state.
+**Use the keyboard binding in bags.** Blizzard owns bag clicks and may use, equip, sell, transfer or open an item even with Alt held. NativeEconomy ignores that gesture for bag inspection. Alt + right-click remains a secondary shortcut on supported profession and Auction House controls. It does not cancel Blizzard actions. Use `/ne status` to check the binding and latest inspection result.
 
 During combat you can open the prepared panel to inspect history and cached prices. Bag quantities use the last unbound inventory scan. Scans, reloads, dragging and docking changes wait until combat ends. A login during combat defers panel and coin creation until combat ends. The coin sits beside the Combined Backpack close button and disappears with that frame in separate-bag mode.
 
@@ -38,17 +38,17 @@ Open `/ne wealth` to compare **Net Worth** (mint) and **Gold** (gold) on a share
 
 Both lines connect recorded balances. Faint unshaded segments cross interruptions or missing readings, including reloads. Shading follows Net Worth down to the labeled lower bound, which can be above zero. Each line starts with its own last known value at the left edge if available. A faint horizontal reference means there were no new observations for that series. A single reading with no predecessor appears as a short vertical tick at its timestamp. The same conventions apply to item prices. References are excluded from summaries and medians.
 
-Hover for the timestamp, exact amount and any recorded breakdown and warnings. Older observations cannot supply missing component values. Unpriced units, an incomplete bank read or expired listings can reduce the estimate until coverage returns. The footer shows the oldest contributing price and the details tooltip lists unpriced holdings. Compare components and warnings on either side of a spike before attributing it to a transaction.
+Hover for the timestamp, exact amount and any recorded breakdown and warnings. Older observations cannot supply missing component values. Unpriced units, an incomplete bank read or expired listings can reduce the estimate until coverage returns. Hover **Details** for observation dates, unpriced holdings and unresolved bank, auction or mail records. Compare components and warnings on either side of a spike before attributing it to a transaction.
 
 ## Market Value
 
-**Latest Price** is the winning observed ask or dated daily reference. **Market Value** estimates a unit's economic worth. The Price column, inventory, bank, unsold auction assets, recipe inputs and output, and selling comparison use Market Value. The tooltip shows the latest price separately when it differs. Its source and age describe that observation alone. Actual listings, chart observations, gold, pending proceeds and confirmed transactions retain their own amounts.
+**Latest Price** is the winning observed ask or dated daily reference. **Market Value** estimates a unit's economic worth. The Market Value column, inventory, bank, unsold auction assets, recipe inputs and output, and selling comparison use Market Value. The tooltip shows the latest price separately when it differs. Its source and age describe that observation alone. Actual listings, chart observations, gold, pending proceeds and confirmed transactions retain their own amounts.
 
 For each base item, take the lowest positive unit ask or daily low available for each UTC date. Combine retained local and Umbral observations, including the latest price. Repeated searches, snapshot reimports and overlapping history rows get one vote in total per day. The same price observed on another date is evidence for that date. Take the median of the seven most recent **observed** dates. Ignore gaps. For an even count average the middle pair and round half copper up. Use one day's low on its own and show a dash with no knowledge.
 
 For five daily lows of 28, 30, 29, 27 and 28 copper, a sixth day at 5 gives 28 copper. A sixth day at 200 gives 29 copper. Sustained changes replace earlier days. A cheap listing can set a whole day's low, and one or two dates give little outlier protection. An increase may take several observed days to register. This measures asking-price lows, with no sale or volume data.
 
-A matching variant uses its own last ask. Otherwise the shared base estimate is indicative and can include other variants. Links identify suffixes only. Owned quantities aggregate all variants, so their estimated total always uses the base value. The chart and its median describe base-item observations for the displayed period.
+A matching variant uses its own last ask. Hover **Owned** or **Owned Value** for the quantity breakdown and the shared price used across variants. Otherwise the shared base estimate is indicative and can include other variants. Links identify suffixes only. Owned quantities aggregate all variants, so their estimated total always uses the base value. The chart and its median describe base-item observations for the displayed period.
 
 The first valuation reads that item's retained archives and saves up to seven compact day/low pairs on the market's base record. These survive chart pruning and inactivity. History already lost before first valuation cannot be reconstructed. Characters can add evidence as their local history becomes available. Session results are cached by item and refreshed on relevant new observations. No periodic market pass is needed.
 
@@ -72,7 +72,7 @@ Depth shows the latest complete local scan or detailed search, including quantit
 
 ## Recipe margins
 
-Hover the signed amount on a profession row for net proceeds, material cost, estimated margin per craft and the oldest observation used. Green indicates a gain, red a loss. The ≥ sign uses minimum output for a variable yield. A dash means the recipe cannot be priced. For supported recipes the tooltip identifies the first item without a price.
+Hover the signed amount on a profession row for **Crafting Margin**. The tooltip shows output after the AH cut, material value and estimated margin per craft. Green indicates a gain, red a loss. The ≥ sign uses minimum output for a variable yield. A dash means the recipe cannot be priced. For supported recipes the tooltip identifies the first item without a price.
 
 Required materials count at their full market cost even when owned. Forever exposes offers at the open merchant and an item's vendor resale value. Neither establishes a generally available purchase cost. Missing quotes therefore stay unknown. These margins do not track realized profit.
 
@@ -80,7 +80,7 @@ Required materials count at their full market cost even when owned. Forever expo
 
 Enable wealth tracking and visit Blizzard’s Auctions tab and mailbox. Open `/ne history` to see the last 90 days of recorded transactions, newest first. Filter by All, Sales, Purchases or Returns, or search for an item.
 
-The list shows item, quantity, type, recorded amount and date. Sales awaiting payment are marked Pending. Amounts are the observed auction payout (including returned deposit), known net proceeds when no payout is available, purchase total or confirmed lost deposit. Hover a transaction for its amount breakdown and payment status. Missing amounts remain blank rather than being estimated.
+The list shows item, quantity, type, recorded amount and date. Hover a row for the **Transaction Value** and its breakdown. Sales awaiting payment are marked Pending. Amounts are the observed auction payout (including returned deposit), known net proceeds when no payout is available, purchase total or confirmed lost deposit. Hover a transaction for its amount breakdown and payment status. Missing amounts remain blank rather than being estimated.
 
 Select a transaction to display the item's price history directly. If its ID is unknown, the chart is unavailable until the item can be resolved. Cancellation and expiry quantities require a confirmed return attachment. Partial sales and incoming payments are reconciled with owned auctions and mail. Previously collected mail cannot supply fields the addon never observed.
 
@@ -92,7 +92,7 @@ Hover an item to compare its vendor value with the estimated proceeds of a facti
 
 Hold **Shift** for the [5% faction cut](https://umbralmarket.com/forever/auction-houses), break-even price, advantage and potential deposit loss for the selected duration. A sale returns the deposit. An expired listing loses it. Estimates use Market Value and cannot predict a sale.
 
-The default minimum advantage is **5 silver per listing**. Smaller gains favor the vendor. A qualifying gain that one expiry could erase is marked marginal. Adjust the minimum from any profit to 1 gold or disable recommendations in Settings. All selling stays manual.
+The default minimum advantage is **5 silver per listing**. **Estimated Net** uses Market Value after the AH cut. **Small AH gain** means the auction pays more than the vendor if it sells, but the difference falls below your minimum. **Vendor better** means the vendor pays more. Equal amounts show **Same return**. A qualifying gain that one lost deposit could erase shows **AH gain at risk if unsold**. Adjust the minimum from any profit to 1 gold or disable recommendations in Settings. All selling stays manual.
 
 ## Pricing and troubleshooting
 
@@ -102,7 +102,7 @@ Visit the character bank, Blizzard’s Auctions tab and the full inbox to refres
 
 ## Optional companion
 
-The companion is optional. Once imported, prices survive closing or uninstalling it and replacing or removing `Data.lua`. Before updating an older version, back up a generated export if you have never imported it into this build. The ZIP includes an empty stub. Check the companion points to the active `_forever_/Interface/AddOns/NativeEconomy` directory and the correct market. Choose **Refresh now** to restore the validated cache, then **Reload local data** in Dashboard. The button reloads the UI and reads the local file. Only the companion downloads data.
+The companion is optional. NativeEconomy ships without third-party market data. Your own AH scans and searches build lasting knowledge. Once imported, prices survive closing or uninstalling it and replacing or removing `Data.lua`. Before updating an older version, back up a generated export if you have never imported it into this build. The ZIP includes an empty stub. Check the companion points to the active `_forever_/Interface/AddOns/NativeEconomy` directory and the correct market. Choose **Refresh now** to restore the validated cache, then **Reload local data** in Dashboard. The button reloads the UI and reads the local file. Only the companion downloads data.
 
 Use `/ne status` for Peacebloom (2447), or `/ne status <itemID>`. Accepted timestamps describe the entire market. The item lines count positive observations in the last 90 UTC days and 24 hours. Coincident times share one chart point. Provider coverage varies by item. Intraday coverage accumulates from companion snapshots. The item status reports the selected source and age or explains why no estimate is available.
 
@@ -155,7 +155,7 @@ The owner accepted alpha.9 for normal gameplay with 7,871 items and 27 variants.
 
 ### Alpha.10 manual checks
 
-All scenarios below await owner verification in Forever.
+The owner verified Market Value presentation in normal play. The individual edge cases below still need confirmation in Forever.
 
 | Check | Expected result |
 | --- | --- |
@@ -172,3 +172,24 @@ All scenarios below await owner verification in Forever.
 | K | Play and restart without the companion. Both latest and estimated prices remain usable. |
 | L | Hover for 30 seconds and switch slots rapidly. Check stability and correct amounts. |
 | M | Compare old wealth readings before and after upgrade. Prior balances remain intact, with new readings identified separately. |
+
+## Alpha.11 manual checks
+
+Owner verification in Forever is pending for all checks below.
+
+| Check | Expected result |
+| --- | --- |
+| A | Hover an ordinary item. Market Value comes first. Latest Price appears only when different. Daily lows are identified. |
+| B | Compare a cheap item with a positive AH gain below 5 silver at default settings. Expect Small AH gain. Also check a tie, a vendor win and deposit risk. |
+| C | Check a stack against unit value, vendor total, commission and the whole-listing minimum. Hold Shift for details. |
+| D | Hover for 30 seconds and switch slots quickly. Check for stable sizing, correct values and no duplicate lines. |
+| E | Check profitable and loss-making recipes for green and red amounts. |
+| F | Verify output quantity, minimum yield, owned material cost, margin and a missing reagent price on hover. |
+| G | Compare Dashboard totals, Gold and Net Worth, High, Low, Change and each period with the existing history. |
+| H | Old observations remain usable without freshness warnings. |
+| I | Play and restart without the companion. Saved estimates remain available. |
+| J | Bind a free keyboard key and inspect bags, including equipment and lootable items, without clicking. Verify no item actions occur. Check profession and AH inspection separately. |
+| K | Check both appearances at narrow and wide settings. Verify currency alignment, sorting, suffix selection, owned totals, docking and header readability. |
+| L | Enter and leave combat with bags open. Check launcher placement, tooltip stability and protected-action errors. |
+| M | Hover Details during uncertain listings or incomplete mail. Verify each unresolved issue remains visible and amounts reconcile after confirmation. |
+| N | Upgrade an existing installation. Compare price history, Market Value, wealth, Watchlist and actual transactions with prior records. |

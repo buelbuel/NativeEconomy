@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.5.0-alpha.11 (development)
+
+- Label Market Value, Latest Price and Estimated Net consistently. Distinguish small AH gains, ties, vendor wins and deposit risk. The default minimum remains 5 silver per listing.
+- Simplify Crafting Margin and Owned Value explanations. Keep uncertainty about holdings, auctions and mail in Net Worth details.
+- Use the configurable Inspect hovered item binding in bags. Alt + right-click inspection remains available on supported profession and AH controls.
+- Clarify settings and optional updates. Remove bundled market data from the roadmap.
+
 ## 1.5.0-alpha.10 (development)
 
 - Estimate Market Value using the median of the last seven observed UTC daily asking-price lows, one minimum across sources per date. Average the middle pair for even counts, rounding half up. Retain sparse dates across gaps, use a single low alone and leave unknowns blank. Exact variants use their own last ask, with a labeled base fallback when missing.

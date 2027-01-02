@@ -217,7 +217,7 @@ local function ResolveHovered(click)
     if InCombatLockdown() then lastClick="combat";return end
     local ok,item,reason=pcall(HoveredItem,click)
     if not ok then lastClick="unreadable mouse focus";return end
-    lastClick=reason or (item and tostring(E.ItemID(item))) or "no supported item under mouse"
+    lastClick=reason or (item and tostring(E.ItemID(item) or "unknown item")) or "no supported item under mouse"
     return item
 end
 

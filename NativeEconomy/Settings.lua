@@ -40,14 +40,14 @@ function ns.registerSettings()
         options:Add("native","Native")
         options:Add("modern","Modern")
         return options:GetData()
-    end,"Native uses Blizzard artwork in NativeEconomy. Modern uses charcoal surfaces and compact controls.")
+    end,"Native uses Blizzard artwork. Modern uses compact charcoal controls. Only NativeEconomy changes.")
     local periods={}
     for i,days in ipairs(E.periods) do periods[i]=E.PeriodLabel(days) end
     Choice("period","Default period",function() return E.periods[store.period] and store.period or 2 end,
         function() ns.inspectorRefresh(E.DefaultDays()) end,periods,"Choose the initial item chart period.")
     Choice("dock","Window docking",E.DockMode,
         ns.dockChanged,{"Floating","Auction House","Combined Backpack"},
-        "Open and close with the selected window. You can always open NativeEconomy manually. Choose Floating to move it.")
+        "Open and close alongside the Auction House or Combined Backpack. Choose Floating to drag the window freely.")
     local side=Option("side",Settings.VarType.Number,"Docking side",2,E.Side,function(v)
         store["side"..E.DockMode()]=v
         ns.dockChanged()
@@ -57,7 +57,7 @@ function ns.registerSettings()
         list:Add(1,"Left")
         list:Add(2,"Right")
         return list:GetData()
-    end,"Saved separately for each docking target. Insufficient space temporarily floats the window.")
+    end,"Saved separately for each docking target. The window floats temporarily if it cannot fit on that side.")
     local function Slider(key,title,default,min,max,step,get,help)
         local proxy=Option(key,Settings.VarType.Number,title,default,get,function(v)
             store[key]=v
@@ -69,14 +69,19 @@ function ns.registerSettings()
     Slider("scale","UI scale (%)",100,60,125,5,function() return E.Scale()*100 end,"Reduce scale to fit a smaller docking area.")
     Header("Prices and tracking")
     local threshold=Option("minimumProfit",
-        Settings.VarType.Number,"Minimum auction profit",5,E.MinimumProfit,
+        Settings.VarType.Number,"Minimum AH gain",5,E.MinimumProfit,
         function(v) store.minimumProfit=v; E.RefreshTooltips() end)
     local amounts=Settings.CreateSliderOptions(0,100,1)
     amounts:SetLabelFormatter(MinimalSliderWithSteppersMixin.Label.Right,function(v)
-        return v==0 and "Any profit" or v==100 and "1 gold" or v.." silver"
+        return v==0 and "Any gain" or v==100 and "1 gold" or v.." silver"
     end)
-    Settings.CreateSlider(category,threshold,amounts,"Minimum extra profit over the vendor value for the entire listing.")
-    for _, option in ipairs({{"tooltip","AH prices in item tooltips"},{"selling","Auction vs. vendor recommendations"},{"wealth","Track wealth and gold"},{"crafting","Show recipe list profit"}}) do
+    Settings.CreateSlider(category,threshold,amounts,"Minimum extra estimated AH return over vendor proceeds for the entire listing, after the AH cut. Smaller positive differences show as Small AH gain.")
+    for _, option in ipairs({
+        {"tooltip","Show Market Value in item tooltips","Show unit and stack values, plus Latest Price when it differs. To inspect without clicking, assign Inspect hovered item under Settings → Keybindings → NativeEconomy."},
+        {"selling","Compare auctions with vendors","Compare Estimated Net after the 5% AH cut with the vendor return. Hold Shift for fees, break-even price and available deposit details."},
+        {"wealth","Track Net Worth and gold","Record this character's balances, holdings and auction transactions. Market prices stay shared within the same market."},
+        {"crafting","Show Crafting Margin in the recipe list","Estimate the return per craft after the AH cut and the value of all required materials, including those you own."},
+    }) do
         local key,label=option[1],option[2]
         local proxy=Option(key,
             Settings.VarType.Boolean,label,true,
@@ -89,7 +94,7 @@ function ns.registerSettings()
                 elseif key=="crafting" then ns.craftingRefresh()
                 else E.RefreshTooltips() end
             end)
-        Settings.CreateCheckbox(category,proxy,"Enable or disable this feature independently.")
+        Settings.CreateCheckbox(category,proxy,option[3])
     end
     Header("Reset")
     local function Reset(title,callback,description)
