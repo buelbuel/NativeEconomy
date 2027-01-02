@@ -101,7 +101,7 @@ function E.AcceptSales(rows,now,mail)
                 local sameTime=not b.expires or not a.expires or math.abs(b.expires-a.expires)<=5
                 local settled=b.paid and a.auctionID and a.expires and a.expires<=now
                 if (sameTime or settled) and b.quantity==a.quantity and b.amount==a.amount then choice=i;break end
-                if not exact and (sameTime or (a.auctionID and not b.paid and not b.current)) then choice=i end
+                if not exact and (sameTime or (a.auctionID and not b.paid and not b.current and not b.expires)) then choice=i end
             end
         end
         if choice then
@@ -512,6 +512,10 @@ local function ReadInbox(previous)
                 if not sale then
                     sale={name=name,count=count,unknown=unknown,bid=bid,buyout=buyout,amount=amount,temp=0,paid=0,collected=0}
                     invoices[key]=sale
+                elseif unknown then
+                    -- The compatibility key uses one as a sentinel. A mixed
+                    -- bucket cannot prove which letter actually had one unit.
+                    sale.unknown=true
                 end
                 -- Forever MailFrame shows the total bid, not buyout,
                 -- plus refundable deposit minus consignment. A collected
@@ -570,9 +574,15 @@ local function ReadInbox(previous)
         local pending=previous and previous.temp and previous.temp[key] or 0
         local paid=before/sale.count-pending
         local oldOverlap=previous and previous.overlap and previous.overlap[key] or 0
-        local overlap=math.min(sale.temp,sale.paid,oldOverlap+math.min(pending,math.max(0,sale.paid-paid)))
+        -- Two pending fills becoming one pending and one payable
+        -- preserve both prior occurrences. Only excess copies can overlap.
+        local excess=math.max(0,sale.temp+sale.paid-before/sale.count)
+        local overlap=math.min(excess,sale.temp,sale.paid,oldOverlap+math.min(pending,math.max(0,sale.paid-paid)))
         if overlap>0 then mail.overlap=mail.overlap or {};mail.overlap[key]=overlap end
         local copies=sale.temp+sale.paid-overlap
+        -- On first sight the two kinds of letter can describe the
+        -- same payment. Keep the extra rows but flag the uncertain part.
+        sale.uncertain=math.max(0,math.min(sale.temp,sale.paid,excess)-overlap)
         sale.units=sale.count*copies
         -- Without invoice IDs, identical payable and temporary letters
         -- may overlap. Preserve each receipt but value only the lower bound.
@@ -651,6 +661,7 @@ local function CheckSales(db,invoices,mail)
                 and (not a.limit or a.limit>=sale.count) and (not a.gross or not sale.bid or a.gross==sale.bid) then
                 if a.invoiced then
                     if a.invoice==key and not a.paid and paid then score=5
+                    elseif a.invoice==key and not paid and not a.paid then score=4
                     elseif a.invoice==key and a.sent and sale.sent and math.abs(a.sent-sale.sent)<=2 and (not a.paid or paid) then score=4
                     elseif not a.paid and paid and a.gross and a.gross==sale.bid and a.quantity==sale.count then score=4
                     elseif existing and not a.invoice and same and (not a.paid or paid) then score=3
@@ -678,11 +689,18 @@ local function CheckSales(db,invoices,mail)
         for i=1,sale.units/sale.count do
             local paid=i<=sale.paid
             local a
+            local collected=paid and i<=sale.collected or nil
+            if collected then
+                for _,uid in ipairs(old) do
+                    local prior=byID[uid]
+                    if prior and prior.collected and not used[prior] then a=prior;break end
+                end
+            end
             -- A collected payable copy can vanish while an identical
             -- pending copy remains. Prefer the same payment state.
             for _,uid in ipairs(old) do
                 local prior=byID[uid]
-                if prior and not used[prior] and (not not prior.paid)==paid then a=prior;break end
+                if not a and prior and not used[prior] and (not not prior.paid)==paid then a=prior;break end
             end
             if not a and paid then
                 for _,uid in ipairs(old) do
@@ -706,10 +724,14 @@ local function CheckSales(db,invoices,mail)
                 mail.possibleOverlap=(mail.possibleOverlap or 0)+sale.amount
             end
             used[a],refs[i]=true,a.uid
-            local collected=paid and i<=sale.collected or nil
+            local uncertain=i>sale.units/sale.count-sale.uncertain or nil
+            if a.paymentOverlap~=uncertain then
+                a.paymentOverlap=uncertain
+                E.LedgerChanged()
+            end
             if not a.invoiced or a.invoice~=key or paid and not a.paid or collected and not a.collected
                 or not sale.unknown and a.quantity~=sale.count
-                or a.netSale~=sale.netSale or a.deposit~=sale.deposit or a.commission~=sale.cut then E.LedgerChanged() end
+                or sale.delivered and a.delivered~=sale.delivered or a.netSale~=sale.netSale or a.deposit~=sale.deposit or a.commission~=sale.cut then E.LedgerChanged() end
             a.invoice,a.invoiced=key,true
             a.name=a.name or sale.name
             if not sale.unknown then a.quantity=sale.count end

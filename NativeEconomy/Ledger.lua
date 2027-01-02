@@ -6,6 +6,7 @@ local needsName={}
 local cutoff=90*86400
 function E.LedgerChanged()
     E.logDirty=true
+    E.historyRevision=(E.historyRevision or 0)+1
 end
 function E.Identify(a)
     if not a.uid then
