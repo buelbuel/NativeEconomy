@@ -13,7 +13,8 @@ local function Split(view) return area[view]==2 or view=="inventory" end
 local layouts = {
     favorites={{"Market Value","price",132},{"Item","name",224},{"Last Qty","available",112}},
     inventory={{"Market Value","price",120},{"Item","name",204},{"Bags","bag",72},{"Bank","bank",72}},
-    listings={{"Item","name",176},{"Bid","bid",110},{"Buyout","buyout",114},{"Time","expires",68}},
+    listings={{"Item","name",0},{"Quantity","quantity",85},{"Status","status",147},
+        {"Bid","bid",118},{"Buyout","buyout",118},{"Incoming","amount",130},{"Time left","expires",96}},
     transactions=E.transactionColumns,
     sales=E.salesColumns,
     allItems={{"Market Value","price",120},{"Item","name",264},{"ID","id",80}},
@@ -37,6 +38,10 @@ local function TimeLeft(at)
     return math.ceil(left/60).."m"
 end
 
+local function Inspectable(entry)
+    return entry and E.ItemID(entry.id) and not entry.inferred and C_Item.DoesItemExistByID(entry.id)
+end
+
 local function SelectItem(entry,temporary)
     if not entry or entry.view~=view or entry.columns~=layouts[view] then return end
     selected = entry
@@ -47,6 +52,13 @@ local function SelectItem(entry,temporary)
     window.scroll:ForEachFrame(function(row, item)
         row.selected:SetShown(item==entry)
     end)
+    if area[view]==4 then
+        local eligible=Inspectable(entry)
+        window.inspect:SetEnabled(not not eligible)
+        window.inspectHint:SetText(eligible and "" or "Market inspection requires a confirmed item ID")
+        window.empty:Hide()
+        return
+    end
     if entry.id then
         window.detail:ShowItem(entry.id,entry)
         window.empty:Hide()
@@ -63,7 +75,7 @@ local function HoverRow(row)
     local item = row:GetElementData()
     if not item or item.view~=view or item.columns~=layouts[view] then return end
     GameTooltip:SetOwner(row,"ANCHOR_RIGHT")
-    if item.id and (not InCombatLockdown() or C_Item.IsItemDataCachedByID(item.id)) then
+    if item.id and not item.inferred and (not InCombatLockdown() or C_Item.IsItemDataCachedByID(item.id)) then
         GameTooltip:SetItemByID(item.id)
     else GameTooltip:SetText(item.name) end
     if item.availableAt then
@@ -79,6 +91,13 @@ local function HoverRow(row)
         E.TransactionTip(GameTooltip,item.transaction,item.held)
     elseif item.uncertain then
         GameTooltip:AddLine("Unverified listing · check owned auctions",1,0.7,0.3)
+    end
+    if item.view=="listings" and not item.sold then
+        GameTooltip:AddDoubleLine("Bid",E.Money(item.bid))
+        GameTooltip:AddDoubleLine("Buyout",E.Money(item.buyout))
+    end
+    if area[view]==4 and not Inspectable(item) then
+        GameTooltip:AddLine("Market inspection unavailable · item ID unconfirmed or unknown",.8,.8,.8,true)
     end
     GameTooltip:Show()
 end
@@ -112,7 +131,7 @@ local function SetupRow(row, item)
         row.star:SetPoint("RIGHT",-5,0)
         row.star:SetAtlas("auctionhouse-icon-favorite")
         row.cells = {}
-        for i=1,5 do
+        for i=1,7 do
             local cell = row:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
             cell:SetWordWrap(false)
             row.cells[i] = cell
@@ -145,9 +164,6 @@ local function SetupRow(row, item)
         if key=="name" then
             row.icon:SetPoint("LEFT",x+6,0)
             offset = 28
-            if rowView=="listings" then value = (item.quantity and item.quantity.."× " or "— ")..value end
-            if item.sold then value = "|cff91c6a0Sold|r "..value
-            elseif item.uncertain then value = "|cffffbb44? |r"..value end
         elseif key=="id" then
             value=tostring(value)
         elseif key=="kind" or key=="status" then
@@ -155,11 +171,11 @@ local function SetupRow(row, item)
         elseif key=="value" or key=="amount" or key=="average" or key=="net" then
             value = E.Money(value,true)
         elseif key=="at" then
-            value = date("%d.%m %H:%M",value)
+            value = date("%d %b %Y %H:%M",value)
         elseif key=="price" then
             value = E.DisplayPrice(item.id,item.variant)
         elseif key=="buyout" or key=="bid" then
-            value = item.sold and key=="bid" and ((item.expires or item.amount) and "Incoming" or "Check mail") or E.Money(value)
+            value = E.Money(value,true)
         elseif key=="expires" then
             value = TimeLeft(value)
         else
@@ -209,7 +225,7 @@ local function Sort(items)
         local column = layouts[view][i]
         header:SetShown(column~=nil)
         if column then
-            header:SetPoint("TOPLEFT",20+x,Financial(view) and -171 or (area[view]==2 or area[view]==4) and -104 or -76)
+            header:SetPoint("TOPLEFT",20+x,window.headerY)
             header:SetWidth(column[3])
             header:SetText(column[1])
             header.arrow:SetShown(column[2]==key)
@@ -302,8 +318,13 @@ local function Populate()
                         item.quantity,item.bid,item.buyout = a.quantity,a.bid,a.buyout
                         item.expires,item.sold,item.amount = a.expires,sold,a.amount
                         item.variant=a.variant
-                        if sold then item.buyout=a.amount
-                        else item.uncertain=auctions.held and auctions.held[a.id] end
+                        item.inferred=a.resolved
+                        if sold then
+                            item.status=a.notice and "Awaiting details" or "Sold · pending"
+                        else
+                            item.uncertain=auctions.held and auctions.held[a.id]
+                            item.status=item.uncertain and "Unverified" or "Active"
+                        end
                     end
                     if a.expires and (not earliest or a.expires<earliest) then earliest=a.expires end
                 end
@@ -332,6 +353,8 @@ local function Populate()
     accountRows=Financial(view) and items or nil
     priceOrder=sortKey[view]=="price" and items or nil
     selected = choice or items[1]
+    window.inspect:Disable()
+    window.inspectHint:SetText("")
     window.empty:SetShown(not selected)
     window.scroll:SetDataProvider(CreateDataProvider(items),true)
     if selected then
@@ -347,7 +370,7 @@ local function Populate()
             if view~="listings" or not window:IsVisible() then return end
             local left = earliest-time()
             if left<=0 then timer=nil; Populate(); return end
-            window.scroll:ForEachFrame(function(row,item) if item.view=="listings" then row.cells[4]:SetText(TimeLeft(item.expires)) end end)
+            window.scroll:ForEachFrame(function(row,item) if item.view=="listings" then row.cells[7]:SetText(TimeLeft(item.expires)) end end)
             timer=C_Timer.NewTimer(math.min(60,left),Tick)
         end
         timer=C_Timer.NewTimer(math.min(60,math.max(1,earliest-now)),Tick)
@@ -446,6 +469,30 @@ local function ApplyQuery()
     end
 end
 
+-- Market and Inventory keep a fixed list. Activity gives the item
+-- column the remaining width after reserving amounts and statuses.
+local function Layout(f)
+    local wide=area[view]==4
+    local width=wide and f:GetWidth()-60 or 468
+    f.headerY=Financial(view) and -166 or (wide or area[view]==2) and -104 or -76
+    f.scroll:SetWidth(width)
+    f.scroll:SetPoint("TOPLEFT",20,f.headerY-20)
+    f.note:SetWidth(wide and width or 480)
+    f.empty:ClearAllPoints()
+    if wide then
+        local columns=layouts[view]
+        local remaining=width
+        for i=2,#columns do remaining=remaining-columns[i][3] end
+        columns[1][3]=remaining
+        f.empty:SetPoint("CENTER",f.scroll,"CENTER")
+        f.empty:SetWidth(width-32)
+        f.accounts:Layout(width)
+    else
+        f.empty:SetPoint("RIGHT",-20,0)
+        f.empty:SetWidth(f:GetWidth()-560)
+    end
+end
+
 local function Switch(targetView,direct,variant)
     CancelFilter()
     if timer then timer:Cancel();timer=nil end
@@ -461,11 +508,18 @@ local function Switch(targetView,direct,variant)
         button:SetShown(area[target]==area[view])
         button:SetEnabled(target~=view)
     end
-    window.scroll:SetPoint("TOPLEFT",20,-96)
-    window.scroll:SetPoint("BOTTOMLEFT",20,46)
+    Layout(window)
+    local wide=area[view]==4
+    window.inspect:SetShown(wide)
+    window.inspectHint:SetShown(wide)
+    if wide then
+        window.detail:Hide()
+        window:SetPortraitToAsset(E.icon)
+        window:SetTitle("NativeEconomy · Activity")
+    end
     window.detail.plot:SetPoint("BOTTOMRIGHT",-20,98)
     window.detail.plot.start=nil
-    window.accounts:Reset()
+    if not Financial(view) then window.accounts:Reset() end
     window.accounts:Activate(Financial(view),view=="sales")
     NativeEconomyCharacterDB.ui=NativeEconomyCharacterDB.ui or {}
     NativeEconomyCharacterDB.ui.lastTab=view
@@ -473,10 +527,9 @@ local function Switch(targetView,direct,variant)
     window.detail:SetDepth(false)
     local nested=area[view]==2 or area[view]==4
     window.search:SetPoint("TOPLEFT",20,nested and -70 or -42)
-    if nested and not Financial(view) then window.scroll:SetPoint("TOPLEFT",20,-124) end
     window.search.action:SetShown(view=="allItems")
     window.search.action:Enable()
-    window.search.box:SetWidth(Financial(view) and 220 or view=="allItems" and 346 or 456)
+    window.search.box:SetWidth(wide and 315 or view=="allItems" and 346 or 456)
     window.disabled:SetShown(view=="overview" and not E.Enabled("wealth"))
     window.list:SetShown(view~="overview")
     window.search:SetShown(view~="overview")
@@ -541,6 +594,14 @@ local function CreateWindow()
     ViewButton("listings","Listings",0)
     ViewButton("transactions","Transactions",1)
     ViewButton("sales","Sales by Item",2)
+    f.inspect=E.Button(list,"Inspect Item",-40,-42,136,function()
+        if area[view]~=4 or not Inspectable(selected) then return end
+        ns.openView("allItems",false,selected.id,selected.variant)
+    end,"TOPRIGHT",true)
+    f.inspectHint=E.Text(list,"GameFontDisableSmall",460,-47,340)
+    f.inspectHint:ClearAllPoints()
+    f.inspectHint:SetPoint("RIGHT",f.inspect,"LEFT",-12,0)
+    f.inspectHint:SetJustifyH("RIGHT")
     local search=CreateFrame("Frame",nil,list)
     search:SetPoint("TOPLEFT",20,-42)
     search:SetSize(468,26)
@@ -579,7 +640,7 @@ local function CreateWindow()
     search.box=box
     f.search=search
     f.headers = {}
-    for i=1,5 do
+    for i=1,7 do
         local h = CreateFrame("Button",nil,list,"ColumnDisplayButtonShortTemplate")
         h.arrow = h:CreateTexture(nil,"OVERLAY")
         h.arrow:SetAtlas("auctionhouse-ui-sortarrow",true)
@@ -650,6 +711,7 @@ local function CreateWindow()
     end)
     f:HookScript("OnHide",function()
         pendingDockOpen=nil
+        f.accounts:Reset()
         CancelFilter()
         f:UnregisterEvent("ITEM_DATA_LOAD_RESULT")
         if searching then searching=nil;results={} end
@@ -661,7 +723,7 @@ local function CreateWindow()
         f.detail:SetPoint("BOTTOMRIGHT",f,"BOTTOMRIGHT")
         f.detail:Layout(f:GetWidth()-520)
         f.disabled:SetWidth(f:GetWidth()-40)
-        f.empty:SetWidth(f:GetWidth()-560)
+        Layout(f)
         if ns.layoutDashboard then ns.layoutDashboard() end
         if f:IsVisible() then ns.queueViews().geometry=true end
     end
@@ -781,7 +843,7 @@ function ns.refreshWindow(batch)
         return
     end
     if batch.geometry then window.detail.plot.start=nil end
-    if batch.loadedLayout==layouts[view] or view=="favorites" and batch.favorites or view=="inventory" and batch.inventory or view=="listings" and batch.auctions
+    if batch.geometry and area[view]==4 or batch.loadedLayout==layouts[view] or view=="favorites" and batch.favorites or view=="inventory" and batch.inventory or view=="listings" and batch.auctions
         or Financial(view) and batch.transactions then
         Populate()
         return
@@ -804,7 +866,7 @@ function ns.refreshWindow(batch)
             end
         end
     end
-    if not selected or not selected.id then return end
+    if not Split(view) or not selected or not selected.id then return end
     if batch.geometry or batch.detail or batch.all then window.detail:ShowItem(selected.id,selected)
     elseif batch.items[selected.id]~=nil then window.detail:ShowItem(selected.id,selected)
     elseif batch.owned then window.detail:UpdateOwned() end

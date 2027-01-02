@@ -3,8 +3,9 @@ local E=ns.economy
 local views={"All","Sales","Purchases","Returns"}
 local mode,days=1,90
 local tip=E.Tooltip()
-E.transactionColumns={{"Item","name",140},{"Qty","quantity",44},{"Type","kind",80},{"Amount","value",108},{"Date","at",96}}
-E.salesColumns={{"Item","name",182},{"Sold","quantity",56},{"Avg. Net","average",110},{"Net Sales","net",120}}
+E.transactionColumns={{"Item","name",0},{"Quantity","quantity",90},{"Type","kind",110},
+    {"Status","status",170},{"Amount","value",150},{"First recorded","at",165}}
+E.salesColumns={{"Item","name",0},{"Sold","quantity",130},{"Avg. Net","average",180},{"Net Sales","net",190}}
 local function Money(value) return E.Money(value,true) end
 local function Date(at) return date("%d %b %Y %H:%M",at) end
 local function Amount(a)
@@ -43,9 +44,8 @@ function E.TransactionTip(tip,a,held)
 end
 
 local metrics={
-    {"Net Sales","net"},{"Net Auction Flow","flow"},
-    {"Purchases","purchases"},{"Pending","pending"},
-    {"Lost Deposits","loss"},{"Units Sold","units"},
+    {"Net Sales","net"},{"Purchases","purchases"},{"Lost Deposits","loss"},
+    {"Net Auction Flow","flow"},{"Pending","pending"},{"Units Sold","units"},
 }
 local missingLabels={{"net","Net proceeds"},{"purchases","Purchase cost"},{"loss","Deposit loss"},
     {"pending","Pending payout"},{"units","Sold quantity"},{"gross","Gross sale"},
@@ -99,7 +99,7 @@ local function Activity(f)
     if t.partial or t.incomplete>0 or t.missing.units then
         text="Known subtotals · "..t.incomplete.." incomplete · "..t.excluded.." excluded"
     end
-    panel.caption:SetText(text.." · Details")
+    panel.caption:SetText(text.." · Details     ·     Full period · Filters affect rows only")
     if tip:GetOwner()==panel then Details(panel) end
     return t
 end
@@ -142,9 +142,10 @@ function E.AccountRows(f,add,byItem)
             local item=add(a.id,a.uid,a)
             if item then
                 item.transaction,item.at,item.held=a,a.at,t.held[a]
+                item.inferred=a.resolved
                 if a.variant and a.variant~="base" then item.variant=a.variant end
-                item.kind=a.kind=="Sold" and not a.paid and not a.collected
-                    and (E.PaymentState(a)=="waiting" and "Pending" or "Unknown") or a.kind
+                item.kind=a.kind
+                item.status=item.held and "Unresolved · excluded" or a.lost and "Deposit lost" or Status(a)
                 item.quantity=a.quantity
                 item.value=Amount(a)
                 count=count+1
@@ -162,32 +163,41 @@ function E.AccountControls(f,change)
     local panel=CreateFrame("Frame",nil,bar)
     bar.summary=panel
     panel:SetPoint("TOPLEFT",20,-99)
-    panel:SetSize(468,70)
+    panel:SetPoint("TOPRIGHT",-40,-99)
+    panel:SetHeight(65)
     panel:EnableMouse(true)
     panel:SetScript("OnEnter",Details)
     panel:SetScript("OnLeave",E.HideTip)
     panel:SetScript("OnHide",function(self) if tip:GetOwner()==self then tip:Hide() end end)
-    panel.cells={}
+    panel.cells,panel.labels={},{}
     for i,metric in ipairs(metrics) do
-        local x,y=(i-1)%2*240,-3-math.floor((i-1)/2)*17
-        local label=E.Text(panel,"GameFontNormalSmall",x,y,104)
+        local label=E.Text(panel,"GameFontNormalSmall",0,0,120)
         label:SetText(metric[1])
-        local value=E.Text(panel,"GameFontHighlightSmall",x+104,y,124)
+        local value=E.Text(panel,"GameFontHighlightSmall",0,0,160)
         value:SetJustifyH("RIGHT")
         value:SetWordWrap(false)
-        panel.cells[i]=value
+        panel.cells[i],panel.labels[i]=value,label
     end
-    panel.caption=E.Text(panel,"GameFontDisableSmall",0,-55,468)
+    panel.caption=E.Text(panel,"GameFontDisableSmall",0,-44,900)
+    function bar:Layout(width)
+        local step=math.floor((width+30)/3)
+        for i,value in ipairs(panel.cells) do
+            local x,y=(i-1)%3*step,-4-math.floor((i-1)/3)*19
+            panel.labels[i]:SetPoint("TOPLEFT",x,y)
+            value:SetPoint("TOPLEFT",x+120,y)
+            value:SetWidth(step-150)
+        end
+    end
     for i,d in ipairs(E.periods) do
-        bar.periods[i]=E.Button(bar,E.PeriodLabel(d),258+(i-1)*58,-72,56,function()
+        bar.periods[i]=E.Button(bar,E.PeriodLabel(d),-40-(4-i)*67,-72,65,function()
             days=d
             change()
-        end,nil,false,true)
+        end,"TOPRIGHT",false,true)
     end
-    bar.hint=E.Text(bar,"GameFontDisableSmall",520,-77,269)
+    bar.hint=E.Text(bar,"GameFontDisableSmall",371,-77,340)
     bar.hint:SetText("Sold includes units awaiting payment")
-    local x=520
-    local widths={44,56,91,76}
+    local x=371
+    local widths={59,77,102,90}
     for i,title in ipairs(views) do
         bar.views[i]=E.Button(bar,title,x,-72,widths[i],function() mode=i;change() end,nil,false,true)
         x=x+widths[i]+2
@@ -202,8 +212,6 @@ function E.AccountControls(f,change)
             b:SetShown(not byItem)
             b:SetEnabled(i~=mode)
         end
-        f.scroll:SetPoint("TOPLEFT",20,-191)
-        f.scroll:SetPoint("BOTTOMLEFT",20,46)
     end
     return bar
 end
