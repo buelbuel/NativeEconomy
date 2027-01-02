@@ -19,7 +19,7 @@ end
 function E.PaymentState(a)
     if a.collected then return "collected" end
     if a.paid then return "payable" end
-    if a.invoiced or a.ownedFill or a.expires or a.current then return "waiting" end
+    if a.invoiced or a.ownedFill or a.expires then return "waiting" end
     return "unknown"
 end
 
@@ -106,7 +106,9 @@ function E.AuctionActivity(log,first,last)
         if a.at<=last and (loose[kind] or (kind=="Cancelled" or kind=="Expired") and a.attachment)
             and not seen[a.uid or a] then
             seen[a.uid or a]=true
-            if loose[kind] and a.invoiced and not a.auctionID then Index(loose[kind],a,true) end
+            if loose[kind] and a.invoiced and not a.auctionID and a.at>=first-3600 then
+                Index(loose[kind],a,true)
+            end
             if a.at>=first then t.rows[#t.rows+1]=a end
         end
     end

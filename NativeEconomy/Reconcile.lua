@@ -690,10 +690,13 @@ local function CheckSales(db,invoices,mail)
             local paid=i<=sale.paid
             local a
             local collected=paid and i<=sale.collected or nil
-            if collected then
+            if paid then
                 for _,uid in ipairs(old) do
                     local prior=byID[uid]
-                    if prior and prior.collected and not used[prior] then a=prior;break end
+                    if prior and prior.paid and not used[prior] and (prior.collected or nil)==collected then
+                        a=prior
+                        break
+                    end
                 end
             end
             -- A collected payable copy can vanish while an identical
@@ -725,20 +728,22 @@ local function CheckSales(db,invoices,mail)
             end
             used[a],refs[i]=true,a.uid
             local uncertain=(i>sale.units/sale.count-sale.uncertain
-                or a.paymentOverlap and not paid and sale.paid>0) or nil
+                or a.paymentOverlap and not paid) or nil
             if a.paymentOverlap~=uncertain then
                 a.paymentOverlap=uncertain
                 E.LedgerChanged()
             end
             if not a.invoiced or a.invoice~=key or paid and not a.paid or collected and not a.collected
                 or not sale.unknown and a.quantity~=sale.count
-                or sale.delivered and a.delivered~=sale.delivered or a.netSale~=sale.netSale or a.deposit~=sale.deposit or a.commission~=sale.cut then E.LedgerChanged() end
+                or paid and not collected and sale.delivered and a.delivered~=sale.delivered
+                or sale.netSale and a.netSale~=sale.netSale or sale.deposit and a.deposit~=sale.deposit
+                or sale.cut and a.commission~=sale.cut then E.LedgerChanged() end
             a.invoice,a.invoiced=key,true
             a.name=a.name or sale.name
             if not sale.unknown then a.quantity=sale.count end
             a.gross,a.commission,a.deposit=sale.bid or a.gross,sale.cut or a.commission,sale.deposit or a.deposit
             a.netSale,a.amount=sale.netSale or a.netSale,sale.amount or a.amount
-            a.delivered=sale.delivered or a.delivered
+            if paid and not collected then a.delivered=sale.delivered or a.delivered end
             if paid and not a.sent and sale.sent then a.sent=sale.sent;E.LedgerChanged() end
             a.ask,a.limit,a.notice=nil,nil,nil
             if a.auctionID and a.quantity and not a.ownedFill then
