@@ -218,11 +218,6 @@ function E.Inspector(panel, days, onPeriod)
         self.history:SetEnabled(show)
         self.ladder:SetEnabled(not show)
     end
-    function view:SetHistoryOnly(only)
-        self:SetDepth(false)
-        self.history:SetShown(not only)
-        self.ladder:SetShown(not only)
-    end
     local function Mode(show)
         view:SetDepth(show)
         PriceChart(view)

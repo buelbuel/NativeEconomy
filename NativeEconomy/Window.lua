@@ -11,7 +11,7 @@ local oldTabs={[0]="overview","favorites","inventory","listings","transactions",
 local function Financial(view) return view=="transactions" or view=="sales" end
 local function Split(view) return area[view]==2 or view=="inventory" end
 local layouts = {
-    favorites={{"Market Value","price",132},{"Item","name",224},{"Last Seen Qty","available",112}},
+    favorites={{"Market Value","price",132},{"Item","name",224},{"Last Qty","available",112}},
     inventory={{"Market Value","price",120},{"Item","name",204},{"Bags","bag",72},{"Bank","bank",72}},
     listings={{"Item","name",176},{"Bid","bid",110},{"Buyout","buyout",114},{"Time","expires",68}},
     transactions=E.transactionColumns,
@@ -272,7 +272,7 @@ local function Populate()
             local item = Add(fav.key.itemID,token,fav)
             if item then item.available,item.availableAt = fav.available,fav.availableAt end
         end
-        window.note:SetText("Availability from the last Favorites search at the auction house.")
+        window.note:SetText("Last Qty · Cached AH Favorites search. Hover for observation time.")
         window.empty:SetText("Open Favorites at the auction house to cache your list.")
     elseif view=="inventory" then
         local function Holding(id)
@@ -290,7 +290,7 @@ local function Populate()
                 end
             end
         end
-        window.note:SetText("Unbound bags · Bank (incl. bound): "..E.CacheTime(bank))
+        window.note:SetText("Unbound bags · Bank snapshot (incl. bound) · "..E.CacheTime(bank))
         window.empty:SetText(bags and "No items cached. Visit your bank to refresh." or "Enable wealth tracking to update items.")
     elseif view=="listings" then
         local function Listings(rows,sold)
@@ -323,7 +323,8 @@ local function Populate()
         end
         window.note:SetText(#results>=100 and "First 100 matches · Refine your search" or "Search known items by name, ID or item link.")
         local empty=window.search.box:GetText()==""
-        window.empty:SetText(searching and "Searching…" or empty and "Enter an item name or ID." or "No known matches. Try an item ID or link.")
+        window.empty:SetText(searching and "Searching…" or empty and "Enter an item name or ID."
+            or not submitted and "Press Enter or Search to find known items." or "No known matches. Try an item ID or link.")
     end
     if not E.Enabled("wealth") and (view=="inventory" or area[view]==4) then window.note:SetText("Wealth tracking disabled · Cached data only") end
     if query~="" and #items==0 then window.empty:SetText("No matching items.") end
@@ -355,7 +356,7 @@ end
 
 -- Only a submitted search touches the market index. Never request every
 -- item from the server to resolve a name. Stop work on a new search/hide.
-local function Search()
+local function Search(variant)
     local box=window.search.box
     box:ClearFocus()
     local query=box:GetText():match("^%s*(.-)%s*$")
@@ -364,13 +365,12 @@ local function Search()
     local id=E.ItemID(query)
     if id then
         if C_Item.DoesItemExistByID(id) then results[1]=id end
-        results.variant=select(2,E.LinkVariant(query,id))
-        submitted=results.variant and query or tostring(id)
-        box:SetText(submitted)
+        results.variant=variant or select(2,E.LinkVariant(query,id))
+        submitted=query
         Populate()
         return
     end
-    if query=="" or query:match("^%d+$") then Populate();return end
+    if query=="" or query:match("^%d+$") then submitted=query;Populate();return end
     local needle=strlower(query)
     local found={}
     local function Include(item)
@@ -446,10 +446,10 @@ local function ApplyQuery()
     end
 end
 
-local function Switch(targetView)
+local function Switch(targetView,direct,variant)
     CancelFilter()
     if timer then timer:Cancel();timer=nil end
-    searching=nil
+    if searching then searching=nil;results={} end
     window:UnregisterEvent("ITEM_DATA_LOAD_RESULT")
     wipe(pending)
     accountRows=nil
@@ -495,17 +495,17 @@ local function Switch(targetView)
         return
     end
     ns.dashboard(nil)
-    if view=="allItems" and submitted~=window.search.box:GetText() then Search() else Populate() end
+    if view=="allItems" and direct then Search(variant) else Populate() end
 end
 
-local function SelectView(view)
+local function SelectView(view,direct,variant)
     PanelTemplates_SetTab(window,area[view])
     E.Navigation(window)
-    Switch(view)
+    Switch(view,direct,variant)
 end
 local function CreateWindow()
     local f = E.Panel()
-    -- Use the native AH's base view template and bottom alignment.
+    -- Use the native AH's base tab template and bottom alignment.
     f.Tabs={}
     f.minTabWidth=100
     f.numTabs=#areas
@@ -554,9 +554,10 @@ local function CreateWindow()
         local query=self:GetText()
         queries[view]=query
         if view=="allItems" then
-            if searching then searching=nil;results={};Populate() end
-            if query=="" then
-                selection.allItems,searching,submitted=nil,nil,""
+            -- An edit invalidates the displayed result without starting
+            -- an index scan. Search and Enter are explicit submissions.
+            if searching or submitted or query=="" then
+                selection.allItems,searching,submitted=nil,nil,nil
                 results={}
                 Populate()
             end
@@ -651,7 +652,7 @@ local function CreateWindow()
         pendingDockOpen=nil
         CancelFilter()
         f:UnregisterEvent("ITEM_DATA_LOAD_RESULT")
-        searching=nil
+        if searching then searching=nil;results={} end
         if timer then timer:Cancel(); timer=nil end
     end)
     f.geometryChanged=function()
@@ -678,7 +679,7 @@ function ns.prepareWindow()
     ns.dashboard(window,true)
 end
 
-function ns.openView(target,toggle,query)
+function ns.openView(target,toggle,query,variant)
     if not area[target] then return end
     ns.prepareWindow()
     if not window or (InCombatLockdown() and window:IsProtected()) then return end
@@ -687,7 +688,7 @@ function ns.openView(target,toggle,query)
     if query~=nil and target~="overview" then queries[target]=tostring(query) end
     window:Show()
     window:Raise()
-    SelectView(target)
+    SelectView(target,query~=nil,variant)
 end
 local function LastView()
     local state=NativeEconomyCharacterDB.ui
@@ -730,7 +731,7 @@ function ns.inspectorRefresh(days)
     NativeEconomyCharacterDB.watchPeriod=days
     if not window then return end
     window.detail.plot.days=days
-    if window:IsVisible() and view~="overview" then ns.queueViews().detail=true end
+    if window:IsVisible() and Split(view) then ns.queueViews().detail=true end
 end
 
 function ns.favoritesChanged()
