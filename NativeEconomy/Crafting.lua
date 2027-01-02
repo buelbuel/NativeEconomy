@@ -67,10 +67,18 @@ local function Estimate(recipe)
     result.cost=cost
     if cost and result.net then
         result.profit=result.net-cost
-        result.text=(items.variable and "≥" or "")..E.Signed(result.profit,true)
+        local sign=result.profit<0 and "-" or result.profit>0 and "+" or ""
+        result.text=(items.variable and "≥" or "")..sign..E.Money(math.abs(result.profit),true)
     end
     estimates[id]=result
     return result
+end
+
+local function MarginColor(value)
+    local margin=value and value.profit
+    if margin and margin>0 then return .35,.85,.45 end
+    if margin and margin<0 then return 1,.35,.35 end
+    return .78,.78,.78
 end
 
 local function Explain(frame)
@@ -81,7 +89,7 @@ local function Explain(frame)
     local output=value.variable and "Minimum output ×"..value.count or value.count>1 and "Output ×"..value.count or "Output"
     GameTooltip:AddDoubleLine(output.." after 5% AH cut",E.Money(value.net))
     GameTooltip:AddDoubleLine("Material value",E.Money(value.cost))
-    GameTooltip:AddDoubleLine("Estimated margin",value.text or "—")
+    GameTooltip:AddDoubleLine("Estimated margin",value.text or "—",1,1,1,MarginColor(value))
     if value.issue then GameTooltip:AddLine(value.issue,1,.65,.4,true) end
     GameTooltip:AddLine("Uses Market Value, including materials you own.",.7,.7,.7,true)
     GameTooltip:Show()
@@ -89,20 +97,25 @@ end
 local function Leave(frame)
     if GameTooltip:IsOwned(frame) then GameTooltip:Hide() end
 end
-local function Clear(row)
+local function Clear(row,initialized)
     local state=rows[row]
     if not state then return end
     state.label:Hide()
     Leave(state.hover)
     state.hover:Hide()
     state.hover.estimate=nil
-    if InCombatLockdown() then return end
-    if state.originalWidth and row.Label then row.Label:SetWidth(state.originalWidth) end
+    state.recipeID=nil
+    -- Blizzard recalculates Label width during Init. Never restore the
+    -- previous recipe's width over a newly initialized pooled button.
+    if not initialized and state.originalWidth and row.Label then
+        if InCombatLockdown() then return end
+        row.Label:SetWidth(state.originalWidth)
+    end
     state.originalWidth=nil
 end
-local function UpdateRow(row,node)
+local function UpdateRow(row,node,initialized)
     local hovering=rows[row] and GameTooltip:IsOwned(rows[row].hover)
-    Clear(row)
+    Clear(row,initialized==true)
     if not E.Enabled("crafting") or InCombatLockdown() or not row.Label or not row.SkillUps then return end
     node=node or (row.GetElementData and row:GetElementData())
     local data=node and node.GetData and node:GetData()
@@ -112,6 +125,7 @@ local function UpdateRow(row,node)
         recipe=Professions.GetHighestLearnedRecipe(recipe) or recipe
     end
     local value=Estimate(recipe)
+    if not value then return end
     local state=rows[row]
     if not state then
         local label=row:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
@@ -134,27 +148,22 @@ local function UpdateRow(row,node)
         else label:SetPoint("RIGHT",row,"RIGHT",-5,0) end
         state.locked=locked
     end
-    if value and value.profit then
-        label:SetText(value.text)
-        if value.profit>0 then label:SetTextColor(0.35,0.85,0.45)
-        elseif value.profit<0 then label:SetTextColor(1,0.35,0.35)
-        else label:SetTextColor(0.75,0.75,0.75) end
-    else
-        label:SetText("—");label:SetTextColor(0.5,0.5,0.5)
-    end
-    local width=math.max(76,label:GetStringWidth()+6)
+    label:SetText(value.text or "—")
+    label:SetTextColor(MarginColor(value))
+    -- Measure independently of the previous occupant's fixed width.
+    local width=math.ceil(label:GetUnboundedStringWidth())+2
     label:SetWidth(width)
     local count=row.Count and row.Count:IsShown() and row.Count:GetStringWidth() or 0
     local left=row.Label:GetLeft()
-    local right=row:GetRight()
+    local right=locked and row.LockedIcon:GetLeft() or row:GetRight()
     state.originalWidth=row.Label:GetWidth()
     local available=left and right and right-left or row:GetWidth()-30
-    available=available-width-count-10-(locked and row.LockedIcon:GetWidth()+3 or 0)
+    available=available-width-count-(locked and 7 or 9)
     row.Label:SetWidth(math.max(1,math.min(state.originalWidth,available)))
     label:Show()
     state.hover.estimate=value
-    state.hover:SetShown(value~=nil)
-    if hovering and value and state.hover:IsMouseOver() then Explain(state.hover) end
+    state.hover:Show()
+    if hovering and state.hover:IsMouseOver() then Explain(state.hover) end
 end
 local function RefreshRows()
     queued=false
@@ -164,7 +173,7 @@ local function RefreshRows()
         if not page or not page.RecipeList or not page.RecipeList.ScrollBox then return end
         list=page.RecipeList
         ScrollUtil.AddInitializedFrameCallback(list.ScrollBox,function(_,row,node)
-            if list:IsVisible() then UpdateRow(row,node) end
+            if list:IsVisible() then UpdateRow(row,node,true) else Clear(row,true) end
         end,list,false)
         ScrollUtil.AddReleasedFrameCallback(list.ScrollBox,function(_,row) Clear(row) end,list)
         list:HookScript("OnShow",RefreshRows)
@@ -201,6 +210,11 @@ function ns.craftingRefresh()
     end
 end
 function ns.craftingEvent(name)
+    if name=="PLAYER_REGEN_ENABLED" then
+        for row,state in pairs(rows) do
+            if state.originalWidth and not state.recipeID then Clear(row) end
+        end
+    end
     if name=="TRADE_SKILL_CLOSE" then
         recipes,estimates=nil,nil
         wipe(dependents)

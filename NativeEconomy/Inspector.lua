@@ -201,6 +201,7 @@ function E.Inspector(panel, days, onPeriod)
         for i,pair in ipairs(stats) do
             local x=20+(i-1)*w
             pair.label:SetPoint("TOPLEFT",x,-45)
+            pair.label:SetWidth(w-6)
             pair.value:SetPoint("TOPLEFT",x,-62)
             pair.value:SetWidth(w-6)
             if pair.hover then pair.hover:SetPoint("TOPLEFT",x,-40);pair.hover:SetWidth(w) end
