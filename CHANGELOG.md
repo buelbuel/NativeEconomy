@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.5.0-alpha.13 (development)
+
+- Bridge missing balances with dashed connections between comparable observations. Preserve market breaks and explain gaps on hover.
+- Align strokes and fill edges, tighten currency labels and place time ticks on whole hours and calendar boundaries.
+- Keep chart hover compact. Hold Shift for precise times and recorded valuation details. Distinguish daily lows from timed prices and current Market Value.
+- Fit recipe margins to their contents, restore native row widths, color estimates by sign and constrain inspector labels.
+- Update the roadmap and document the evidence available for a future History audit.
+
 ## 1.5.0-alpha.12 (development)
 
 - Connect comparable readings across sessions and irregular intervals with consistent strokes and a uniform primary fill. Keep gaps for missing balances and incompatible markets.

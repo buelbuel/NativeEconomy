@@ -22,13 +22,35 @@ NativeEconomy is the quiet, Blizzard-oriented personal economy layer for WoW For
 
 ## Roadmap
 
-1. Alpha.11 — Native Experience. Keep this pass focused on clear wording and native interactions.
-2. Alpha.12 — Visualization.
-3. Beta.1 — Public NativeEconomy Lua API, limited to data permitted by provider terms.
-4. RC.1 — Stabilization.
-5. 1.5.0 — Stable release.
+Keep each phase separate. Only Alpha.13 is authorized. Await owner approval before advancing.
 
-Keep phases separate. Await explicit authorization before advancing.
+### Alpha.13 — Final Polish
+
+Complete chart visualization and remaining small usability improvements.
+
+### Alpha.14 — Auction History & Sales
+
+Audit [transaction reconciliation](docs/alpha-14-transaction-evidence.md) before introducing aggregates. Add period filters to History for recorded sales and purchases. Show confirmed net proceeds, lost deposits and pending payments separately. Group sales by item with sold quantities and average realized unit proceeds. Avoid speculative acquisition costs. Net auction flow does not establish realized profit.
+
+### Alpha.15 — Financial Overview
+
+Keep the wealth chart central on Dashboard. Reuse History aggregation for compact selected-period auction activity, sales proceeds, purchases, confirmed lost deposits, net recorded auction flow and top sold items. Keep these insights on Dashboard without another analytics tab.
+
+### Alpha.16 — Item Decisions
+
+Improve Items and Auctions with auction versus vendor comparisons, estimated net proceeds, meaningful selling filters, active listings, pending proceeds, returns and expired listings. Distinguish estimated asset values from confirmed money. Preserve manual selling and native Auction House controls. Defer disenchanting analytics.
+
+### Beta.1 — Public NativeEconomy API
+
+Document a small read-only Lua API for permitted price information. Remain independent of other economy addons. Expose provider data or derived values only with permission under applicable terms. Define a local-only scope if those terms restrict external data.
+
+### RC.1 — Stabilization
+
+Perform manual verification, focused bug fixes, documentation and packaging.
+
+### 1.5.0 — Stable Release
+
+Publish only after owner acceptance.
 
 ## Active branch
 
@@ -42,7 +64,7 @@ Before packaging, fetch again and compare the complete feature and module invent
 - No shared runtime, provider discovery, cross-addon settings, forced themes, global skins, compatibility layers or migration frameworks.
 - Check Forever's FrameXML and API documentation. Prefer events and bounded updates. Preserve secure handlers and respect combat restrictions. A post-hook or delayed call cannot establish taint safety.
 - Keep observed prices, valuation estimates and recorded transactions distinct. Preserve direct History charts, item inspection, Favorites and docking. Keep the optional Umbral Market importer separate.
-- Keep the Market and Profit experiments on their own branches. Sales and Split Ledger remain research.
+- Keep the Market and Profit experiments on their own branches. Split Ledger and acquisition costs remain research.
 - Leave Blizzard's bags, Auction House and professions in control of their windows. Limit appearance to the economy window and its own tooltip.
 
 ## Permanent price policy

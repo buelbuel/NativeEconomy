@@ -2,7 +2,7 @@
 
 **Understand your economy.**
 
-Development build `1.5.0-alpha.12` for manual testing. This addon has its own Settings page and needs no other NativeSuite addon.
+Development build `1.5.0-alpha.13` for manual testing. This addon has its own Settings page and needs no other NativeSuite addon.
 
 Market prices, wealth and auction tracking for World of Warcraft: Forever. Part of [NativeSuite](https://github.com/buelbuel/NativeSuite). Works independently.
 
@@ -40,15 +40,15 @@ Mint tracks Net Worth and gold tracks cash. Both use the same right-hand currenc
 
 ## Reading the charts
 
-Straight segments connect comparable records across reloads, combat, logout and irregular sampling. The line and fill between records are visual interpolation. Hover snaps to a saved observation. A missing balance or incompatible market interrupts the affected line. The first point has no incoming line unless an earlier comparable reading is available.
+Straight segments connect comparable records across reloads, combat, logout and irregular sampling. The line and fill between records are visual interpolation. Hover snaps to a saved observation. A dashed line bridges comparable readings around a missing balance. Hover explains the gap. A numeric partial valuation remains a reading. Incompatible markets break the line and fill. The first point has no incoming line unless an earlier comparable reading is available.
 
 A previous reading can establish the left boundary without entering High, Low or Change. **Prev** identifies a last-known value when there is no reading in the period. A horizontal reference has no new observations. An isolated reading appears as a short tick at its timestamp. A blank history shows an empty state.
 
 Item charts show **base-item** observations in gold, even when the inspector above shows an exact variant. **Low** identifies a dated daily low. **MV** is the current base-item Market Value. The dashed mint guide appears only within the observed chart scale. It does not reconstruct past valuations or contribute a sample. Hover shows the current reference separately. Market Depth still shows recent local listings only.
 
-Read the right axis in gold (g), silver (s) and copper (c). The 24h axis uses local time. Longer item windows use UTC dates and wealth windows use local dates. Timed observations show local timestamps on hover. A daily low has a UTC date only.
+Read the right axis in gold (g), silver (s) and copper (c). The 24h grid follows whole local hours. Longer windows follow calendar boundaries in UTC for items and local time for wealth. Timed observations show local timestamps on hover. A daily low has a UTC date only.
 
-Hover for the timestamp, exact amount and any recorded breakdown and warnings. Older observations cannot supply missing component values. Unpriced units, an incomplete bank read or expired listings can reduce the estimate until coverage returns. Hover **Details** for observation dates, unpriced holdings and unresolved bank, auction or mail records. Compare components and warnings on either side of a spike before attributing it to a transaction.
+Hover for amounts and recorded components. Hold Shift over the same point for exact timed observations, recorded valuation details and full partial-valuation reasons. Older observations cannot supply missing component values. Unpriced units, an incomplete bank read or expired listings can reduce the estimate until coverage returns. Hover **Details** for observation dates, unpriced holdings and unresolved bank, auction or mail records. Compare components and warnings on either side of a spike before attributing it to a transaction.
 
 ## Market Value
 
@@ -82,7 +82,7 @@ Depth shows the latest complete local scan or detailed search, including quantit
 
 ## Recipe margins
 
-Hover the signed amount on a profession row for **Crafting Margin**. The tooltip shows output after the AH cut, material value and estimated margin per craft. Green indicates a gain, red a loss. The ≥ sign uses minimum output for a variable yield. A dash means the recipe cannot be priced. For supported recipes the tooltip identifies the first item without a price.
+Hover the signed amount on a profession row for **Crafting Margin**. The tooltip shows output after the AH cut, material value and estimated margin per craft. The margin takes only the space needed for its amount. Green indicates a gain, red a loss and neutral text a zero or unavailable estimate. The ≥ sign uses minimum output for a variable yield. A dash means the recipe cannot be priced. For supported recipes the tooltip identifies the first item without a price.
 
 Required materials count at their full market cost even when owned. Forever exposes offers at the open merchant and an item's vendor resale value. Neither establishes a generally available purchase cost. Missing quotes therefore stay unknown. These margins do not track realized profit.
 
@@ -126,7 +126,7 @@ Extracted from [NativeUI Economy at f3bc143](https://github.com/buelbuel/NativeU
 
 ## Development references
 
-Market and Profit remain archived on `feature/market` and `feature/profit`. The [Sales and Split Ledger research, including AHT and Forever Profiteer ideas](https://github.com/buelbuel/NativeEconomy/blob/7d7462ddcd26a734974f6a0905a9414ee4d687d7/docs/sales-and-split-ledger.md) are deferred design work. The current History view uses recorded transactions and opens the price chart directly.
+Market and Profit remain archived on `feature/market` and `feature/profit`. The [Sales and Split Ledger research, including AHT and Forever Profiteer ideas](https://github.com/buelbuel/NativeEconomy/blob/7d7462ddcd26a734974f6a0905a9414ee4d687d7/docs/sales-and-split-ledger.md) provide historical context. See the [Alpha.14 transaction review](docs/alpha-14-transaction-evidence.md) for what the current records support. The current History view uses recorded transactions and opens the price chart directly.
 
 ## Alpha.9 development notes
 
@@ -204,7 +204,7 @@ Owner verification in Forever is pending for all checks below.
 | M | Hover Details during uncertain listings or incomplete mail. Verify each unresolved issue remains visible and amounts reconcile after confirmation. |
 | N | Upgrade an existing installation. Compare price history, Market Value, wealth, Watchlist and actual transactions with prior records. |
 
-## Alpha.12 chart verification
+## Chart rendering and verification
 
 The shared renderer pools native lines and textures. It keeps first, low, high and last readings per time column for drawing while retaining original samples for hover. In a burst of more than 32 balance records in one second, hover compares a bounded selection including the first and last. Line thickness and endpoints use [Forever SimpleLine](https://github.com/Gethe/wow-ui-source/blob/2b3f09328bec9bc7ccc08aa3a15090d0307d86ac/Interface/AddOns/Blizzard_APIDocumentationGenerated/SimpleLineAPIDocumentation.lua). No custom antialiasing is applied. The uniform translucent fill uses shared pixel boundaries and [texture vertex offsets](https://github.com/Gethe/wow-ui-source/blob/2b3f09328bec9bc7ccc08aa3a15090d0307d86ac/Interface/AddOns/Blizzard_APIDocumentationGenerated/SimpleTextureBaseAPIDocumentation.lua). A line can cover another line or the guide at identical values. Read the separate labels or hover for exact values.
 
@@ -215,8 +215,32 @@ All visual checks below require owner verification in Forever.
 | Dashboard | Try 24h, 7d, 30d and 90d. Compare both lines, legend, Net Worth High, Low and Change against the recorded balances. Only Net Worth has a fill. |
 | Item history | Try all four periods from Watchlist, Items, Auctions, History and Search. Check the gold series, daily lows and current base-item MV against the inspector and `/ne price`. Check a suffix item. Toggle Market Depth separately. |
 | Boundaries | Check empty, single, sparse and predecessor-only periods. Verify no backward extrapolation, no invented hover points and no predecessor in statistics. |
-| Session changes | Compare before and after combat, reload, logout and a long absence. Check steady line opacity, no vertical bands and no fill across an explicitly missing balance. |
+| Session changes | Compare before and after combat, reload, logout and a long absence. Check steady line opacity, no vertical bands and no fill across incompatible markets. |
 | Scale | Check copper-only prices, flat histories, large gold amounts and a nonzero floor. Bring latest values close together. Verify pointers, currency precision and label separation. |
 | Appearance | Check Native and Modern over busy world text at minimum, default and maximum window widths and scales. Check floating and docked heights, grid alignment, clipped endpoints and joins. |
 | Dense history | Inspect known spikes and troughs in a long period. Hover for original times, amounts, item sources, both balances, valuation method and available breakdowns. |
 | Redraw | Rapidly switch items and periods, resize, close during drawing and reopen. Check for stale lines, fills, crosshairs, badges, guides or missing controls. |
+
+## Alpha.13 manual checks
+
+Alpha.12 received initial visual review. These checks remain open for the owner in Forever.
+
+| Check | Expected in the client |
+| --- | --- |
+| A | Compare wealth over 24h, 7d, 30d and 90d. Verify High, Low and Change against actual in-window observations. |
+| B | Hover a Gold-only row between valuations. Look for uninterrupted Gold, a dashed Net Worth connection and an unavailable balance. Check numeric partial readings remain visible. |
+| C | Check an incompatible market between readings. Neither stroke nor fill should cross it. |
+| D | Inspect steep and flat fills at several UI scales for seams, dark joins or isolated segments. |
+| E | Check whole hours, midnight and longer calendar intervals against grid lines and local or UTC dates. |
+| F | Resize near coincident values. Follow each right-side label to its true level and verify copper precision. |
+| G | Compare wealth hover with and without Shift against saved components, exact time, method and full warning. |
+| H | Toggle Shift repeatedly without moving the cursor. Details should expand and collapse immediately. |
+| I | Compare item source, observed price, variant and current Market Value. Daily lows should show only a UTC date. |
+| J | Check empty, single and sparse histories and last-known predecessors. Look for blank time before the first record. |
+| K | Check large datasets for responsiveness, preserved extrema and hover on original records. |
+| L | Switch items and periods rapidly, resize, close mid-draw and reopen. Check for stale geometry or hover. |
+| M | In Native and Modern, check all tabs and the docked and floating inspector for clipping and overlap. |
+| N | Compare long recipes with small and large margins, both signs, zero and unknown. Scroll, disable and re-enable to verify native labels, counts and icons. |
+| O | Hover a bag item for 30 seconds. Check for flicker, duplicate lines and changes to unrelated Blizzard tooltips. |
+| P | Enter and leave combat. Verify inspection restrictions, native clicks and profession row recovery. |
+| Q | Compare saved market prices, wealth readings and transactions before and after reload, restart and character changes. Check operation without the companion. |
