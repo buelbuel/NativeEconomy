@@ -81,35 +81,22 @@ local function RowItemID(row)
     if Plain(id) and type(id) == "number" and id > 0 then return id end
 end
 
--- Forever's ContainerFrameItemButtonMixin:OnClick selects the normal
--- use/sell/transfer path when RightButtonUp isn't a modified click.
-local function BagRestriction(info)
-    if not IsModifiedClick() then return "IsModifiedClick() false on release" end
-    if not Plain(info.hasLoot) or info.hasLoot then return "lootable or restricted item" end
-    if MerchantFrame and MerchantFrame:IsShown() then return "merchant open" end
-    if CursorHasItem() or GetCursorInfo() or SpellIsTargeting() then return "busy cursor" end
-    for _,action in ipairs({"EXPANDITEM","SPLITSTACK","CHATLINK","DRESSUP"}) do
-        if IsModifiedClick(action) or GetModifiedClick(action)=="ALT-BUTTON2" then return action end
-    end
-end
-
 local function HoveredBagItem(foci,click)
     for _, focus in ipairs(foci) do
         local node = focus
         for i = 1, 24 do
             if not node or node:IsForbidden() then break end
             if node.GetBagID and node.GetSlotAndBagID and node.GetID then
+                if click then return nil,"use Inspect hovered item in bags" end
                 local bag, slot = node:GetBagID(), node:GetID()
                 if not Plain(bag) or type(bag)~="number" or not E.Number(slot) or slot<1 then
                     return nil,"invalid bag slot"
                 end
                 local info = C_Container.GetContainerItemInfo(bag, slot)
                 if not E.Table(info) or not E.ItemID(info.itemID) then return nil,"no readable bag item" end
-                if click then
-                    local reason=BagRestriction(info)
-                    if reason then return nil,reason end
-                end
-                return info.itemID,nil,node
+                local link=info.hyperlink
+                if Plain(link) and E.ItemID(link)==info.itemID then return link end
+                return info.itemID
             end
             node = node.GetParent and node:GetParent()
         end
@@ -221,17 +208,17 @@ end
 
 local function HoveredItem(click)
     local foci=GetMouseFoci()
-    local item,reason,button=HoveredBagItem(foci,click)
-    if item or reason then return item,reason,button end
+    local item,reason=HoveredBagItem(foci,click)
+    if item or reason then return item,reason end
     return HoveredProfessionItem(foci) or HoveredAuctionItem(foci)
 end
 
 local function ResolveHovered(click)
     if InCombatLockdown() then lastClick="combat";return end
-    local ok,item,reason,button=pcall(HoveredItem,click)
+    local ok,item,reason=pcall(HoveredItem,click)
     if not ok then lastClick="unreadable mouse focus";return end
-    lastClick=reason or (item and tostring(item)) or "no supported item under mouse"
-    return item,button
+    lastClick=reason or (item and tostring(E.ItemID(item))) or "no supported item under mouse"
+    return item
 end
 
 function NativeEconomy_InspectHoveredItem()
@@ -239,31 +226,19 @@ function NativeEconomy_InspectHoveredItem()
     if item then Open(item) end
 end
 
--- Observe only. A keybinding reads the same controls without dispatching
--- a mouse event. A bag gesture must still match on button release.
-local pressed,bagButton,modifiedOnPress
+-- Only observe the profession and AH gesture. Bag clicks belong to Blizzard.
+local pressed
 local function AltOnly()
     return IsAltKeyDown() and not IsControlKeyDown() and not IsShiftKeyDown()
 end
 local function OnMouseDown(button)
-    if button~="RightButton" then return end
-    pressed,bagButton=nil,nil
-    if AltOnly() then
-        pressed,bagButton=ResolveHovered(false)
-        modifiedOnPress=bagButton and IsModifiedClick()
-    end
+    if button=="RightButton" then pressed=AltOnly() and ResolveHovered(true) end
 end
 local function OnMouseUp(button)
     if button~="RightButton" or not pressed then return end
-    local item,bag=pressed,bagButton
-    pressed,bagButton=nil,nil
-    if not AltOnly() or InCombatLockdown() then lastClick="gesture cancelled";return end
-    if bag then
-        local current,control=ResolveHovered(true)
-        lastClick=lastClick.." (IsModifiedClick on press: "..tostring(modifiedOnPress)..")"
-        if not current then return end
-        if current~=item or control~=bag then lastClick="bag item changed";return end
-    end
+    local item=pressed
+    pressed=nil
+    if not AltOnly() or ResolveHovered(true)~=item then lastClick="gesture cancelled";return end
     C_Timer.After(0,function() if not InCombatLockdown() then Open(item) end end)
 end
 

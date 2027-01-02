@@ -30,7 +30,7 @@ function E.TransactionTip(tip,a)
     local value,label=Amount(a)
     tip:AddLine(a.kind.." · "..Status(a).." · "..Date(a.at))
     if a.quantity then tip:AddDoubleLine("Quantity",tostring(a.quantity)) end
-    if value then tip:AddDoubleLine(label,Money(value)) end
+    if value then tip:AddDoubleLine("Transaction Value · "..label,Money(value)) end
     if a.kind=="Sold" then
         if a.gross then tip:AddDoubleLine("Gross sale",Money(a.gross)) end
         if a.commission then tip:AddDoubleLine("Commission",Money(a.commission)) end

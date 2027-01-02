@@ -68,7 +68,7 @@ function E.IncludePrice(info,at,daily)
 end
 function E.EstimateNote(info)
     if not info or not info.oldest then return E.PriceStatus() end
-    return "Oldest price · "..Age(info.oldest,info.daily)
+    return "Market Value · observations from "..date("!%d %b %Y",info.oldest)
 end
 
 function E.Median(points)
@@ -164,8 +164,8 @@ local tooltips={}
 local function TooltipValues(id,token)
     local price=E.MarketValue(id,token)
     if price then
-        local latest,_,_,daily=E.PriceInfo(id,token)
-        return price,latest~=price and latest or nil,E.PriceStatus(id,token),daily
+        local latest=E.Price(id,token)
+        return price,latest~=price and latest or nil,E.PriceStatus(id,token)
     end
 end
 
@@ -186,7 +186,7 @@ local function AddPrices(tooltip,data)
         local _,link=tooltip:GetItem()
         token=select(2,E.LinkVariant(link,id))
     end
-    local price,latest,status,daily=TooltipValues(id,token)
+    local price,latest,status=TooltipValues(id,token)
     state.id,state.token=id,token
     state.price,state.latest,state.status=price,latest,status
     state.minimum=E.Enabled("selling") and E.MinimumProfit()
@@ -195,13 +195,13 @@ local function AddPrices(tooltip,data)
     if price then
         tooltip:AddDoubleLine("Market Value",E.Money(price),.85,.75,.42,unpack(E.colors.gold))
         if count>1 then
-            tooltip:AddDoubleLine("Market Value ×"..count,E.Money(price*count),.85,.75,.42,unpack(E.colors.gold))
+            tooltip:AddDoubleLine("Stack Value ×"..count,E.Money(price*count),.85,.75,.42,unpack(E.colors.gold))
         end
     else
         tooltip:AddLine(E.PriceIssue(id),unpack(E.colors.missing))
     end
     if latest then
-        tooltip:AddDoubleLine(daily and "Latest daily low" or "Latest AH Price",E.Money(latest),.65,.65,.65,unpack(E.colors.gold))
+        tooltip:AddDoubleLine("Latest Price",E.Money(latest),.65,.65,.65,unpack(E.colors.gold))
     end
     E.AddSelling(tooltip,id,count,price,data,location,info,bound)
     -- Blizzard sizes and shows the tooltip immediately after this post-call.
@@ -384,8 +384,8 @@ end
 function E.PriceStatus(id,token)
     local _,at,source,daily,exact=E.PriceInfo(id,token)
     if not at then return E.PriceIssue(id) end
-    local basis=exact and "Exact · " or token and token~="base" and token~=id..":0:0:0" and "Base · " or ""
-    return basis.."Latest "..source..(daily and " daily low" or "").." · "..Age(at,daily)
+    local basis=exact and "Exact variant · " or token and token~="base" and token~=id..":0:0:0" and "Base item · " or ""
+    return basis..(daily and "Latest daily low" or "Latest").." · "..source.." · "..Age(at,daily)
 end
 local function NeedsRefresh(state,batch)
     if batch.tooltips then
