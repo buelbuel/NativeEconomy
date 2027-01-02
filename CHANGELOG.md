@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.0-alpha.10 (development)
+
+- Estimate Market Value using the median of the last seven observed UTC daily asking-price lows, one minimum across sources per date. Average the middle pair for even counts, rounding half up. Retain sparse dates across gaps, use a single low alone and leave unknowns blank. Exact variants use their own last ask, with a labeled base fallback when missing.
+- Apply Market Value to lists, estimated assets, crafting and selling. Preserve historical balances, raw chart and listing data and confirmed transactions. Mark new wealth readings.
+- Compare Market Value and the latest observation in item details, tooltips and `/ne price`. Preserve suffixes in item-link searches.
+
 ## 1.5.0-alpha.9 (development)
 
 - Inspect retained estimates with `/ne price` and check database coverage, import counts and listing depth with `/ne status`.

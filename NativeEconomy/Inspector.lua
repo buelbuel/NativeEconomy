@@ -53,7 +53,7 @@ end
 
 local function UpdateOwned(view)
     local count = E.OwnedQuantity(view.itemID)
-    local price = E.Price(view.itemID,view.variant)
+    local price = E.MarketValue(view.itemID)
     view.owned:SetText(count or "—")
     view.owned:SetTextColor(unpack(count and E.colors.inventory or E.colors.missing))
     E.Value(view.value, count and price and count*price, E.colors.inventory)
@@ -88,6 +88,7 @@ local function Depth(view)
 end
 
 local function UpdatePrice(view)
+    E.Value(view.market,E.MarketValue(view.itemID,view.variant),E.colors.gold)
     E.Value(view.latest,E.Price(view.itemID,view.variant),E.colors.gold)
     view.status:SetText(E.PriceStatus(view.itemID,view.variant))
     UpdateOwned(view)
@@ -112,7 +113,7 @@ local function PriceChart(view)
     end
     view.coverage:SetText(sources)
     if plot.samples ~= points or plot.start ~= start then
-        plot:Draw({{key="price", label="Market Price", color=E.colors.gold, points=points}}, start, finish)
+        plot:Draw({{key="price", label="Observed price", color=E.colors.gold, points=points}}, start, finish)
     end
 end
 
@@ -125,7 +126,6 @@ local function ShowItem(view, id, entry)
     panel:SetPortraitToAsset(icon)
     panel:SetPortraitTexCoord(0,1,0,1)
     view:Show()
-    E.Value(view.median, E.Median7(id), E.colors.gold)
     PriceChart(view)
 end
 
@@ -137,8 +137,8 @@ function E.Inspector(panel, days, onPeriod)
     view:SetWidth(560)
     view.ShowItem, view.UpdateOwned, view.UpdatePrice = ShowItem, UpdateOwned, UpdatePrice
     local stats={}
-    local fields = {"latest", "median", "owned", "value"}
-    for i, name in ipairs({"Latest Price", "7d Median", "Owned Quantity", "Owned Value"}) do
+    local fields = {"market", "latest", "owned", "value"}
+    for i, name in ipairs({"Market Value", "Latest Price", "Owned Quantity", "Est. Owned (base)"}) do
         local x = 20 + (i-1)*132
         local label = E.Text(view, "GameFontHighlightSmall", x, -45, 124)
         label:SetText(name)

@@ -111,6 +111,7 @@ local function Hover(plot,elapsed)
             if E.Number(v) then GameTooltip:AddDoubleLine(label,E.Money(v),.78,.8,.82,1,1,1) end
         end
         if best.market==plot.wealthMarket then
+            if best.valuation==1 and best.net then GameTooltip:AddLine("Assets estimated at Market Value") end
             Detail("Inventory",best.bag)
             Detail("Bank",best.bank)
             Detail("Auctions and mailed items",best.ah)

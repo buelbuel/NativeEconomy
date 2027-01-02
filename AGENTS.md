@@ -18,7 +18,7 @@ NativeEconomy is the quiet, Blizzard-oriented personal economy layer for WoW For
 - Keep observed asking prices, market-value estimates, daily references and confirmed transactions semantically distinct. Do not introduce invented observations or imply a historical estimate is an executable listing.
 - Information belongs where the player needs it: concise tooltips and crafting feedback, optional depth in the inspector, a calm dashboard with Gold and Net Worth together. Price age is neutral information, not a warning or a condition of availability. Preserve native interaction and avoid taint.
 - Do not turn NativeEconomy into an all-in-one trading terminal, shopping/posting automation, deal sniper, farming tracker, profession-leveling guide or inventory manager. Screenshots of other addons are inspiration, not approved feature scope. Keep deferred Market/Profit research isolated.
-- Stabilize the persistent price core before extending it. Require owner live acceptance of persistence, market isolation, incomplete imports and normal play without a companion before starting price-semantic refinements, bundled fallback data, UX/chart polish or a public API. Deliver these as separate focused increments, not one broad refactor.
+- The owner accepted alpha.9 for normal gameplay and authorized Price Intelligence. Keep outstanding persistence and isolation checks open. Await owner verification and separate authorization before bundled fallback data, UX/chart polish or a public API. Deliver these as separate focused increments, not one broad refactor.
 
 ## Active branch
 
@@ -39,7 +39,8 @@ Before packaging, fetch again and compare the complete feature and module invent
 
 Collect continuously. Retain knowledge. Improve with use.
 
-- Every valid scan, search and optional import feeds `NativeEconomyDB.prices[market]`. Keep Forever region, realm group and faction isolated. All estimates use `E.PriceInfo` or its amount accessor `E.Price`.
+- Every valid scan, search and optional import feeds `NativeEconomyDB.prices[market]`. Keep Forever region, realm group and faction isolated. Use `E.PriceInfo` / `E.Price` for latest observations and `E.MarketValueInfo` / `E.MarketValue` for estimates.
+- Market Value uses one low per observed UTC date, median of up to seven latest dates, rounded half up. Keep these bounded inputs independent of chart pruning. Exact variants use their own last ask. Label base fallback. Never write estimates into raw observations, listings or transactions.
 - Never expire prices, replace a market on import, infer zero from missing listings or substitute download time for observation time. Resolve by timestamp, precision and local origin. Identify daily lows. Show source and age once.
 - Bound chart data separately and retain predecessors. Only observed listing depth has a short lifetime. Keep wealth, transactions and reconciliation character-specific. Never reprice historical balances.
 - Preserve the companion’s hourly gate, Retry-After handling and local reload. The game must remain useful without the companion or its export.

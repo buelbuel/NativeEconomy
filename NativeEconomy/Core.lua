@@ -83,12 +83,6 @@ function E.Median(points)
     return points.median
 end
 
--- The bounded history cache owns points.median. Searches evict the item,
--- scans clear the cache and a new UTC day changes the seven-day window.
-function E.Median7(id)
-    return E.Median(E.History(id,false,7))
-end
-
 -- Replication and bag links expose a random suffix but no native ItemKey.
 function E.LinkVariant(link,id)
     if not plain(link) or type(link)~="string" then return end
@@ -168,8 +162,11 @@ end
 
 local tooltips={}
 local function TooltipValues(id,token)
-    local price=E.Price(id,token)
-    if price then return price,E.Median7(id),E.PriceStatus(id,token) end
+    local price=E.MarketValue(id,token)
+    if price then
+        local latest,_,_,daily=E.PriceInfo(id,token)
+        return price,latest~=price and latest or nil,E.PriceStatus(id,token),daily
+    end
 end
 
 local function AddPrices(tooltip,data)
@@ -185,23 +182,29 @@ local function AddPrices(tooltip,data)
     local count,location,info,bound,token=TooltipStack(tooltip,id)
     if entry and entry.id==id then token=entry.variant end
     if not token and info then token=select(2,E.LinkVariant(info.hyperlink,id)) end
-    local price,median,status=TooltipValues(id,token)
+    if not token and tooltip.GetItem then
+        local _,link=tooltip:GetItem()
+        token=select(2,E.LinkVariant(link,id))
+    end
+    local price,latest,status,daily=TooltipValues(id,token)
     state.id,state.token=id,token
-    state.price,state.median,state.status=price,median,status
+    state.price,state.latest,state.status=price,latest,status
     state.minimum=E.Enabled("selling") and E.MinimumProfit()
     state.shift=IsShiftKeyDown()
     if not E.Number(count) or count<1 then count=1 end
     if price then
-        tooltip:AddDoubleLine("AH / unit",E.Money(price),.85,.75,.42,unpack(E.colors.gold))
+        tooltip:AddDoubleLine("Market Value",E.Money(price),.85,.75,.42,unpack(E.colors.gold))
         if count>1 then
-            tooltip:AddDoubleLine("AH / ×"..count,E.Money(price*count),.85,.75,.42,unpack(E.colors.gold))
+            tooltip:AddDoubleLine("Market Value ×"..count,E.Money(price*count),.85,.75,.42,unpack(E.colors.gold))
         end
     else
         tooltip:AddLine(E.PriceIssue(id),unpack(E.colors.missing))
     end
+    if latest then
+        tooltip:AddDoubleLine(daily and "Latest daily low" or "Latest AH Price",E.Money(latest),.65,.65,.65,unpack(E.colors.gold))
+    end
     E.AddSelling(tooltip,id,count,price,data,location,info,bound)
     -- Blizzard sizes and shows the tooltip immediately after this post-call.
-    if median then tooltip:AddDoubleLine("7d Median",E.Money(median),.65,.65,.65,unpack(E.colors.gold)) end
     if status then tooltip:AddLine(status,.7,.7,.7) end
 end
 
@@ -379,9 +382,10 @@ function E.Position(f)
     f:HookScript("OnShow",ns.refreshDock)
 end
 function E.PriceStatus(id,token)
-    local _,at,source,daily=E.PriceInfo(id,token)
+    local _,at,source,daily,exact=E.PriceInfo(id,token)
     if not at then return E.PriceIssue(id) end
-    return source..(daily and " daily low" or "").." · "..Age(at,daily)
+    local basis=exact and "Exact · " or token and token~="base" and token~=id..":0:0:0" and "Base · " or ""
+    return basis.."Latest "..source..(daily and " daily low" or "").." · "..Age(at,daily)
 end
 local function NeedsRefresh(state,batch)
     if batch.tooltips then
@@ -390,10 +394,10 @@ local function NeedsRefresh(state,batch)
             or minimum and state.shift~=IsShiftKeyDown() then return true end
     end
     -- A false item flag only updates depth. A repeated search may also
-    -- advance the timestamp without changing the displayed age or median.
+    -- advance the timestamp without changing the displayed age or valuation.
     if not batch.all and not batch.items[state.id] then return false end
-    local price,median,status=TooltipValues(state.id,state.token)
-    return state.price~=price or state.median~=median or state.status~=status
+    local price,latest,status=TooltipValues(state.id,state.token)
+    return state.price~=price or state.latest~=latest or state.status~=status
 end
 
 local function RefreshTooltips(batch)

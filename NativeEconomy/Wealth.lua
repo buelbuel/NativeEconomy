@@ -277,7 +277,7 @@ local function Value(items,location,missingItems)
     local basis={}
     if not items then return 0,0,basis end
     for id,n in pairs(items) do
-        local p,at,_,daily=E.PriceInfo(id)
+        local p,at,daily=E.MarketValueInfo(id)
         if p then
             sum=sum+p*n
             E.IncludePrice(basis,at,daily)
@@ -407,7 +407,7 @@ end
 function E.OwnedTooltip(owner)
     local id=owner:GetParent().itemID
     local total,count,stored,listed,returned,purchased=E.OwnedQuantity(id)
-    local price=E.Price(id,owner:GetParent().variant)
+    local price=E.MarketValue(id)
     local bank,auctions=db.bank,db.auctions
     GameTooltip:SetOwner(owner,"ANCHOR_TOP")
     GameTooltip:SetText((E.ItemInfo(id)))
@@ -417,8 +417,8 @@ function E.OwnedTooltip(owner)
     if returned>0 then GameTooltip:AddDoubleLine("Auction returns",tostring(returned),1,1,1,unpack(E.colors.auctions)) end
     if purchased>0 then GameTooltip:AddDoubleLine("Uncollected purchases",tostring(purchased),1,1,1,unpack(E.colors.auctions)) end
     GameTooltip:AddDoubleLine("Known total",tostring(total or "—"))
-    GameTooltip:AddDoubleLine("Price per unit",E.Money(price),1,1,1,unpack(E.colors.gold))
-    if price then GameTooltip:AddLine(E.PriceStatus(id,owner:GetParent().variant),.7,.7,.7) end
+    GameTooltip:AddDoubleLine("Market Value · base item",E.Money(price),1,1,1,unpack(E.colors.gold))
+    if price then GameTooltip:AddLine(E.PriceStatus(id),.7,.7,.7) end
     GameTooltip:AddDoubleLine("Owned value",E.Money(total and price and total*price),1,1,1,unpack(E.colors.inventory))
     if E.Enabled("selling") and E.Enabled("wealth") and not InCombatLockdown() then
         local n,_,_,bound=E.StockListing(id)
@@ -497,7 +497,7 @@ local function Save(t,now)
     if linked and math.floor(previous.at/900)==math.floor(now/900)
         and previous.gold==t.gold and previous.net==net and previous.reason==t.reason
         and previous.bag==bag and previous.bank==bank and previous.ah==ah and previous.pending==t.pending then return end
-    history[#history+1]={at=now,gold=t.gold,net=net,partial=not t.complete,market=market,reason=t.reason,
+    history[#history+1]={valuation=1,at=now,gold=t.gold,net=net,partial=not t.complete,market=market,reason=t.reason,
         bag=bag,bank=bank,ah=ah,pending=t.pending,linked=linked or false}
     tracking=true
     local day=math.floor(now/86400)
@@ -648,7 +648,7 @@ local function AssetTooltip(owner)
         local top={}
         for id,n in pairs(items) do
             units,kinds=units+n,kinds+1
-            local price=E.Price(id)
+            local price=E.MarketValue(id)
             if price then
                 local amount=price*n
                 local pos=#top+1

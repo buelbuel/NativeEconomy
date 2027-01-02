@@ -72,6 +72,11 @@ local function Axis(t,limit,now,daily)
     return prev
 end
 local marketDB,scans,searches
+local valuations={}
+local function Invalidate(id,at,p)
+    local v=valuations[id]
+    if v and (at<v.last or at>=v.last+86400 or p<v.low) then valuations[id]=nil end
+end
 local charts,chartCount={},0
 local importStatus="Not loaded"
 function E.ImportStatus() return importStatus end
@@ -139,7 +144,7 @@ function E.PriceIssue(id)
     return E.HasPrices() and "Market prices saved" or "No recorded prices"
 end
 function E.DisplayPrice(id,token)
-    return E.Money(E.Price(id,token))
+    return E.Money(E.MarketValue(id,token))
 end
 
 -- One predecessor per item and resolution, independent of gaps in scans.
@@ -316,6 +321,7 @@ local function ImportSeries(db,data,hourly,now)
 end
 
 function E.ResolvePrices(market)
+    valuations={}
     local root=NativeEconomyCharacterDB
     local now=time()
     NativeEconomyDB.prices=NativeEconomyDB.prices or {}
@@ -359,7 +365,10 @@ end
 function E.RecordScan(j)
     local now=time()
     for id,p in pairs(j.prices) do
-        if Item(id) then Observe(marketDB.items,id,j.at,p,"AH scan",false,now) end
+        if Item(id) then
+            Observe(marketDB.items,id,j.at,p,"AH scan",false,now)
+            Invalidate(id,j.at,p)
+        end
     end
     for token,p in pairs(j.variants) do
         Observe(marketDB.variants,token,j.at,p,"AH scan",false,now)
@@ -405,6 +414,57 @@ local function Archive(id,hourly,Add,coverage)
     end
 end
 
+-- One minimum per observed UTC day, irrespective of how many sources
+-- or archive resolutions represent it. Retain just the last seven inputs
+-- for valued items so pruning a chart cannot reprice idle holdings.
+local function Valuation(id,q)
+    local cached=valuations[id]
+    if cached then return cached end
+    local lows,days={},{}
+    local now=time()
+    local function Add(at,p)
+        if not p or not Valid(at,p,now) then return end
+        local day=math.floor(at/86400)
+        if not lows[day] then days[#days+1]=day end
+        if not lows[day] or p<lows[day] then lows[day]=p end
+    end
+    for day,p in (q.lows or ""):gmatch("(%d+):(%d+)") do
+        Add(tonumber(day)*86400,tonumber(p))
+    end
+    Archive(id,false,Add)
+    Archive(id,true,Add)
+    local search=searches and searches[id]
+    if search then Add(search.at,search.price) end
+    Add(q.at,q.price)
+    if #days==0 then return end
+    table.sort(days)
+    local first=math.max(1,#days-6)
+    local points,packed={},{}
+    for i=first,#days do
+        local day=days[i]
+        points[#points+1]={price=lows[day]}
+        packed[#packed+1]=day..":"..lows[day]
+    end
+    q.lows=table.concat(packed,",")
+    cached={price=math.floor(E.Median(points)+0.5),count=#points,
+        first=days[first]*86400,last=days[#days]*86400,low=lows[days[#days]]}
+    valuations[id]=cached
+    return cached
+end
+
+-- Amount, oldest input, date-only precision, sample size, last input, exact key.
+function E.MarketValueInfo(id,token)
+    local price,at,_,daily,exact=E.PriceInfo(id,token)
+    if not price then return end
+    if exact then return price,at,daily,1,at,true end
+    local v=Valuation(id,marketDB.items[id])
+    if not v then return price,at,daily,1,at,false end
+    return v.price,v.first,true,v.count,v.last,false
+end
+function E.MarketValue(id,token)
+    return (E.MarketValueInfo(id,token))
+end
+
 function E.SearchPrice(id,price,at,token)
     local now=time()
     if not scans or not Item(id) or not Valid(at,price,now) then return end
@@ -442,6 +502,7 @@ function E.SearchPrice(id,price,at,token)
         scans.prior=prior
         prior[id]={at=q.at,price=q.price}
     end
+    Invalidate(id,at,price)
     Save("detail",900)
     Save("daily",86400,true)
     for _,days in ipairs(E.periods) do
@@ -571,7 +632,6 @@ end
 function E.PriceDetails(id,token)
     local price,at,_,daily,exact=E.PriceInfo(id,token)
     local base=marketDB.items[id]
-    local variant=exact and marketDB.variants[token]
     local latest,now={},time()
     local function Add(t,p,origin,day)
         if not Valid(t,p,now) then return end
@@ -599,10 +659,16 @@ function E.PriceDetails(id,token)
             elseif (a.daily or false)~=(b.daily or false) then reason=reason.." · direct over daily"
             else reason=reason.." · local tie" end
         end
-        print("Selected · "..price.."c · "..E.Money(price).." · "..reason)
+        local value,first,dateOnly,count,last=E.MarketValueInfo(id,token)
+        local method=exact and "exact last ask" or not dateOnly and "last ask" or count==1 and "single day low" or "median of daily lows"
+        local period=date("!%Y-%m-%d",first)
+        if last~=first then period=period.." – "..date("!%Y-%m-%d",last) end
+        print("Market Value · "..value.."c · "..E.Money(value).." · "..method)
+        print(count.." input(s) · "..period.." UTC · "..(count==1 and "single fallback" or "no fallback"))
+        print("Latest · "..price.."c · "..E.Money(price).." · "..reason)
         print(E.PriceStatus(id,token).." · "..Stamp(at,daily))
-    else print(E.PriceIssue(id)) end
-    if token then print("Variant · "..Describe(variant)) end
+    else print("Market Value and latest unknown · 0 inputs") end
+    if token and not exact then print("Variant · unavailable") end
     print("Base · "..Describe(base))
     print("Local base · "..Describe(latest.localAH))
     print("Umbral base · "..Describe(latest.provider))

@@ -246,11 +246,12 @@ local function Populate()
         local entry={id=id,token=token,name=name,icon=icon,uncached=uncached,tab=tab,columns=layouts[tab]}
         if metadata and id and not known then metadata[id]=entry end
         if id and (tab<=2 or tab==5) then
-            if tab==1 then entry.variant=token end
+            if tab==1 then entry.variant=token
+            elseif tab==5 then entry.variant=results.variant end
             entry.sameItem=pricedItems[id]
             pricedItems[id]=entry
         end
-        if sortKey[tab]=="price" then entry.price=E.Price(id,entry.variant) end
+        if sortKey[tab]=="price" then entry.price=E.MarketValue(id,entry.variant) end
         items[#items+1] = entry
         if token==selection[tab] then choice=entry end
         return entry
@@ -352,7 +353,8 @@ local function Search()
     local id=E.ItemID(query)
     if id then
         if C_Item.DoesItemExistByID(id) then results[1]=id end
-        submitted=tostring(id)
+        results.variant=select(2,E.LinkVariant(query,id))
+        submitted=results.variant and query or tostring(id)
         box:SetText(submitted)
         Populate()
         return
@@ -730,7 +732,7 @@ local function UpdateOrder(changes)
         if item then
             while item do
                 local i=item.index
-                item.price=E.Price(id,item.variant)
+                item.price=E.MarketValue(id,item.variant)
                 if i>1 and Before(item,priceOrder[i-1]) or i<#priceOrder and Before(priceOrder[i+1],item) then
                     moved=true
                 end

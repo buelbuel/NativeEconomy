@@ -2,7 +2,7 @@
 
 **Understand your economy.**
 
-Development build `1.5.0-alpha.9` for manual testing. This addon has its own Settings page and needs no other NativeSuite addon.
+Development build `1.5.0-alpha.10` for manual testing. This addon has its own Settings page and needs no other NativeSuite addon.
 
 Market prices, wealth and auction tracking for World of Warcraft: Forever. Part of [NativeSuite](https://github.com/buelbuel/NativeSuite). Works independently.
 
@@ -40,6 +40,22 @@ Both lines connect recorded balances. Faint unshaded segments cross interruption
 
 Hover for the timestamp, exact amount and any recorded breakdown and warnings. Older observations cannot supply missing component values. Unpriced units, an incomplete bank read or expired listings can reduce the estimate until coverage returns. The footer shows the oldest contributing price and the details tooltip lists unpriced holdings. Compare components and warnings on either side of a spike before attributing it to a transaction.
 
+## Market Value
+
+**Latest Price** is the winning observed ask or dated daily reference. **Market Value** estimates a unit's economic worth. The Price column, inventory, bank, unsold auction assets, recipe inputs and output, and selling comparison use Market Value. The tooltip shows the latest price separately when it differs. Its source and age describe that observation alone. Actual listings, chart observations, gold, pending proceeds and confirmed transactions retain their own amounts.
+
+For each base item, take the lowest positive unit ask or daily low available for each UTC date. Combine retained local and Umbral observations, including the latest price. Repeated searches, snapshot reimports and overlapping history rows get one vote in total per day. The same price observed on another date is evidence for that date. Take the median of the seven most recent **observed** dates. Ignore gaps. For an even count average the middle pair and round half copper up. Use one day's low on its own and show a dash with no knowledge.
+
+For five daily lows of 28, 30, 29, 27 and 28 copper, a sixth day at 5 gives 28 copper. A sixth day at 200 gives 29 copper. Sustained changes replace earlier days. A cheap listing can set a whole day's low, and one or two dates give little outlier protection. An increase may take several observed days to register. This measures asking-price lows, with no sale or volume data.
+
+A matching variant uses its own last ask. Otherwise the shared base estimate is indicative and can include other variants. Links identify suffixes only. Owned quantities aggregate all variants, so their estimated total always uses the base value. The chart and its median describe base-item observations for the displayed period.
+
+The first valuation reads that item's retained archives and saves up to seven compact day/low pairs on the market's base record. These survive chart pruning and inactivity. History already lost before first valuation cannot be reconstructed. Characters can add evidence as their local history becomes available. Session results are cached by item and refreshed on relevant new observations. No periodic market pass is needed.
+
+New wealth samples carry `valuation=1`. The first Market Value reading can change Net Worth without a transaction. Prior balances remain as recorded under normal retention. Crafting margins include owned materials at Market Value and are estimates only.
+
+Use `/ne price 2447` or `/ne price ` followed by an item link to compare the latest observation, basis, contributing dates, fallback and Market Value. The count measures daily representatives or one exact variant observation.
+
 ## Saved prices, history and depth
 
 A scan in town, a search for one item or a companion import adds to your account’s price knowledge. Leave the capital for weeks and those prices still support tooltips, crafting, selling advice and Net Worth. The source and age appear together. They describe the observation, not a promise that an auction is still available.
@@ -74,13 +90,13 @@ The experimental realized-profit and acquisition-cost tracker is preserved on [f
 
 Hover an item to compare its vendor value with the estimated proceeds of a faction auction. Bag tooltips use the hovered stack. Items and owned-value details use up to one unbound stack from bags, then bank stock if bags are empty. A generic item link uses one unit.
 
-Hold **Shift** for the [5% faction cut](https://umbralmarket.com/forever/auction-houses), break-even price, advantage and potential deposit loss for the selected duration. A sale returns the deposit. An expired listing loses it. Estimates use the latest recorded price and cannot predict a sale.
+Hold **Shift** for the [5% faction cut](https://umbralmarket.com/forever/auction-houses), break-even price, advantage and potential deposit loss for the selected duration. A sale returns the deposit. An expired listing loses it. Estimates use Market Value and cannot predict a sale.
 
 The default minimum advantage is **5 silver per listing**. Smaller gains favor the vendor. A qualifying gain that one expiry could erase is marked marginal. Adjust the minimum from any profit to 1 gold or disable recommendations in Settings. All selling stays manual.
 
 ## Pricing and troubleshooting
 
-At a faction capital auction house, choose **Scan AH** and leave it open until the scan finishes. Scans have a 15-minute cooldown. A local scan wins a timestamp tie. A newer Auction House search updates just the items it prices. Tooltips show **AH search** and the age of that result. The full scan and its history keep their original timestamps. Prices are minimum unit buyouts for the selected market. Variants can share a base price. A dash means information is unavailable.
+At a faction capital auction house, choose **Scan AH** and leave it open until the scan finishes. Scans have a 15-minute cooldown. A local scan wins a timestamp tie. A newer Auction House search updates just the items it prices. Tooltips show **AH search** and the age of that result. The full scan and its history keep their original timestamps. Observed asks are minimum unit buyouts for the selected market. Variants can share a base price. A dash means information is unavailable.
 
 Visit the character bank, Blizzard’s Auctions tab and the full inbox to refresh holdings. Incomplete data can leave estimates partial. Sold items are excluded from owned quantity. Ordinary mail, equipment, unpriced items and account or guild banks are excluded from net worth. Use `/ne status` to check the market, snapshot age and rejected auction results.
 
@@ -114,7 +130,7 @@ Each character imports its legacy market records once before pruning. Unchanged 
 
 ### Owner acceptance in Forever
 
-All checks remain open. Record the market, item, amount and UTC stamp before and after each check. Keep product expansion on hold until the owner accepts the persistent price core.
+The owner accepted alpha.9 for normal gameplay with 7,871 items and 27 variants. They verified local versus Umbral selection, updates and play without the companion, full restart and multiple character switches. Exact durations, export removal, incomplete imports, cross-market isolation, long-term retention and other unreported checks remain open. Record the market, item, amount and UTC stamp before and after each check.
 
 | Check | Action and expected result |
 | --- | --- |
@@ -130,3 +146,29 @@ All checks remain open. Record the market, item, amount and UTC stamp before and
 | J | Hold quantities, gold, listing state and price inputs fixed across former freshness thresholds. Net Worth stays unchanged. |
 | K | Hover for 30 seconds, move rapidly between bag slots and pause again. Expect stable height, correct item, no flicker or duplicate lines. |
 | L | With history unavailable, valid current data still imports. A rejected or wrong-market export leaves saved knowledge usable. |
+
+## Alpha.10 observation sources
+
+- Replication takes the lowest open unit buyout per base item and separately per visible random suffix. Complete AH searches take the lowest commodity unit price or rounded unit buyout for the requested native key. A search also updates the shared base item. Search archives retain quarter-hour closes, a prior change and daily minima. Scan archives retain timed snapshots and daily minima.
+- The companion selects positive base rows with empty bkey and minimum minp. Current and hourly rows can describe the same provider snapshot at items.TS. The daily series contains minp by UTC date, without a time of sale or listing. No row supplies a completed trade or a volume-weighted average.
+- Exact keys retain one winning observation. Chart medians summarize plotted points after timestamp tie-breaking, excluding predecessors. The previous seven-day tooltip median could count multiple points from one day. Chart statistics stay separate from valuation.
+
+### Alpha.10 manual checks
+
+All scenarios below await owner verification in Forever.
+
+| Check | Expected result |
+| --- | --- |
+| A | Inspect a traded material. Compare daily inputs and stable Market Value with the latest ask. |
+| B | One cheap listing changes the latest ask with limited effect across many dates. |
+| C | One high ask leaves a well-sampled inventory estimate representative. |
+| D | Sustained changes across observed dates move the median. |
+| E | One observation supplies the estimate. |
+| F | Unknown item shows no price, never a zero estimate. |
+| G | After weeks away, saved Market Value remains usable. |
+| H | Compare suffix links and native keys. Exact asks stay separate and base fallback is labeled. |
+| I | Compare item lists, inventory, recipe inputs and selling net using the same basis and relevant quantities and fees. |
+| J | Check confirmed transactions against their original amounts. |
+| K | Play and restart without the companion. Both latest and estimated prices remain usable. |
+| L | Hover for 30 seconds and switch slots rapidly. Check stability and correct amounts. |
+| M | Compare old wealth readings before and after upgrade. Prior balances remain intact, with new readings identified separately. |
