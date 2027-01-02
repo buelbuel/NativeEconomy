@@ -50,12 +50,11 @@ local function Estimate(recipe)
     if not items then return end
     local result={variable=items.variable,count=items.count}
     local function Unit(item)
-        local price,at,daily=E.MarketValueInfo(item)
+        local price=E.MarketValue(item)
         if not price then
             result.issue=result.issue or ((item==items.output and "Missing output price · " or "Missing reagent price · ")..E.ItemInfo(item).." (#"..item..")")
             return
         end
-        E.IncludePrice(result,at,daily)
         return price
     end
     local output=Unit(items.output)
@@ -78,13 +77,13 @@ local function Explain(frame)
     local value=frame.estimate
     if not value or InCombatLockdown() then return end
     GameTooltip:SetOwner(frame,"ANCHOR_RIGHT")
-    GameTooltip:SetText("Estimated margin per craft")
-    GameTooltip:AddLine("Market Value for output and all materials, including owned stock.",.85,.78,.64,true)
-    GameTooltip:AddDoubleLine((value.variable and "Minimum output ×" or "Output ×")..value.count.." after 5% cut",E.Money(value.net))
-    GameTooltip:AddDoubleLine("Required materials",E.Money(value.cost))
-    GameTooltip:AddDoubleLine("Estimated profit",value.text or "—")
-    if value.oldest then GameTooltip:AddLine(E.EstimateNote(value),.85,.78,.64) end
-    if value.issue then GameTooltip:AddLine(value.issue,1,.65,.4) end
+    GameTooltip:SetText("Crafting Margin")
+    local output=value.variable and "Minimum output ×"..value.count or value.count>1 and "Output ×"..value.count or "Output"
+    GameTooltip:AddDoubleLine(output.." after 5% AH cut",E.Money(value.net))
+    GameTooltip:AddDoubleLine("Material value",E.Money(value.cost))
+    GameTooltip:AddDoubleLine("Estimated margin",value.text or "—")
+    if value.issue then GameTooltip:AddLine(value.issue,1,.65,.4,true) end
+    GameTooltip:AddLine("Uses Market Value, including materials you own.",.7,.7,.7,true)
     GameTooltip:Show()
 end
 local function Leave(frame)
