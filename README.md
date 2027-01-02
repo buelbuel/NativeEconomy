@@ -2,23 +2,30 @@
 
 **Understand your economy.**
 
-Development build `1.5.0-alpha.14` for manual testing. This addon has its own Settings page and needs no other NativeSuite addon.
+Development build `1.5.0-alpha.15` for manual testing. This addon has its own Settings page and needs no other NativeSuite addon.
 
 Market prices, wealth and auction tracking for World of Warcraft: Forever. Part of [NativeSuite](https://github.com/buelbuel/NativeSuite). Works independently.
 
 ## Features
 
-- **Dashboard** tracks gold, unbound inventory, character bank, auctions and wealth history. Hover a balance or the estimate status for details.
-- **Watchlist** mirrors Blizzard’s Favorites. **Items** shows unbound bags and the last verified bank snapshot, including bound bank items. Only unbound items contribute to net worth.
-- **Auctions** shows active listings and incoming sales. **History** records up to 90 days of confirmed sales, purchases, cancellations and expirations. Pending proceeds and uncollected auction items count once when verified.
-- **Search** accepts names, IDs and item links. Select an item to see observed prices, current Market Value, owned quantity and Owned Value. The dashed mint guide marks current Market Value when it falls within the chart scale.
+- **Overview** tracks Gold, Net Worth, inventory, bank, auctions and wealth history. Hover a balance or the estimate status for details.
+- **Market** opens Favorites or All Items. Favorites mirrors Blizzard’s list. Filter it without changing native favorites. In All Items, enter a name, item ID or link and press Enter or Search. Name searches return up to 100 locally known matches.
+- **Inventory** shows unbound bags and the last verified bank snapshot, including bound bank items. Only unbound items contribute to net worth. Market and Inventory share the price inspector, including Market Value, Latest Price, owned quantity and value, chart, depth and market link.
+- **Activity** uses the full width for Listings, Transactions and Sales by Item. Hover for details. Select a row and choose **Inspect Item** to open Market → All Items. Unconfirmed IDs, including name-only matches, stay visible with inspection disabled. Return through Activity to resume your previous view.
 - Item tooltips show unit and stack prices. Recipe estimates use required materials, minimum output and a 5% auction commission. Deposits and optional materials are excluded.
 
 ## Installation and controls
 
 Use the supplied development ZIP for manual checks. [Published downloads](https://github.com/buelbuel/NativeEconomy/releases) are separate. Extract `NativeEconomy` into `Interface/AddOns`. Check for `Interface/AddOns/NativeEconomy/NativeEconomy.toc`.
 
-Use `/ne`, the addon compartment or the Combined Backpack coin to toggle the last tab. Use `/ne wealth` to open Dashboard directly. Use `/ne search` to search by name in the local item cache.
+New installations open on **Overview**. Use `/ne`, the addon compartment or the Combined Backpack coin to toggle the last view. Older saved tabs open their corresponding view. Search, selection and sort are separate per list during the session.
+
+| Command | Destination |
+| --- | --- |
+| `/ne wealth` or `/ne gold` | Overview |
+| `/ne search` | Market → All Items |
+| `/ne <name, item ID or link>` or the inspection binding | Market → All Items with the requested search |
+| `/ne history` | Activity → Transactions |
 
 In **Settings → Keybindings → NativeEconomy**, assign a free keyboard key to **Inspect hovered item**. Outside combat, hover a bag item, profession output or reagent, or Auction House item and press that key. No mouse click is needed. The binding starts unassigned.
 
@@ -28,9 +35,9 @@ During combat you can open the prepared panel to inspect history and cached pric
 
 Use `/ne options` to open **Settings → AddOns → NativeEconomy**. Choose Native (default) or Modern for the addon window, the default chart period, docking and tracking options.
 
-- **Native** uses Blizzard’s Combined Backpack background and controls. **Modern** uses an integrated tab strip, compact scrollbar and charcoal controls. Hover a Watchlist row for the time of its last AH Favorites count. Both use the same six tabs.
+- **Native** uses Blizzard’s Combined Backpack background and controls. **Modern** uses an integrated tab strip, compact scrollbar and charcoal controls. Hover a Favorites row for the time of its last AH Favorites count. Both use the same four tabs.
 - Set width and scale in `/ne options`. Floating remembers the character’s position. **Reset position** centers it. Docking follows the Auction House (right by default) or Combined Backpack (left by default). Choose a side for each. The window opens and closes with its target.
-- The list and inspector stay side by side. If the chosen side cannot fit the window and tabs, the window temporarily floats. Reduce width or scale, or choose the other side. Opening manually with the parent closed also floats. Dragging while floating saves that position.
+- Market and Inventory keep the inspector beside the list. Activity uses full-width tables. If the chosen side cannot fit the window and tabs, the window temporarily floats. Reduce width or scale, or choose the other side. Opening manually with the parent closed also floats. Dragging while floating saves that position.
 
 ## Reading the wealth chart
 
@@ -72,9 +79,9 @@ A scan in town, a search for one item or a companion import adds to your account
 
 Forever has separate faction houses for each region and realm type. Characters using the same house share saved estimates. At first login on each character, NativeEconomy reads its existing scan and search history, including chart boundaries. WoW only loads one character’s save at a time. No new scan is needed. Wealth, transactions, Favorites and local chart samples remain with the character.
 
-The newest valid observation for an item wins. At the same timestamp a direct ask takes priority over a UTC daily low, then local data wins a tie. Missing listings and invalid prices leave the previous estimate intact. A daily low has a date only. Downloading or reloading never changes the observation time. Watchlist and auction entries can use detailed search keys, and scans can distinguish random suffixes. Charts, aggregate holdings and companion data use base item IDs.
+The newest valid observation for an item wins. At the same timestamp a direct ask takes priority over a UTC daily low, then local data wins a tie. Missing listings and invalid prices leave the previous estimate intact. A daily low has a date only. Downloading or reloading never changes the observation time. Favorites and auction entries can use detailed search keys, and scans can distinguish random suffixes. Charts, aggregate holdings and companion data use base item IDs.
 
-Outside the transaction tab, switch between **History** and **Market depth** in the shared inspector. Searches retain quarter-hour closes for 24 hours, the preceding change within a bucket and daily lows for 90 UTC days. The account also retains compact Umbral history. Older chart data rolls off independently of saved prices. Hover a point for its source and time.
+In Market or Inventory, switch between **History** and **Market depth** in the shared inspector. Searches retain quarter-hour closes for 24 hours, the preceding change within a bucket and daily lows for 90 UTC days. The account also retains compact Umbral history. Older chart data rolls off independently of saved prices. Hover a point for its source and time.
 
 Depth shows the latest complete local scan or detailed search, including quantities and cumulative supply. A specific search can cover just one variant. Commodity results may group listings. Browse and companion prices supply no depth.
 
@@ -86,13 +93,15 @@ Hover the signed amount on a profession row for **Crafting Margin**. The tooltip
 
 Required materials count at their full market cost even when owned. Forever exposes offers at the open merchant and an item's vendor resale value. Neither establishes a generally available purchase cost. Missing quotes therefore stay unknown. These margins do not track realized profit.
 
-## Transaction history
+## Activity
+
+**Listings** shows the last observed owned auctions with quantities, status, bids, buyouts and remaining time. Incoming payments have their own column. Check the AH and mailbox timestamps below the list. Historical periods and financial summaries apply only to Transactions and Sales by Item.
 
 Enable wealth tracking, visit Blizzard’s Auctions tab and check the mailbox. Open `/ne history` and choose **24h**, **7d**, **30d** or **90d** (default). The summary covers all retained activity first recorded during that rolling period for this character and market. Payment updates stay with the original recording date. Search and filters change rows only. The price chart has its own period.
 
 **Transactions** starts newest first. Filter by All, Sales, Purchases or Returns. Amount shows the recorded or expected payout including any deposit refund, net proceeds if payout is unavailable, purchase cost or confirmed deposit loss. Hover for the original breakdown, payment state and any exclusion. Payable mail may still be in the mailbox. Collection is inferred only from available letter evidence.
 
-**By Item** ranks identified sales by known Net Sales. Click a heading to sort, search by name or ID, and select a row in either view for the existing price inspector. Sales with uncertain IDs stay in Transactions. Distinct recorded variants have separate rows. Hover for the variant, pending payouts and matched units. Price charts remain base-item history.
+**Sales by Item** ranks identified sales by known Net Sales. Click a heading to sort, search by name or ID, and choose Inspect Item after selecting a row. Sales with uncertain IDs stay in Transactions. Distinct recorded variants have separate rows. Hover for the variant, pending payouts and matched units. Price charts remain base-item history.
 
 | Metric | What it counts |
 | --- | --- |
@@ -106,13 +115,13 @@ Enable wealth tracking, visit Blizzard’s Auctions tab and check the mailbox. O
 
 Hover the summary for coverage, known gross sales before commission across payment states, missing fields and exclusions. **Known subtotals** can omit amounts on either side of the calculation. A dash means no supported value, including when there are no matching records. Zero requires recorded evidence or an exact balance of known terms. Tracking gaps and mail already removed can leave no record at all.
 
-See the [transaction audit and manual acceptance checklist](docs/alpha-14-transaction-evidence.md). Alpha.13 chart visuals received owner acceptance. Alpha.14 still needs verification in Forever.
+See the [transaction audit and manual acceptance checklist](docs/alpha-14-transaction-evidence.md). Alpha.13 chart visuals received owner acceptance. Incomplete and excluded transactions still need verification in Forever before the Alpha.16 Overview work.
 
 The experimental realized-profit and acquisition-cost tracker is preserved on [feature/profit](https://github.com/buelbuel/NativeEconomy/tree/feature/profit), but is not part of the main addon. Recipe and auction-versus-vendor estimates remain available.
 
 ## Selling recommendations
 
-Hover an item to compare its vendor value with the estimated proceeds of a faction auction. Bag tooltips use the hovered stack. Items and owned-value details use up to one unbound stack from bags, then bank stock if bags are empty. A generic item link uses one unit.
+Hover an item to compare its vendor value with the estimated proceeds of a faction auction. Bag tooltips use the hovered stack. Inventory and owned-value details use up to one unbound stack from bags, then bank stock if bags are empty. A generic item link uses one unit.
 
 Hold **Shift** for the [5% faction cut](https://umbralmarket.com/forever/auction-houses), break-even price, advantage and potential deposit loss for the selected duration. A sale returns the deposit. An expired listing loses it. Estimates use Market Value and cannot predict a sale.
 
@@ -126,7 +135,7 @@ Visit the character bank, Blizzard’s Auctions tab and the full inbox to refres
 
 ## Optional companion
 
-The companion is optional. NativeEconomy ships without third-party market data. Your own AH scans and searches build lasting knowledge. Once imported, prices survive closing or uninstalling it and replacing or removing `Data.lua`. Before updating an older version, back up a generated export if you have never imported it into this build. The ZIP includes an empty stub. Check the companion points to the active `_forever_/Interface/AddOns/NativeEconomy` directory and the correct market. Choose **Refresh now** to restore the validated cache, then **Reload local data** in Dashboard. The button reloads the UI and reads the local file. Only the companion downloads data.
+The companion is optional. NativeEconomy ships without third-party market data. Your own AH scans and searches build lasting knowledge. Once imported, prices survive closing or uninstalling it and replacing or removing `Data.lua`. Before updating an older version, back up a generated export if you have never imported it into this build. The ZIP includes an empty stub. Check the companion points to the active `_forever_/Interface/AddOns/NativeEconomy` directory and the correct market. Choose **Refresh now** to restore the validated cache, then **Reload local data** in Overview. The button reloads the UI and reads the local file. Only the companion downloads data.
 
 Use `/ne status` for Peacebloom (2447), or `/ne status <itemID>`. Accepted timestamps describe the entire market. The item lines count positive observations in the last 90 UTC days and 24 hours. Coincident times share one chart point. Provider coverage varies by item. Intraday coverage accumulates from companion snapshots. The item status reports the selected source and age or explains why no estimate is available.
 
@@ -140,7 +149,33 @@ Extracted from [NativeUI Economy at f3bc143](https://github.com/buelbuel/NativeU
 
 ## Development references
 
-Market and Profit remain archived on `feature/market` and `feature/profit`. The [Sales and Split Ledger research, including AHT and Forever Profiteer ideas](https://github.com/buelbuel/NativeEconomy/blob/7d7462ddcd26a734974f6a0905a9414ee4d687d7/docs/sales-and-split-ledger.md) provide historical context. See the [Alpha.14 transaction review](docs/alpha-14-transaction-evidence.md) for what the current records support. The current History view uses recorded transactions and opens the price chart directly.
+The experimental Market and Profit implementations remain archived on `feature/market` and `feature/profit`. The [Sales and Split Ledger research, including AHT and Forever Profiteer ideas](https://github.com/buelbuel/NativeEconomy/blob/7d7462ddcd26a734974f6a0905a9414ee4d687d7/docs/sales-and-split-ledger.md) provide historical context. See the [Alpha.14 transaction review](docs/alpha-14-transaction-evidence.md) for what the current records support. The Market tab groups existing Favorites and search functionality.
+
+## Alpha.15 manual checks
+
+Owner verification in Forever remains open. Use the same character, market and observation window for financial comparisons.
+
+| Check | Expected in the client |
+| --- | --- |
+| A | Open a fresh installation. Verify four primary tabs with Overview selected. |
+| B | Compare balances, chart periods, hover, details, Scan AH and Reload local data with Alpha.14. |
+| C | Check Favorites stars, sorting, cached quantities and observation times against Blizzard Favorites. |
+| D | Submit All Items searches by name, ID and suffix link. Check the inspector and bounded results. |
+| E | Switch Market views mid-search. Restore the Favorites filter and selection without stale results. |
+| F | Verify Inventory bag and bank quantities, bank snapshot date, valuation and inspector. |
+| G | Open Listings. Check full-width rows, incoming amounts, time remaining and AH/mail status without period controls. |
+| H | Check Transactions filters, all four periods, sorting, statuses and evidence including unknowns. |
+| I | Compare Sales by Item quantities, unit averages, net amounts and variant groups with Alpha.14. |
+| J | Compare all six metrics and coverage counts for identical records. Search and filters affect only the rows. |
+| K | Select each kind of Activity row and use Inspect Item. Check exact variant where supported and base chart context. |
+| L | Select an unresolved transaction. Expect a visible row, disabled inspection and an explanation. |
+| M | Return to Activity. Verify view, selection, period, filter, search and sort when the record is still present. |
+| N | Test commands, addon compartment, backpack coin, inspection binding and supported AH and profession gestures. |
+| O | Dock on either side of the AH and Combined Backpack, close and reopen, then float. Check placement and active view. |
+| P | Check Native and Modern at minimum and maximum widths and different scales for clipped controls or cells. |
+| Q | Test login, launcher use, cached views and deferred docking across combat transitions. Check for protected-action errors. |
+| R | Upgrade from each prior last-tab preference. Compare retained prices, holdings, favorites, wealth and transactions. |
+| S | Resize and switch rapidly during searches, price refreshes and item loads. Check for stray controls, duplicate rows and hidden inspectors resurfacing. |
 
 ## Alpha.9 development notes
 
@@ -209,14 +244,14 @@ Owner verification in Forever is pending for all checks below.
 | D | Hover for 30 seconds and switch slots quickly. Check for stable sizing, correct values and no duplicate lines. |
 | E | Check profitable and loss-making recipes for green and red amounts. |
 | F | Verify output quantity, minimum yield, owned material cost, margin and a missing reagent price on hover. |
-| G | Compare Dashboard totals, Gold and Net Worth, High, Low, Change and each period with the existing history. |
+| G | Compare Overview totals, Gold and Net Worth, High, Low, Change and each period with the existing history. |
 | H | Old observations remain usable without freshness warnings. |
 | I | Play and restart without the companion. Saved estimates remain available. |
 | J | Bind a free keyboard key and inspect bags, including equipment and lootable items, without clicking. Verify no item actions occur. Check profession and AH inspection separately. |
 | K | Check both appearances at narrow and wide settings. Verify currency alignment, sorting, suffix selection, owned totals, docking and header readability. |
 | L | Enter and leave combat with bags open. Check launcher placement, tooltip stability and protected-action errors. |
 | M | Hover Details during uncertain listings or incomplete mail. Verify each unresolved issue remains visible and amounts reconcile after confirmation. |
-| N | Upgrade an existing installation. Compare price history, Market Value, wealth, Watchlist and actual transactions with prior records. |
+| N | Upgrade an existing installation. Compare price history, Market Value, wealth, Favorites and actual transactions with prior records. |
 
 ## Chart rendering and verification
 
@@ -226,8 +261,8 @@ All visual checks below require owner verification in Forever.
 
 | Check | Expected in the client |
 | --- | --- |
-| Dashboard | Try 24h, 7d, 30d and 90d. Compare both lines, legend, Net Worth High, Low and Change against the recorded balances. Only Net Worth has a fill. |
-| Item history | Try all four periods from Watchlist, Items, Auctions, History and Search. Check the gold series, daily lows and current base-item MV against the inspector and `/ne price`. Check a suffix item. Toggle Market Depth separately. |
+| Overview | Try 24h, 7d, 30d and 90d. Compare both lines, legend, Net Worth High, Low and Change against the recorded balances. Only Net Worth has a fill. |
+| Item history | Try all four periods from Market and Inventory, then through Inspect Item in Activity. Check the gold series, daily lows and current base-item MV against the inspector and `/ne price`. Check a suffix item. Toggle Market Depth separately. |
 | Boundaries | Check empty, single, sparse and predecessor-only periods. Verify no backward extrapolation, no invented hover points and no predecessor in statistics. |
 | Session changes | Compare before and after combat, reload, logout and a long absence. Check steady line opacity, no vertical bands and no fill across incompatible markets. |
 | Scale | Check copper-only prices, flat histories, large gold amounts and a nonzero floor. Bring latest values close together. Verify pointers, currency precision and label separation. |

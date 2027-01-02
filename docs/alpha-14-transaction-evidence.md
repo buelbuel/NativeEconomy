@@ -30,7 +30,7 @@ Use the character's `NativeEconomyCharacterDB.markets[market].transactions` once
 - A local UID prevents repeated use of one row. Pruning can also collapse compatible noncommodity buyouts by auction ID, item, quantity and amount. Multiple partial sales and an active remainder can share one auction ID. Equal fills can be distinct.
 - Owned sales use occurrence matching with quantity, payout and time tolerances. Mail matching uses invoice name, count, amount, bid and buyout, previous references, occurrence counts and used candidates. Inspect repeated identical invoices, temporary and payable overlap, held candidates, late delivery and name collisions. A resolved name can become ambiguous again. No global identity guarantees exactly one row per fill.
 - For Expired and Cancelled, check increases in attached return quantities by item, return subject and unique linkage to a notice or timed expiry. Identical returns and simultaneous removals can hide changes. Missing mail, off-tracking periods, pruned rows and unresolved partial fills cannot be reconstructed from current inventory.
-- After reconciliation checks, report distinct supported records, explicit sold units and known amounts by status. Group only by supported item identity. Exclude unknown quantities (including placeholder one) from unit calculations. Divide summed net proceeds by summed units over the **same** rows with both values known. Show exclusions separately. Keep unknowns out of zero totals. Reuse these definitions for Dashboard only after History is verified.
+- After reconciliation checks, report distinct supported records, explicit sold units and known amounts by status. Group only by supported item identity. Exclude unknown quantities (including placeholder one) from unit calculations. Divide summed net proceeds by summed units over the **same** rows with both values known. Show exclusions separately. Keep unknowns out of zero totals. Reuse these definitions for Overview only after Activity is verified.
 
 ## Alpha.14 calculation contract
 
@@ -66,11 +66,11 @@ Source paths reviewed below. All live checks remain open for the owner. Compare 
 | K | Activity. Two units for 300c and three for 600c produce 180c per unit. Check half-copper rounding upward. |
 | L | Ledger.Revisit and Activity. Check unnamed IDs, unknown IDs and colliding name matches. No inferred ID should enter a group. |
 | M | Accounts. Check all four windows across first observation and later payment. Compare totals against first recorded times. |
-| N | AccountRows and Watchlist.Sort. Search and sort both views. The period summary stays fixed and selection opens the existing chart. |
+| N | AccountRows and Window sorting. Search and sort both views. The period summary stays fixed and Inspect Item opens the existing chart in Market. |
 | O | Wealth initialization. Change characters and markets. Confirm separate records and summaries. |
 | P | PruneTransactions and invoice references. Restart and revisit mail. Compare IDs and amounts before and after. |
 | Q | Compare existing SavedVariables across upgrade. Expect retained records under existing pruning rules and no saved summary copies. |
 | R | Check Native and Modern, docked and floating sizes, rapid switching, controls, currency alignment, scrolling, tooltip and inspector. |
-| S | Open Dashboard. Compare Gold, Net Worth, chart hover and valuation with Alpha.13. No new widgets. |
+| S | Open Overview. Compare Gold, Net Worth, chart hover and valuation with Alpha.13. No new widgets. |
 
-Wait for owner review of representative records and History before Alpha.15.
+Alpha.15 reorganizes History under Activity. Verify representative incomplete and excluded records with the owner before Alpha.16.

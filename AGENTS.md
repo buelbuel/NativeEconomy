@@ -16,29 +16,36 @@ NativeEconomy is the quiet, Blizzard-oriented personal economy layer for WoW For
 - Own AH scans and searches are the core sources. Umbral Market is optional first-party-managed data enrichment through the existing companion; accumulated knowledge must remain usable without it. No bundled third-party market datasets, separate data addon, proprietary synchronization server or P2P synchronization. Standalone Data is off the roadmap.
 - Ecosystem openness goes outward: a later documented, read-only NativeEconomy API may let independent addons consume permitted price estimates with provenance. Do not impersonate another addon, modify other addons, or redistribute provider data beyond its terms; verify permission before exposing externally sourced values.
 - Keep observed asking prices, market-value estimates, daily references and confirmed transactions semantically distinct. Do not introduce invented observations or imply a historical estimate is an executable listing.
-- Information belongs where the player needs it: concise tooltips and crafting feedback, optional depth in the inspector, a calm dashboard with Gold and Net Worth together. Price age is neutral information, not a warning or a condition of availability. Preserve native interaction and avoid taint.
+- Information belongs where the player needs it: concise tooltips and crafting feedback, optional depth in the inspector, a calm Overview with Gold and Net Worth together. Price age is neutral information, not a warning or a condition of availability. Preserve native interaction and avoid taint.
 - Do not turn NativeEconomy into an all-in-one trading terminal, shopping/posting automation, deal sniper, farming tracker, profession-leveling guide or inventory manager. Screenshots of other addons are inspiration, not approved feature scope. Keep deferred Market/Profit research isolated.
 - The owner verified normal play, restart, character switching, operation without the companion running and the Market Value presentation. Keep outstanding edge cases open. Use the mouseover keybinding for bags and leave Blizzard item clicks alone.
 
+## Product areas
+
+Primary navigation follows player intent. Keep related functionality together. New primary tabs require explicit owner approval.
+
+- **Overview** explains wealth over time with Gold and Net Worth on one full-width chart.
+- **Market** combines Blizzard Favorites and explicit local search in All Items.
+- **Inventory** explains owned assets using bag and bank observations.
+- **Activity** prioritizes full-width Listings, Transactions and Sales by Item tables.
+
+Use shared typography, spacing, controls and currency formatting. Choose the layout that fits the task. Market and Inventory share one price inspector. Offer additional detail in context, including Inspect Item from Activity into Market. Keep placement independent of navigation.
+
 ## Roadmap
 
-Keep each phase separate. Alpha.14 is the current scope. Wait for owner review of History and representative financial records before Alpha.15.
+Only Alpha.15 is approved for implementation. Keep phases separate. Verify [financial evidence](docs/alpha-14-transaction-evidence.md), including incomplete and excluded records, with the owner before expanding Overview.
 
-### Alpha.13 — Final Polish
+### Alpha.15 — Navigation & Information Architecture
 
-Complete chart visualization and remaining small usability improvements.
+Consolidate existing features under Overview, Market, Inventory and Activity.
 
-### Alpha.14 — Auction History & Sales
+### Alpha.16 — Financial Overview
 
-Audit [transaction reconciliation](docs/alpha-14-transaction-evidence.md) before introducing aggregates. Add period filters to History for recorded sales and purchases. Show confirmed net proceeds, lost deposits and pending payments separately. Group sales by item with sold quantities and average realized unit proceeds. Avoid speculative acquisition costs. Net auction flow does not establish realized profit.
+Extend Overview with compact recorded auction activity and top sold items. Reuse verified Activity.lua aggregation. Avoid speculative metrics.
 
-### Alpha.15 — Financial Overview
+### Alpha.17 — Item Decisions
 
-Keep the wealth chart central on Dashboard. Reuse History aggregation for compact selected-period auction activity, sales proceeds, purchases, confirmed lost deposits, net recorded auction flow and top sold items. Keep these insights on Dashboard without another analytics tab.
-
-### Alpha.16 — Item Decisions
-
-Improve Items and Auctions with auction versus vendor comparisons, estimated net proceeds, meaningful selling filters, active listings, pending proceeds, returns and expired listings. Distinguish estimated asset values from confirmed money. Preserve manual selling and native Auction House controls. Defer disenchanting analytics.
+Improve Inventory and Activity / Listings with practical selling decisions and clearer auction states. Preserve manual selling and native controls.
 
 ### Beta.1 — Public NativeEconomy API
 
@@ -56,14 +63,14 @@ Publish only after owner acceptance.
 
 Use `stabilization/local-economy` as the sole active development branch. Before each change, fetch `origin`, inspect status, worktrees, local commits and divergence from `origin/stabilization/local-economy`. Preserve unpublished work. Integrate relevant newer fixes on the current stabilization base without resetting local work or replacing the product with an older checkout. Leave experimental and historical branches intact.
 
-Before packaging, fetch again and compare the complete feature and module inventory with the latest remote and any newer local builds. Verify all TOC entries, Dashboard, item charts, transaction history, docking and the local Data.lua stub. Keep companion sources outside the addon ZIP. Build from the verified stabilization commit and inspect the complete archive.
+Before packaging, fetch again and compare the complete feature and module inventory with the latest remote and any newer local builds. Verify all TOC entries, Overview, item charts, transaction history, docking and the local Data.lua stub. Keep companion sources outside the addon ZIP. Build from the verified stabilization commit and inspect the complete archive.
 
 ## Development
 
 - Keep this addon independently installable, versioned and releasable. Register its own Blizzard Settings category. Use local preferences, with Native by default. Follow the [visual reference](https://github.com/buelbuel/NativeSuite/blob/stabilization/independent-addons/docs/ui-style.md) for Modern where useful.
 - No shared runtime, provider discovery, cross-addon settings, forced themes, global skins, compatibility layers or migration frameworks.
 - Check Forever's FrameXML and API documentation. Prefer events and bounded updates. Preserve secure handlers and respect combat restrictions. A post-hook or delayed call cannot establish taint safety.
-- Keep observed prices, valuation estimates and recorded transactions distinct. Preserve direct History charts, item inspection, Favorites and docking. Keep the optional Umbral Market importer separate.
+- Keep observed prices, valuation estimates and recorded transactions distinct. Preserve Activity inspection through Market, Favorites and docking. Keep the optional Umbral Market importer separate.
 - Keep the Market and Profit experiments on their own branches. Split Ledger and acquisition costs remain research.
 - Leave Blizzard's bags, Auction House and professions in control of their windows. Limit appearance to the economy window and its own tooltip.
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.5.0-alpha.15 (development)
+
+- Organize navigation into Overview, Market, Inventory and Activity. Restore the corresponding view from previous last-tab preferences.
+- Combine Favorites and explicit All Items search in Market. Share the existing price inspector with Inventory.
+- Expand Listings, Transactions and Sales by Item across the window. Separate incoming amounts from bids and buyouts. Keep Alpha.14 totals and coverage.
+- Select an Activity row and use Inspect Item to open Market. Keep unresolved records visible and explain unavailable inspection.
+
 ## 1.5.0-alpha.14 (development)
 
 - Add rolling 24h, 7d, 30d and 90d History summaries by first recorded date. Separate payable net sales, purchases, lost deposits, pending payouts and known sold units.
