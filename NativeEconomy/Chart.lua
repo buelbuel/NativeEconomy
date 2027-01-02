@@ -33,7 +33,7 @@ local function Nearest(points, stamp, first, last)
 end
 
 local function Balance(p,key,market)
-    if key=="net" and p.market~=market then return end
+    if (key=="net" or p.market) and p.market~=market then return end
     if E.Number(p[key]) then return p[key] end
 end
 
@@ -53,14 +53,19 @@ local function Observation(plot,x,y)
     local value=plot.low+y/plot:GetHeight()*plot.range
     local distance=math.huge
     local i=LowerBound(samples,best.at,1,index)
-    while samples[i] and samples[i].at==best.at do
+    -- Bound work even for a burst of same-second balance changes.
+    local last=LowerBound(samples,best.at+1,index,#samples)-1
+    if i==last then return best end
+    local stride=math.max(1,math.ceil((last-i)/31))
+    while i<=last do
         for _,s in ipairs(plot.series) do
             local v=Balance(samples[i],s.key,plot.wealthMarket)
             if v and math.abs(v-value)<distance then
                 best,distance=samples[i],math.abs(v-value)
             end
         end
-        i=i+1
+        if i==last then break end
+        i=math.min(i+stride,last)
     end
     return best
 end
@@ -87,7 +92,7 @@ local function Hover(plot,elapsed)
     end
     GameTooltip:SetOwner(plot,"ANCHOR_CURSOR")
     GameTooltip:SetText(best and Stamp(best) or "Last known before this period")
-    if best and best.source then GameTooltip:AddLine(best.source) end
+    if best and best.source then GameTooltip:AddLine(best.source..(best.daily and " · daily low" or "")) end
     for i,s in ipairs(plot.series) do
         local marker=plot.markers[i]
         local value=best and Balance(best,s.key,plot.wealthMarket)
@@ -104,7 +109,9 @@ local function Hover(plot,elapsed)
         elseif best then
             GameTooltip:AddDoubleLine(s.label,"Unavailable",r,g,b,unpack(E.colors.missing))
         end
-        if s.median and best then GameTooltip:AddDoubleLine("Median",E.Money(s.median,true)) end
+        if s.reference then
+            GameTooltip:AddDoubleLine("Current Market Value · base item",E.Money(s.reference),unpack(E.colors.net))
+        end
     end
     if best and not plot.market then
         local function Detail(label,v)
@@ -126,7 +133,7 @@ local function Hover(plot,elapsed)
 end
 
 local function StartHover(plot)
-    if not plot.series then return end
+    if not plot.series or not plot.start then return end
     plot.elapsed = 1
     plot:SetScript("OnUpdate", Hover)
     Hover(plot, 0)
@@ -153,15 +160,31 @@ local function Summary(plot,s)
     if plot.summary:IsTruncated() then plot.summary:SetText(totals..change) end
 end
 
-local function Axis(low,high)
-    local pad=math.max(1,(high-low)*.06)
-    if low==high then pad=2 end
+-- Choose an integer copper grid near the desired spacing. Keep the floor
+-- explicit even when the entire visible range is only a few copper.
+local function Axis(low,high,height)
+    local intervals=math.max(3,math.min(5,math.floor(height/36)))
+    local pad=math.max(1,(high-low)*.045)
     local bottom,top=math.max(0,low-pad),high+pad
-    local target=math.max(1,(top-bottom)/5)
+    local target=math.max(1,(top-bottom)/intervals)
     local unit=10^math.floor(math.log(target)/math.log(10))
-    local tick=math.ceil(target/unit)*unit
+    local quantum=math.max(1,math.floor(unit*(target<unit*2 and .25 or target<unit*5 and .5 or 1)))
+    local tick=math.ceil(target/quantum)*quantum
     local base=math.floor(bottom/tick)*tick
-    return base,tick,math.ceil((top-base)/tick)
+    local steps=math.ceil((top-base)/tick)
+    if steps<3 then
+        base=math.max(0,base-tick)
+        steps=3
+    end
+    return base,tick,steps
+end
+
+local function Currency(v)
+    local g,s,c=math.floor(v/10000),math.floor(v/100)%100,v%100
+    local text=g>0 and string.format("%.0fg",g) or ""
+    if s>0 then text=text..(g>0 and " " or "")..s.."s" end
+    if c>0 or text=="" then text=text..(text~="" and " " or "")..c.."c" end
+    return text
 end
 
 local function Unsnapped(region)
@@ -175,7 +198,7 @@ local function Stroke(plot,s,x,y,x2,y2,alpha,join)
     local dx,dy=x2-x,y2-y
     if dx==0 and dy==0 then return end
     if join then
-        local extra=.8/math.sqrt(dx*dx+dy*dy)
+        local extra=math.min(.5,.8/math.sqrt(dx*dx+dy*dy))
         x,y=x-dx*extra,y-dy*extra
     end
     local n=plot.lineCount+1
@@ -183,9 +206,9 @@ local function Stroke(plot,s,x,y,x2,y2,alpha,join)
     if not line then
         line=plot.canvas:CreateLine(nil,"ARTWORK")
         Unsnapped(line)
-        line:SetThickness(2)
         plot.lines[n]=line
     end
+    line:SetThickness(math.max(plot.pixel,s.key=="gold" and 1.5 or 2))
     line:SetColorTexture(s.color[1],s.color[2],s.color[3],alpha)
     line:SetStartPoint("BOTTOMLEFT",plot,x,y)
     line:SetEndPoint("BOTTOMLEFT",plot,x2,y2)
@@ -194,9 +217,9 @@ local function Stroke(plot,s,x,y,x2,y2,alpha,join)
 end
 
 -- Adjacent solid trapezoids share a physical pixel edge. No per-segment
--- gradient, overlap or fill across an uncertain interval.
+-- gradient or blending overlap. Snap both ends from absolute coordinates.
 local function Fill(plot,s,x,y,x2,y2)
-    local pixel,left=plot.pixel,plot:GetLeft()
+    local pixel,left=plot.pixel,plot.left
     x=math.floor((left+x)/pixel+.5)*pixel-left
     x2=math.floor((left+x2)/pixel+.5)*pixel-left
     local height=math.max(y,y2)
@@ -208,7 +231,7 @@ local function Fill(plot,s,x,y,x2,y2)
         Unsnapped(fill)
         plot.fills[n]=fill
     end
-    fill:SetColorTexture(s.color[1],s.color[2],s.color[3],.085)
+    fill:SetColorTexture(s.color[1],s.color[2],s.color[3],.115)
     fill:SetPoint("BOTTOMLEFT",plot,x,0)
     fill:SetPoint("BOTTOMRIGHT",plot,"BOTTOMLEFT",x2,0)
     fill:SetHeight(height)
@@ -216,6 +239,170 @@ local function Fill(plot,s,x,y,x2,y2)
     fill:SetVertexOffset(UPPER_RIGHT_VERTEX,0,y2-height)
     fill:Show()
     plot.fillCount=n
+end
+
+-- Two separate columns outside the canvas keep badges off the scale.
+-- A short leader starts at the true height even when the badges separate.
+local function Badge(plot,i,value,color,prefix)
+    local tag=plot.tags[i]
+    if not tag then
+        tag=plot:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
+        tag.bg=plot:CreateTexture(nil,"ARTWORK")
+        tag.leader=plot:CreateLine(nil,"ARTWORK")
+        Unsnapped(tag.leader)
+        plot.tags[i]=tag
+    end
+    tag.y=(value-plot.low)/plot.range*plot:GetHeight()
+    tag:SetText(prefix..Currency(value))
+    tag:SetTextColor(unpack(color))
+    tag.bg:SetColorTexture(color[1],color[2],color[3],.13)
+    tag.leader:SetColorTexture(color[1],color[2],color[3],.8)
+    tag.leader:SetThickness(plot.pixel)
+    return math.ceil(tag:GetStringWidth())+10
+end
+
+local function PlaceBadges(plot,count,width)
+    local h=plot:GetHeight()
+    local a,b=plot.tags[1],plot.tags[2]
+    if count==2 and math.abs(a.y-b.y)<21 then
+        if a.y>b.y then a,b=b,a end
+        a.pos=math.max(9,math.min(h-30,(a.y+b.y-21)/2))
+        b.pos=a.pos+21
+    end
+    for i=1,count do
+        local tag=plot.tags[i]
+        local y=tag.pos or math.max(9,math.min(h-9,tag.y))
+        tag.pos=nil
+        tag.leader:SetStartPoint("BOTTOMRIGHT",plot,0,tag.y)
+        tag.leader:SetEndPoint("BOTTOMRIGHT",plot,10,y)
+        tag.bg:SetPoint("LEFT",plot,"BOTTOMRIGHT",10,y)
+        tag.bg:SetSize(width,18)
+        tag:SetPoint("CENTER",tag.bg)
+        tag:Show()
+        tag.bg:Show()
+        tag.leader:Show()
+    end
+end
+
+local function TimeAxis(plot,w,h)
+    local hourly=plot.days==1
+    local utc=plot.market and not hourly
+    local format=hourly and "%H:%M" or utc and "!%d %b" or "%d %b"
+    local count=math.max(2,math.min(7,math.floor(w/115)+1))
+    -- Daily item windows end at the next UTC midnight (exclusive).
+    local span=plot.span-(utc and 86400 or 0)
+    local function StampAt(i)
+        local offset=span*(i-1)/(count-1)
+        if utc then offset=math.floor(offset/86400+.5)*86400 end
+        return plot.start+math.floor(offset)
+    end
+    for i=1,count do
+        local label=plot.xlabels[i]
+        if not label then
+            label=plot:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
+            label:SetTextColor(.72,.76,.81)
+            label:Hide()
+            plot.xlabels[i]=label
+            local line=plot:CreateTexture(nil,"BACKGROUND")
+            line:SetColorTexture(.74,.8,.86,.075)
+            line:Hide()
+            plot.vertical[i]=line
+        end
+    end
+    -- Check rendered widths, including localized months and the two
+    -- inward-facing endpoint labels, before placing any grid lines.
+    local function Fits()
+        local right=-math.huge
+        for i=1,count do
+            local at=StampAt(i)
+            local label=plot.xlabels[i]
+            local endpoint=i==1 or i==count
+            label:SetText(date(hourly and endpoint and "%d %b %H:%M" or format,at))
+            local width=label:GetStringWidth()
+            local x=(at-plot.start)/plot.span*w
+            local left=x-(i==1 and 0 or i==count and width or width/2)
+            if left<right+10 then return false end
+            right=left+width
+        end
+        return true
+    end
+    while not Fits() and count>2 do count=count-1 end
+    for i=1,count do
+        local x=(StampAt(i)-plot.start)/plot.span*w
+        local label,line=plot.xlabels[i],plot.vertical[i]
+        label:ClearAllPoints()
+        label:SetPoint(i==1 and "TOPLEFT" or i==count and "TOPRIGHT" or "TOP",plot,"BOTTOMLEFT",x,-8)
+        line:SetPoint("BOTTOM",plot,"BOTTOMLEFT",x,0)
+        line:SetSize(plot.pixel,h)
+        line:Show()
+        label:Show()
+    end
+end
+
+local function Axes(plot,series,low,high)
+    local h=plot:GetHeight()
+    if h<=0 then return end
+    local base,tick,steps=Axis(low,high,h)
+    plot.low,plot.range=base,steps*tick
+    plot.cross:SetWidth(plot.pixel)
+    local count,width,margin=0,0,0
+    for _,s in ipairs(series) do
+        local last=plot.samples[s.indices[#s.indices]]
+        local point=last or s.edge
+        if point then
+            count=count+1
+            local prefix=not last and "Prev " or point.daily and "Low " or ""
+            width=math.max(width,Badge(plot,count,point[s.key],s.color,prefix))
+        end
+    end
+    local mv=series[1].reference
+    if mv and mv>=base and mv<=base+plot.range then
+        count=count+1
+        width=math.max(width,Badge(plot,count,mv,E.colors.net,"MV "))
+    else mv=nil end
+    for i=1,steps+1 do
+        local label=plot.ylabels[i]
+        if not label then
+            label=plot:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
+            label:SetTextColor(.76,.79,.83)
+            plot.ylabels[i]=label
+            local line=plot:CreateTexture(nil,"BACKGROUND")
+            line:SetColorTexture(.74,.8,.86,.125)
+            plot.grid[i]=line
+        end
+        label:SetText(Currency(base+(i-1)*tick))
+        margin=math.max(margin,math.ceil(label:GetStringWidth()))
+    end
+    local gutter=width+margin+24
+    plot:SetPoint("BOTTOMRIGHT",plot:GetParent(),"BOTTOMRIGHT",-20-gutter,98)
+    plot.surface:SetPoint("BOTTOMRIGHT",plot,"BOTTOMRIGHT",gutter+6,-26)
+    local w=plot:GetWidth()
+    if w<=0 then return end
+    for i=1,steps+1 do
+        local y=h*(i-1)/steps
+        local label,line=plot.ylabels[i],plot.grid[i]
+        line:SetPoint("BOTTOMLEFT",plot,"BOTTOMLEFT",0,y)
+        line:SetSize(w,plot.pixel)
+        line:Show()
+        label:SetPoint("RIGHT",plot,"BOTTOMRIGHT",gutter,y)
+        label:Show()
+    end
+    PlaceBadges(plot,count,width)
+    TimeAxis(plot,w,h)
+    if mv then
+        plot.referenceKey:Show()
+        local y=(mv-base)/plot.range*h
+        local n=math.min(64,math.max(1,math.floor(w/14)))
+        for i=1,n do
+            local guide=plot.guides[i] or plot:CreateTexture(nil,"BACKGROUND",nil,2)
+            plot.guides[i]=guide
+            guide:SetColorTexture(.49,.85,.77,.65)
+            guide:SetSize(w/n*.56,plot.pixel)
+            guide:SetPoint("LEFT",plot,"BOTTOMLEFT",(i-1)*w/n,y)
+            guide:Show()
+        end
+    end
+    return w,h
 end
 
 local function Paint(plot,series,request)
@@ -243,58 +430,12 @@ local function Paint(plot,series,request)
         Summary(plot,series[1])
         if reference then plot.scaleNote:SetText("Last known "..reference) end
     end
-    local base,tick,steps=Axis(low,high)
-    plot.low,plot.range=base,steps*tick
-    plot.pixel=PixelUtil.GetPixelToUIUnitFactor()/plot:GetEffectiveScale()
-    local margin = 58
-    for i=1,steps+1 do
-        local label = plot.ylabels[i]
-        if not label then
-            label = plot:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-            plot.ylabels[i] = label
-            local line = plot:CreateTexture(nil, "BACKGROUND")
-            line:SetColorTexture(0.68,0.69,0.7,0.10)
-            label:SetTextColor(.75,.77,.79)
-            plot.grid[i] = line
-        end
-        label:SetText(E.Money(base + (i-1)*tick, true))
-        margin = math.max(margin, label:GetStringWidth()+8)
-    end
-    plot:SetPoint("TOPLEFT", plot:GetParent(), "TOPLEFT", 20+margin, -(plot.top or 134))
-    local w,h = plot:GetWidth(), plot:GetHeight()
-    if w <= 0 or h <= 0 then return end
-    for i=1,steps+1 do
-        local y = h*(i-1)/steps
-        local line, label = plot.grid[i], plot.ylabels[i]
-        line:SetPoint("BOTTOMLEFT", plot, "BOTTOMLEFT", 0, y)
-        line:SetSize(w,plot.pixel)
-        line:Show()
-        label:SetPoint("RIGHT", plot, "BOTTOMLEFT", -8, y)
-        label:Show()
-    end
-    local format = plot.days == 1 and "%H:%M" or plot.market and "!%d.%m" or "%d.%m"
-    for i,label in ipairs(plot.xlabels) do
-        local fraction = (i-1)/2
-        label:SetPoint(i == 1 and "TOPLEFT" or i == 3 and "TOPRIGHT" or "TOP", plot, "BOTTOMLEFT", w*fraction, -8)
-        local stamp = math.floor(plot.start + plot.span*fraction)
-        if i == 3 and plot.market and plot.days ~= 1 then stamp = stamp-1 end
-        label:SetTextColor(.75,.77,.79)
-        label:SetText(date(format, stamp))
-        label:Show()
-    end
-    local function Y(value) return (value-base)/plot.range*h end
-    if series[1].median and #plot.samples>1 then
-        for i=1,20 do
-            local guide=plot.guides[i] or plot:CreateTexture(nil,"BACKGROUND",nil,2)
-            plot.guides[i]=guide
-            guide:SetColorTexture(.93,.83,.62,.27)
-            guide:SetSize(w/36,plot.pixel)
-            guide:SetPoint("LEFT",plot,"BOTTOMLEFT",(i-1)*w/20,Y(series[1].median))
-            guide:Show()
-        end
-    end
+    local w,h=Axes(plot,series,low,high)
+    if not w then return end
+    plot.left=plot:GetLeft()
+    local function Y(value) return (value-plot.low)/plot.range*h end
 
-    local k,i,px,py=1,1
+    local k,i,px,py,join=1,1
     local function Batch()
         if request~=plot.request or not plot:IsVisible() then return end
         local deadline=debugprofilestop()+1.1
@@ -309,26 +450,33 @@ local function Paint(plot,series,request)
             end
             if i==1 and s.edge then
                 px,py=0,Y(s.edge[s.key])
-                if #s.indices==0 then Stroke(plot,s,0,py,w,py,.4) end
+                if #s.indices==0 and s.cut==0 then
+                    Stroke(plot,s,0,py,w,py,.55)
+                elseif #s.indices==0 or s.breaks[s.indices[1]]>0 then
+                    Stroke(plot,s,0,py,5,py,1)
+                end
             end
             while i<=#s.indices do
                 local j=s.indices[i]
                 local p=plot.samples[j]
                 local x,y=(p.at-plot.start)/plot.span*w,Y(p[s.key])
-                if px then
-                    local prev=s.indices[i-1]
-                    local uncertain=(prev or 0)<s.breaks[j]
-                    Stroke(plot,s,px,py,x,y,uncertain and .48 or 1,prev and (i>2 or s.edge))
-                    if k==1 and not uncertain then Fill(plot,s,px,py,x,y) end
-                elseif #s.indices==1 then
-                    -- A lone observation has no time span.
-                    Stroke(plot,s,x,y-4,x,y+4,1)
+                local prev,nextIndex=s.indices[i-1],s.indices[i+1]
+                -- Only an explicit missing or incompatible value breaks a run.
+                if px and (prev or 0)>=s.breaks[j] then
+                    Stroke(plot,s,px,py,x,y,1,join)
+                    if k==1 then Fill(plot,s,px,py,x,y) end
+                    join=true
+                else
+                    join=false
+                    if not nextIndex or s.breaks[nextIndex]>j then
+                        Stroke(plot,s,x,y-4,x,y+4,1)
+                    end
                 end
                 px,py=x,y
                 i=i+1
                 if i%16==0 and debugprofilestop()>=deadline then C_Timer.After(0,Batch);return end
             end
-            k,i,px,py=k+1,1,nil,nil
+            k,i,px,py,join=k+1,1,nil,nil,false
         end
         plot.series=series
         if plot:IsMouseMotionFocus() then StartHover(plot) end
@@ -360,13 +508,18 @@ local function Draw(plot,series,start,finish,history,market)
     plot.series=nil
     plot.start,plot.span=start,finish-start
     plot.market,plot.wealthMarket=not history,market
+    plot:SetPoint("TOPLEFT",plot:GetParent(),"TOPLEFT",20,-(plot.top or 134))
+    plot:SetPoint("BOTTOMRIGHT",plot:GetParent(),"BOTTOMRIGHT",-20,98)
+    plot.surface:SetPoint("BOTTOMRIGHT",plot,"BOTTOMRIGHT",0,-26)
     plot.empty:Hide()
+    if plot.referenceKey then plot.referenceKey:Hide() end
     if plot.summary then plot.scaleNote:SetText("");plot.summary:SetText("") end
     for i=1,plot.lineCount do plot.lines[i]:Hide() end
     plot.lineCount=0
     for _, line in ipairs(plot.guides) do line:Hide() end
     for i, label in ipairs(plot.ylabels) do label:Hide(); plot.grid[i]:Hide() end
-    for _, label in ipairs(plot.xlabels) do label:Hide() end
+    for i,label in ipairs(plot.xlabels) do label:Hide();plot.vertical[i]:Hide() end
+    for _,tag in ipairs(plot.tags) do tag:Hide();tag.bg:Hide();tag.leader:Hide() end
     for days, button in pairs(plot.buttons) do button:SetEnabled(days ~= plot.days) end
     for i=1,plot.fillCount do plot.fills[i]:Hide() end
     plot.fillCount=0
@@ -378,8 +531,8 @@ local function Draw(plot,series,start,finish,history,market)
         s.indices,s.breaks=wipe(s.indices or {}),wipe(s.breaks or {})
         s.low,s.high,s.a,s.cut,s.edge=nil,nil,nil,0,points.edge
     end
-    if not history then series[1].median=E.Median(points) end
-    local columns=math.max(1,math.floor(plot:GetWidth()/3))
+    plot.pixel=PixelUtil.GetPixelToUIUnitFactor()/plot:GetEffectiveScale()
+    local columns=math.max(1,math.floor(plot:GetWidth()/math.max(3,2*plot.pixel)))
     local i=LowerBound(points,start,1,#points)
     local before,column=i-1
     local last=LowerBound(points,finish+1,i,#points)-1
@@ -408,14 +561,9 @@ local function Draw(plot,series,start,finish,history,market)
             local n=history and #samples+1 or i
             for _,s in ipairs(series) do
                 local v=Balance(p,s.key,market)
-                -- Carry uncertainty through reduction, never disconnect.
-                if not v or p.linked==false then s.cut=n end
+                if not v then s.cut=n end
                 if v then
                     if history then samples[n]=p end
-                    if plot.market then
-                        local prev=points[i-1] or s.edge
-                        if prev and p.at-prev.at>(plot.days==1 and 5400 or 172800) then s.cut=n end
-                    end
                     s.breaks[n]=s.cut
                     s.low,s.high=math.min(s.low or v,v),math.max(s.high or v,v)
                     if not s.a then s.a,s.lo,s.hi=n,n,n end
@@ -435,12 +583,14 @@ end
 
 function E.Chart(parent, days, onPeriod)
     local plot = CreateFrame("Frame", nil, parent)
-    plot:SetPoint("TOPLEFT", 78, -134)
+    plot:SetPoint("TOPLEFT", 20, -134)
     plot:SetPoint("BOTTOMRIGHT", -20, 98)
     plot:SetFrameLevel(parent:GetFrameLevel()+2)
     local surface=plot:CreateTexture(nil,"BACKGROUND",nil,-1)
-    surface:SetAllPoints()
-    surface:SetColorTexture(unpack(E.modern.input))
+    plot.surface=surface
+    surface:SetPoint("TOPLEFT",plot,"TOPLEFT",-4,5)
+    surface:SetPoint("BOTTOMRIGHT",plot,"BOTTOMRIGHT",0,-26)
+    plot.vertical,plot.tags={},{}
     local canvas=CreateFrame("Frame",nil,plot)
     canvas:SetAllPoints()
     canvas:SetClipsChildren(true)
@@ -458,7 +608,6 @@ function E.Chart(parent, days, onPeriod)
         end, "TOPRIGHT",false,true)
         plot.buttons[period] = button
     end
-    for i=1,3 do plot.xlabels[i] = plot:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall") end
     plot.empty = plot:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     plot.empty:SetPoint("CENTER")
     plot.empty:SetTextColor(unpack(E.colors.missing))
@@ -467,8 +616,9 @@ function E.Chart(parent, days, onPeriod)
     plot.cross:SetColorTexture(1,1,1,0.25)
     plot.cross:Hide()
     function plot:Style(modern)
-        if modern then self.cross:SetColorTexture(E.modern.muted[1],E.modern.muted[2],E.modern.muted[3],.55)
-        else self.cross:SetColorTexture(1,1,1,.25) end
+        if modern then surface:SetColorTexture(.083,.092,.11,1)
+        else surface:SetColorTexture(.095,.105,.118,1) end
+        self.cross:SetColorTexture(.84,.9,.95,.42)
     end
     plot:Style(NativeEconomyDB.appearance=="modern")
     plot:EnableMouse(true)

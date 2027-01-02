@@ -103,17 +103,21 @@ local function PriceChart(view)
     local localData,provider=points.coverage.localData.n,points.coverage.provider.n
     local sources=localData and provider and "Local AH + Umbral Market" or localData and "Local AH" or "Umbral Market"
     if not points[1] then
-        sources=points.edge and "Last known price before this period" or ""
+        sources=points.edge and "Last known before this period" or "No observations"
         if points.dayOnly then
-            sources=points.edge and "Earlier reference · latest daily price has no time" or "Daily price available · no timed observations"
+            sources=points.edge and "Last known · newer daily low" or "Daily low only"
         end
     elseif #points==1 then
-        local p=points[1]
-        sources=sources.." · One observation · "..E.Money(p.price,true).." · "..date(p.daily and "!%d %b UTC" or "%d %b %H:%M",p.at)
+        sources=points[1].source.." · one observation"
     end
-    view.coverage:SetText(sources)
-    if plot.samples ~= points or plot.start ~= start then
-        plot:Draw({{key="price", label="Observed price", color=E.colors.gold, points=points}}, start, finish)
+    view.coverage:SetText("Base item · "..sources)
+    -- Historical rows have no variant identity. Keep both the line and
+    -- the current reference on the same basis even for a suffix selection.
+    local reference=E.MarketValue(view.itemID)
+    if plot.samples~=points or plot.start~=start or plot.reference~=reference then
+        plot.reference=reference
+        plot:Draw({{key="price",label="Observed price · base item",color=E.colors.gold,
+            points=points,reference=reference}},start,finish)
     end
 end
 
@@ -182,7 +186,14 @@ function E.Inspector(panel, days, onPeriod)
         depth.rows[i]=line
     end
     depth.summary=E.Text(depth,"GameFontHighlightSmall",0,-110,480)
-    view.coverage=E.Text(view,"GameFontDisableSmall",20,-120,460)
+    view.coverage=E.Text(view,"GameFontDisableSmall",20,-120,292)
+    view.coverage:SetWordWrap(false)
+    local key=view.plot:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
+    key:SetPoint("TOPRIGHT",view,"TOPRIGHT",-20,-120)
+    key:SetText("MV · Current Market Value")
+    key:SetTextColor(unpack(E.colors.net))
+    key:Hide()
+    view.plot.referenceKey=key
     view.plot.top=148
     depth:Hide()
     function view:Layout(width)
