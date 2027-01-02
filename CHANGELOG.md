@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.0-alpha.12 (development)
+
+- Connect comparable readings across sessions and irregular intervals with consistent strokes and a uniform primary fill. Keep gaps for missing balances and incompatible markets.
+- Add an opaque charcoal chart surface, adaptive time and currency grids, a right-side scale and separate latest-value labels. Keep Gold and Net Worth together.
+- Show current base-item Market Value as a dashed mint reference in place of the chart median. Preserve original observations, hover details, prior readings and independent Market Depth.
+
 ## 1.5.0-alpha.11 (development)
 
 - Label Market Value, Latest Price and Estimated Net consistently. Distinguish small AH gains, ties, vendor wins and deposit risk. The default minimum remains 5 silver per listing.

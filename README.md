@@ -2,7 +2,7 @@
 
 **Understand your economy.**
 
-Development build `1.5.0-alpha.11` for manual testing. This addon has its own Settings page and needs no other NativeSuite addon.
+Development build `1.5.0-alpha.12` for manual testing. This addon has its own Settings page and needs no other NativeSuite addon.
 
 Market prices, wealth and auction tracking for World of Warcraft: Forever. Part of [NativeSuite](https://github.com/buelbuel/NativeSuite). Works independently.
 
@@ -11,7 +11,7 @@ Market prices, wealth and auction tracking for World of Warcraft: Forever. Part 
 - **Dashboard** tracks gold, unbound inventory, character bank, auctions and wealth history. Hover a balance or the estimate status for details.
 - **Watchlist** mirrors Blizzard’s Favorites. **Items** shows unbound bags and the last verified bank snapshot, including bound bank items. Only unbound items contribute to net worth.
 - **Auctions** shows active listings and incoming sales. **History** records up to 90 days of confirmed sales, purchases, cancellations and expirations. Pending proceeds and uncollected auction items count once when verified.
-- **Search** accepts names, IDs and item links. Select an item to see recorded pricing, owned quantity and value, daily lows and medians. Dashed chart lines mark medians. Faint connections bridge gaps. A line entering the period uses the preceding price or balance for drawing only.
+- **Search** accepts names, IDs and item links. Select an item to see observed prices, current Market Value, owned quantity and Owned Value. The dashed mint guide marks current Market Value when it falls within the chart scale.
 - Item tooltips show unit and stack prices. Recipe estimates use required materials, minimum output and a 5% auction commission. Deposits and optional materials are excluded.
 
 ## Installation and controls
@@ -36,7 +36,17 @@ Use `/ne options` to open **Settings → AddOns → NativeEconomy**. Choose Nati
 
 Open `/ne wealth` to compare **Net Worth** (mint) and **Gold** (gold) on a shared scale. High, low and change describe Net Worth only. Change compares the first and last available valuations in the selected window. One valuation has no change and a zero opening balance has no percentage. Net worth includes estimates and pending proceeds. Its change is not realized profit.
 
-Both lines connect recorded balances. Faint unshaded segments cross interruptions or missing readings, including reloads. Shading follows Net Worth down to the labeled lower bound, which can be above zero. Each line starts with its own last known value at the left edge if available. A faint horizontal reference means there were no new observations for that series. A single reading with no predecessor appears as a short vertical tick at its timestamp. The same conventions apply to item prices. References are excluded from summaries and medians.
+Mint tracks Net Worth and gold tracks cash. Both use the same right-hand currency scale. The fill below Net Worth ends at the labeled floor, which can be above zero. Colored labels show the latest recorded amounts for each series in the window. Short pointers keep nearby labels tied to their original heights.
+
+## Reading the charts
+
+Straight segments connect comparable records across reloads, combat, logout and irregular sampling. The line and fill between records are visual interpolation. Hover snaps to a saved observation. A missing balance or incompatible market interrupts the affected line. The first point has no incoming line unless an earlier comparable reading is available.
+
+A previous reading can establish the left boundary without entering High, Low or Change. **Prev** identifies a last-known value when there is no reading in the period. A horizontal reference has no new observations. An isolated reading appears as a short tick at its timestamp. A blank history shows an empty state.
+
+Item charts show **base-item** observations in gold, even when the inspector above shows an exact variant. **Low** identifies a dated daily low. **MV** is the current base-item Market Value. The dashed mint guide appears only within the observed chart scale. It does not reconstruct past valuations or contribute a sample. Hover shows the current reference separately. Market Depth still shows recent local listings only.
+
+Read the right axis in gold (g), silver (s) and copper (c). The 24h axis uses local time. Longer item windows use UTC dates and wealth windows use local dates. Timed observations show local timestamps on hover. A daily low has a UTC date only.
 
 Hover for the timestamp, exact amount and any recorded breakdown and warnings. Older observations cannot supply missing component values. Unpriced units, an incomplete bank read or expired listings can reduce the estimate until coverage returns. Hover **Details** for observation dates, unpriced holdings and unresolved bank, auction or mail records. Compare components and warnings on either side of a spike before attributing it to a transaction.
 
@@ -48,7 +58,7 @@ For each base item, take the lowest positive unit ask or daily low available for
 
 For five daily lows of 28, 30, 29, 27 and 28 copper, a sixth day at 5 gives 28 copper. A sixth day at 200 gives 29 copper. Sustained changes replace earlier days. A cheap listing can set a whole day's low, and one or two dates give little outlier protection. An increase may take several observed days to register. This measures asking-price lows, with no sale or volume data.
 
-A matching variant uses its own last ask. Hover **Owned** or **Owned Value** for the quantity breakdown and the shared price used across variants. Otherwise the shared base estimate is indicative and can include other variants. Links identify suffixes only. Owned quantities aggregate all variants, so their estimated total always uses the base value. The chart and its median describe base-item observations for the displayed period.
+A matching variant uses its own last ask. Hover **Owned** or **Owned Value** for the quantity breakdown and the shared price used across variants. Otherwise the shared base estimate is indicative and can include other variants. Links identify suffixes only. Owned quantities aggregate all variants, so their estimated total always uses the base value. The chart uses base-item observations and the current base-item Market Value guide.
 
 The first valuation reads that item's retained archives and saves up to seven compact day/low pairs on the market's base record. These survive chart pruning and inactivity. History already lost before first valuation cannot be reconstructed. Characters can add evidence as their local history becomes available. Session results are cached by item and refreshed on relevant new observations. No periodic market pass is needed.
 
@@ -151,7 +161,7 @@ The owner accepted alpha.9 for normal gameplay with 7,871 items and 27 variants.
 
 - Replication takes the lowest open unit buyout per base item and separately per visible random suffix. Complete AH searches take the lowest commodity unit price or rounded unit buyout for the requested native key. A search also updates the shared base item. Search archives retain quarter-hour closes, a prior change and daily minima. Scan archives retain timed snapshots and daily minima.
 - The companion selects positive base rows with empty bkey and minimum minp. Current and hourly rows can describe the same provider snapshot at items.TS. The daily series contains minp by UTC date, without a time of sale or listing. No row supplies a completed trade or a volume-weighted average.
-- Exact keys retain one winning observation. Chart medians summarize plotted points after timestamp tie-breaking, excluding predecessors. The previous seven-day tooltip median could count multiple points from one day. Chart statistics stay separate from valuation.
+- Exact keys retain one winning observation. Through alpha.11 the chart median summarized plotted points, excluding predecessors. Alpha.12 replaces that guide with current Market Value. The valuation formula is unchanged.
 
 ### Alpha.10 manual checks
 
@@ -193,3 +203,20 @@ Owner verification in Forever is pending for all checks below.
 | L | Enter and leave combat with bags open. Check launcher placement, tooltip stability and protected-action errors. |
 | M | Hover Details during uncertain listings or incomplete mail. Verify each unresolved issue remains visible and amounts reconcile after confirmation. |
 | N | Upgrade an existing installation. Compare price history, Market Value, wealth, Watchlist and actual transactions with prior records. |
+
+## Alpha.12 chart verification
+
+The shared renderer pools native lines and textures. It keeps first, low, high and last readings per time column for drawing while retaining original samples for hover. In a burst of more than 32 balance records in one second, hover compares a bounded selection including the first and last. Line thickness and endpoints use [Forever SimpleLine](https://github.com/Gethe/wow-ui-source/blob/2b3f09328bec9bc7ccc08aa3a15090d0307d86ac/Interface/AddOns/Blizzard_APIDocumentationGenerated/SimpleLineAPIDocumentation.lua). No custom antialiasing is applied. The uniform translucent fill uses shared pixel boundaries and [texture vertex offsets](https://github.com/Gethe/wow-ui-source/blob/2b3f09328bec9bc7ccc08aa3a15090d0307d86ac/Interface/AddOns/Blizzard_APIDocumentationGenerated/SimpleTextureBaseAPIDocumentation.lua). A line can cover another line or the guide at identical values. Read the separate labels or hover for exact values.
+
+All visual checks below require owner verification in Forever.
+
+| Check | Expected in the client |
+| --- | --- |
+| Dashboard | Try 24h, 7d, 30d and 90d. Compare both lines, legend, Net Worth High, Low and Change against the recorded balances. Only Net Worth has a fill. |
+| Item history | Try all four periods from Watchlist, Items, Auctions, History and Search. Check the gold series, daily lows and current base-item MV against the inspector and `/ne price`. Check a suffix item. Toggle Market Depth separately. |
+| Boundaries | Check empty, single, sparse and predecessor-only periods. Verify no backward extrapolation, no invented hover points and no predecessor in statistics. |
+| Session changes | Compare before and after combat, reload, logout and a long absence. Check steady line opacity, no vertical bands and no fill across an explicitly missing balance. |
+| Scale | Check copper-only prices, flat histories, large gold amounts and a nonzero floor. Bring latest values close together. Verify pointers, currency precision and label separation. |
+| Appearance | Check Native and Modern over busy world text at minimum, default and maximum window widths and scales. Check floating and docked heights, grid alignment, clipped endpoints and joins. |
+| Dense history | Inspect known spikes and troughs in a long period. Hover for original times, amounts, item sources, both balances, valuation method and available breakdowns. |
+| Redraw | Rapidly switch items and periods, resize, close during drawing and reopen. Check for stale lines, fills, crosshairs, badges, guides or missing controls. |
