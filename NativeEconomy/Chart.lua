@@ -198,7 +198,7 @@ local function Stroke(plot,s,x,y,x2,y2,alpha,join)
     local dx,dy=x2-x,y2-y
     if dx==0 and dy==0 then return end
     if join then
-        local extra=math.min(.5,.8/math.sqrt(dx*dx+dy*dy))
+        local extra=math.min(.25,.4*plot.pixel/math.sqrt(dx*dx+dy*dy))
         x,y=x-dx*extra,y-dy*extra
     end
     local n=plot.lineCount+1
@@ -208,7 +208,7 @@ local function Stroke(plot,s,x,y,x2,y2,alpha,join)
         Unsnapped(line)
         plot.lines[n]=line
     end
-    line:SetThickness(math.max(plot.pixel,s.key=="gold" and 1.5 or 2))
+    line:SetThickness(math.max(plot.pixel,s.key=="gold" and 1.25 or 1.65))
     line:SetColorTexture(s.color[1],s.color[2],s.color[3],alpha)
     line:SetStartPoint("BOTTOMLEFT",plot,x,y)
     line:SetEndPoint("BOTTOMLEFT",plot,x2,y2)
@@ -216,12 +216,20 @@ local function Stroke(plot,s,x,y,x2,y2,alpha,join)
     plot.lineCount=n
 end
 
--- Adjacent solid trapezoids share a physical pixel edge. No per-segment
--- gradient or blending overlap. Snap both ends from absolute coordinates.
+-- Record the rendered interval for hover, never as a wealth sample.
+-- Limit dashes by horizontal resolution, even for near-vertical moves.
+local function Bridge(plot,s,x,y,x2,y2,first,last)
+    local dx,dy=x2-x,y2-y
+    local n=math.min(48,math.max(2,math.floor(dx/9)))
+    for i=0,n-1 do
+        local a,b=i/(n-.38),(i+.62)/(n-.38)
+        Stroke(plot,s,x+a*dx,y+a*dy,x+b*dx,y+b*dy,.8)
+    end
+    s.bridges[#s.bridges+1]={first=first,at=last}
+end
+
+-- The stroke and both neighboring fills share one rounded x coordinate.
 local function Fill(plot,s,x,y,x2,y2)
-    local pixel,left=plot.pixel,plot.left
-    x=math.floor((left+x)/pixel+.5)*pixel-left
-    x2=math.floor((left+x2)/pixel+.5)*pixel-left
     local height=math.max(y,y2)
     if x2<=x or height<=0 then return end
     local n=plot.fillCount+1
@@ -231,10 +239,9 @@ local function Fill(plot,s,x,y,x2,y2)
         Unsnapped(fill)
         plot.fills[n]=fill
     end
-    fill:SetColorTexture(s.color[1],s.color[2],s.color[3],.115)
+    fill:SetColorTexture(s.color[1],s.color[2],s.color[3],.1)
     fill:SetPoint("BOTTOMLEFT",plot,x,0)
-    fill:SetPoint("BOTTOMRIGHT",plot,"BOTTOMLEFT",x2,0)
-    fill:SetHeight(height)
+    fill:SetSize(x2-x,height)
     fill:SetVertexOffset(UPPER_LEFT_VERTEX,0,y-height)
     fill:SetVertexOffset(UPPER_RIGHT_VERTEX,0,y2-height)
     fill:Show()
@@ -258,25 +265,28 @@ local function Badge(plot,i,value,color,prefix)
     tag.bg:SetColorTexture(color[1],color[2],color[3],.13)
     tag.leader:SetColorTexture(color[1],color[2],color[3],.8)
     tag.leader:SetThickness(plot.pixel)
-    return math.ceil(tag:GetStringWidth())+10
+    return math.ceil(tag:GetStringWidth())+6
 end
 
 local function PlaceBadges(plot,count,width)
     local h=plot:GetHeight()
     local a,b=plot.tags[1],plot.tags[2]
-    if count==2 and math.abs(a.y-b.y)<21 then
+    for i=1,count do
+        local tag=plot.tags[i]
+        tag.pos=math.max(9,math.min(h-9,tag.y))
+    end
+    if count==2 and math.abs(a.pos-b.pos)<19 then
         if a.y>b.y then a,b=b,a end
-        a.pos=math.max(9,math.min(h-30,(a.y+b.y-21)/2))
-        b.pos=a.pos+21
+        a.pos=math.max(9,math.min(h-28,(a.pos+b.pos-19)/2))
+        b.pos=a.pos+19
     end
     for i=1,count do
         local tag=plot.tags[i]
-        local y=tag.pos or math.max(9,math.min(h-9,tag.y))
-        tag.pos=nil
+        local y=tag.pos
         tag.leader:SetStartPoint("BOTTOMRIGHT",plot,0,tag.y)
-        tag.leader:SetEndPoint("BOTTOMRIGHT",plot,10,y)
-        tag.bg:SetPoint("LEFT",plot,"BOTTOMRIGHT",10,y)
-        tag.bg:SetSize(width,18)
+        tag.leader:SetEndPoint("BOTTOMRIGHT",plot,7,y)
+        tag.bg:SetPoint("LEFT",plot,"BOTTOMRIGHT",7,y)
+        tag.bg:SetSize(width,16)
         tag:SetPoint("CENTER",tag.bg)
         tag:Show()
         tag.bg:Show()
@@ -284,58 +294,61 @@ local function PlaceBadges(plot,count,width)
     end
 end
 
+-- Calendar ticks are independent of the selected range and its samples.
+-- Daily item history uses UTC. Rebuild local midnights across DST changes.
 local function TimeAxis(plot,w,h)
     local hourly=plot.days==1
     local utc=plot.market and not hourly
-    local format=hourly and "%H:%M" or utc and "!%d %b" or "%d %b"
-    local count=math.max(2,math.min(7,math.floor(w/115)+1))
-    -- Daily item windows end at the next UTC midnight (exclusive).
-    local span=plot.span-(utc and 86400 or 0)
-    local function StampAt(i)
-        local offset=span*(i-1)/(count-1)
-        if utc then offset=math.floor(offset/86400+.5)*86400 end
-        return plot.start+math.floor(offset)
+    local target=math.max(3,math.min(7,math.floor(w/105)+1))
+    local step
+    if hourly then step=target>=6 and 4 or target>=4 and 6 or 8
+    elseif plot.days==7 then step=target>=6 and 1 or 2
+    elseif plot.days==30 then step=target>=6 and 5 or 7
+    else step=target>=6 and 14 or 21 end
+    local finish=plot.start+plot.span
+    local d=date(utc and "!*t" or "*t",plot.start)
+    local function Midnight(offset)
+        if utc then return (math.floor(plot.start/86400)+offset)*86400 end
+        return time({year=d.year,month=d.month,day=d.day+offset,hour=0,min=0,sec=0})
     end
-    for i=1,count do
-        local label=plot.xlabels[i]
-        if not label then
-            label=plot:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
-            label:SetTextColor(.72,.76,.81)
-            label:Hide()
-            plot.xlabels[i]=label
-            local line=plot:CreateTexture(nil,"BACKGROUND")
-            line:SetColorTexture(.74,.8,.86,.075)
-            line:Hide()
-            plot.vertical[i]=line
-        end
-    end
-    -- Check rendered widths, including localized months and the two
-    -- inward-facing endpoint labels, before placing any grid lines.
-    local function Fits()
-        local right=-math.huge
-        for i=1,count do
-            local at=StampAt(i)
+    local offset=step%7==0 and (2-d.wday)%7 or 0
+    local at=hourly and plot.start-d.min*60-d.sec or Midnight(offset)
+    local count,right=0,-math.huge
+    while at<=finish and count<8 do
+        local hour=hourly and tonumber(date("%H",at))
+        if at>=plot.start and (not hourly or hour%step==0) and (not utc or at<finish) then
+            local i=count+1
             local label=plot.xlabels[i]
-            local endpoint=i==1 or i==count
-            label:SetText(date(hourly and endpoint and "%d %b %H:%M" or format,at))
+            if not label then
+                label=plot:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
+                label:SetTextColor(.72,.76,.81)
+                label:Hide()
+                plot.xlabels[i]=label
+                local line=plot:CreateTexture(nil,"BACKGROUND")
+                line:SetColorTexture(.74,.8,.86,.075)
+                line:Hide()
+                plot.vertical[i]=line
+            end
+            local format=hourly and (hour==0 and "%d %b" or "%H:%M") or utc and "!%d %b" or "%d %b"
+            label:SetText(date(format,at))
             local width=label:GetStringWidth()
             local x=(at-plot.start)/plot.span*w
-            local left=x-(i==1 and 0 or i==count and width or width/2)
-            if left<right+10 then return false end
-            right=left+width
+            local left=math.max(0,math.min(x-width/2,w-width))
+            if left>=right+10 then
+                label:SetPoint("TOPLEFT",plot,"BOTTOMLEFT",left,-8)
+                local line=plot.vertical[i]
+                line:SetPoint("BOTTOM",plot,"BOTTOMLEFT",x,0)
+                line:SetSize(plot.pixel,h)
+                line:Show()
+                label:Show()
+                count,right=i,left+width
+            end
         end
-        return true
-    end
-    while not Fits() and count>2 do count=count-1 end
-    for i=1,count do
-        local x=(StampAt(i)-plot.start)/plot.span*w
-        local label,line=plot.xlabels[i],plot.vertical[i]
-        label:ClearAllPoints()
-        label:SetPoint(i==1 and "TOPLEFT" or i==count and "TOPRIGHT" or "TOP",plot,"BOTTOMLEFT",x,-8)
-        line:SetPoint("BOTTOM",plot,"BOTTOMLEFT",x,0)
-        line:SetSize(plot.pixel,h)
-        line:Show()
-        label:Show()
+        if hourly then at=at+3600
+        else
+            offset=offset+step
+            at=Midnight(offset)
+        end
     end
 end
 
@@ -373,7 +386,23 @@ local function Axes(plot,series,low,high)
         label:SetText(Currency(base+(i-1)*tick))
         margin=math.max(margin,math.ceil(label:GetStringWidth()))
     end
-    local gutter=width+margin+24
+    -- In a narrow inspector share the rail if at least three scale
+    -- labels, including both bounds, can stay clear of the badges.
+    PlaceBadges(plot,count,width)
+    local shared=plot:GetWidth()<620
+    local visible=0
+    for i=1,steps+1 do
+        local y=h*(i-1)/steps
+        local clear=true
+        for j=1,count do
+            if math.abs(plot.tags[j].pos-y)<17 then clear=false end
+        end
+        if clear then visible=visible+1
+        elseif i==1 or i==steps+1 then shared=false end
+        plot.ylabels[i].clear=clear
+    end
+    shared=shared and visible>=3
+    local gutter=shared and math.max(width,margin)+7 or width+margin+13
     plot:SetPoint("BOTTOMRIGHT",plot:GetParent(),"BOTTOMRIGHT",-20-gutter,98)
     plot.surface:SetPoint("BOTTOMRIGHT",plot,"BOTTOMRIGHT",gutter+6,-26)
     local w=plot:GetWidth()
@@ -385,9 +414,8 @@ local function Axes(plot,series,low,high)
         line:SetSize(w,plot.pixel)
         line:Show()
         label:SetPoint("RIGHT",plot,"BOTTOMRIGHT",gutter,y)
-        label:Show()
+        label:SetShown(not shared or label.clear)
     end
-    PlaceBadges(plot,count,width)
     TimeAxis(plot,w,h)
     if mv then
         plot.referenceKey:Show()
@@ -432,7 +460,11 @@ local function Paint(plot,series,request)
     end
     local w,h=Axes(plot,series,low,high)
     if not w then return end
-    plot.left=plot:GetLeft()
+    local left,pixel=plot:GetLeft(),plot.pixel
+    local function X(at)
+        local x=(at-plot.start)/plot.span*w
+        return math.max(0,math.min(w,math.floor((left+x)/pixel+.5)*pixel-left))
+    end
     local function Y(value) return (value-plot.low)/plot.range*h end
 
     local k,i,px,py,join=1,1
@@ -459,13 +491,18 @@ local function Paint(plot,series,request)
             while i<=#s.indices do
                 local j=s.indices[i]
                 local p=plot.samples[j]
-                local x,y=(p.at-plot.start)/plot.span*w,Y(p[s.key])
+                local x,y=X(p.at),Y(p[s.key])
                 local prev,nextIndex=s.indices[i-1],s.indices[i+1]
-                -- Only an explicit missing or incompatible value breaks a run.
+                -- A missing metric is distinct from an incompatible market.
                 if px and (prev or 0)>=s.breaks[j] then
-                    Stroke(plot,s,px,py,x,y,1,join)
+                    if (prev or 0)<s.gaps[j] then
+                        Bridge(plot,s,px,py,x,y,prev and plot.samples[prev].at or plot.start,p.at)
+                        join=false
+                    else
+                        Stroke(plot,s,px,py,x,y,1,join)
+                        join=true
+                    end
                     if k==1 then Fill(plot,s,px,py,x,y) end
-                    join=true
                 else
                     join=false
                     if not nextIndex or s.breaks[nextIndex]>j then
@@ -529,7 +566,8 @@ local function Draw(plot,series,start,finish,history,market)
     plot.samples=samples
     for _,s in ipairs(series) do
         s.indices,s.breaks=wipe(s.indices or {}),wipe(s.breaks or {})
-        s.low,s.high,s.a,s.cut,s.edge=nil,nil,nil,0,points.edge
+        s.gaps,s.bridges=wipe(s.gaps or {}),wipe(s.bridges or {})
+        s.low,s.high,s.a,s.cut,s.gap,s.edge=nil,nil,nil,0,0,points.edge
     end
     plot.pixel=PixelUtil.GetPixelToUIUnitFactor()/plot:GetEffectiveScale()
     local columns=math.max(1,math.floor(plot:GetWidth()/math.max(3,2*plot.pixel)))
@@ -542,10 +580,11 @@ local function Draw(plot,series,start,finish,history,market)
         -- Find each incoming balance independently, across session changes.
         while before>0 do
             local p=points[before]
+            if p.market and p.market~=market then before=0;break end
             local complete=true
             for _,s in ipairs(series) do
                 if not s.edge then
-                    if Balance(p,s.key,market) then s.edge=p else s.cut=1;complete=false end
+                    if Balance(p,s.key,market) then s.edge=p else s.gap=1;complete=false end
                 end
             end
             before=complete and 0 or before-1
@@ -561,10 +600,13 @@ local function Draw(plot,series,start,finish,history,market)
             local n=history and #samples+1 or i
             for _,s in ipairs(series) do
                 local v=Balance(p,s.key,market)
-                if not v then s.cut=n end
-                if v then
+                if p.market and p.market~=market then
+                    s.cut=n
+                elseif not v then
+                    s.gap=n
+                else
                     if history then samples[n]=p end
-                    s.breaks[n]=s.cut
+                    s.breaks[n],s.gaps[n]=s.cut,s.gap
                     s.low,s.high=math.min(s.low or v,v),math.max(s.high or v,v)
                     if not s.a then s.a,s.lo,s.hi=n,n,n end
                     if v<samples[s.lo][s.key] then s.lo=n end
