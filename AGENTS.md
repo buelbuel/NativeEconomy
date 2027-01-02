@@ -8,6 +8,18 @@ Visual consistency is desirable within our own interfaces, but it does not justi
 
 Do not turn every visible inconsistency into another development task.
 
+## Product identity and independence
+
+NativeEconomy is the quiet, Blizzard-oriented personal economy layer for WoW Forever: a persistent price database, economic context for everyday decisions, and a readable view of personal finances. Function and reliability come before appearance and feature breadth.
+
+- Standalone by design: no required or optional integrations with other economy addons as price providers. Do not integrate BootyBayBroker (BBB), BBB Data, their public API, internal tables, copied data, compatibility shims or TOC dependencies. Other addons are inspiration, not implementation dependencies.
+- Own AH scans and searches are the core sources. Umbral Market is optional first-party-managed data enrichment through the existing companion; accumulated knowledge must remain usable without it. A small build-time Umbral fallback may be considered only after verifying its permitted scope, observation metadata, market identity and attribution. Do not build a separate daily data feed or P2P network in the 1.5 cycle.
+- Ecosystem openness goes outward: a later documented, read-only NativeEconomy API may let independent addons consume permitted price estimates with provenance. Do not impersonate another addon, modify other addons, or redistribute provider data beyond its terms; verify permission before exposing externally sourced values.
+- Keep observed asking prices, market-value estimates, daily references and confirmed transactions semantically distinct. Do not introduce invented observations or imply a historical estimate is an executable listing.
+- Information belongs where the player needs it: concise tooltips and crafting feedback, optional depth in the inspector, a calm dashboard with Gold and Net Worth together. Price age is neutral information, not a warning or a condition of availability. Preserve native interaction and avoid taint.
+- Do not turn NativeEconomy into an all-in-one trading terminal, shopping/posting automation, deal sniper, farming tracker, profession-leveling guide or inventory manager. Screenshots of other addons are inspiration, not approved feature scope. Keep deferred Market/Profit research isolated.
+- Stabilize the persistent price core before extending it. Require owner live acceptance of persistence, market isolation, incomplete imports and normal play without a companion before starting price-semantic refinements, bundled fallback data, UX/chart polish or a public API. Deliver these as separate focused increments, not one broad refactor.
+
 ## Active branch
 
 Use `stabilization/local-economy` as the sole active development branch. Before each change, fetch `origin`, inspect status, worktrees, local commits and divergence from `origin/stabilization/local-economy`. Preserve unpublished work. Integrate relevant newer fixes on the current stabilization base without resetting local work or replacing the product with an older checkout. Leave experimental and historical branches intact.
